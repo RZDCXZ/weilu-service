@@ -1,0 +1,519 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Bell,
+  Buildings,
+  CalendarBlank,
+  CaretRight,
+  ChartBar,
+  Check,
+  CheckCircle,
+  ClipboardText,
+  Clock,
+  Copy,
+  DeviceMobile,
+  DownloadSimple,
+  FileArrowDown,
+  FileText,
+  Funnel,
+  Gauge,
+  HardDrives,
+  Info,
+  Lightning,
+  ListChecks,
+  MagnifyingGlass,
+  MapPin,
+  Package,
+  Paperclip,
+  Printer,
+  SealCheck,
+  ShieldCheck,
+  ShieldWarning,
+  SpinnerGap,
+  Storefront,
+  UserCircle,
+  UserSwitch,
+  UsersThree,
+  Warning,
+  Wrench,
+} from "@phosphor-icons/react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  auditRows,
+  candidates,
+  evidenceAssets,
+  fullJourney,
+  incidentTimeline,
+  inventoryQuantities,
+  metrics,
+  quickJourney,
+  roleConfig,
+  screenGroups,
+  screensById,
+  stateDimensions,
+  taskRows,
+} from "./data.js";
+import {
+  Avatar,
+  Button,
+  EmptyState,
+  EvidenceGallery,
+  FactChain,
+  LoadingPanel,
+  PageHeader,
+  PortfolioBanner,
+  PriorityBadge,
+  SafetyBanner,
+  SlaPair,
+  StateDimensions,
+  Timeline,
+} from "./components.jsx";
+
+const businessRecords = [
+  { id: "SR-20260809-003", title: "青城云栖里民宿 · 第 3 台设备", type: "安全服务请求", owner: "罗宁", deadline: "响应剩余 06:42", state: "待派工", tone: "danger" },
+  { id: "WO-20260808-021", title: "麓山茶舍 · 第 1 台设备", type: "工单", owner: "陈川", deadline: "恢复剩余 02:18", state: "工程师在途", tone: "warning" },
+  { id: "SR-20260808-028", title: "北岸书屋 · 第 2 台设备", type: "功能降级", owner: "罗宁", deadline: "响应达标", state: "远程处理中", tone: "success" },
+  { id: "WO-20260807-019", title: "栖湖营地 · 第 4 台设备", type: "完全不可用", owner: "魏清", deadline: "已超时 01:42", state: "等待备件", tone: "danger" },
+  { id: "SR-20260806-025", title: "锦澜公寓 · 第 6 台设备", type: "咨询维护", owner: "罗宁", deadline: "无恢复目标", state: "客户已验收", tone: "neutral" },
+];
+
+const customerTimeline = [
+  { time: "09:20", title: "你报告了焦味并停止充电", detail: "第 3 台设备已停止使用。", visibility: "客户可见", tone: "danger" },
+  { time: "09:26", title: "服务请求已受理", detail: "我们已按安全危险启动响应与恢复时限。", visibility: "客户可见", tone: "danger" },
+  { time: "09:31", title: "服务团队已响应", detail: "请继续保持设备停用，等待工程师到场。", visibility: "客户可见", tone: "accent" },
+  { time: "09:36", title: "正在安排现场工程师", detail: "工单 WO-20260809-003 保持进行中。", visibility: "客户可见", tone: "neutral" },
+];
+
+export function PublicLanding({ onChooseMode, onOpenCatalog }) {
+  return (
+    <main className="public-page">
+      <PortfolioBanner />
+      <header className="public-header">
+        <button className="wordmark" type="button"><span>维履</span><small>Weilu Service</small></button>
+        <nav aria-label="公开入口导航">
+          <a href="#fact-chain">事实链</a>
+          <a href="#roles">角色</a>
+          <a href="#evidence">可验证证据</a>
+          <button type="button" onClick={onOpenCatalog}>设计覆盖</button>
+        </nav>
+      </header>
+
+      <section className="hero">
+        <img className="hero__illustration" src="/assets/illustrations/field-ledger-hero.jpg" alt="壁挂式交流充电设备现场安装线稿" />
+        <div className="hero__copy">
+          <span className="eyebrow">成都区域充电设施服务 · 公开作品集 RC</span>
+          <h1>从安装需求到设备售后，<br />连接每一次承诺、现场动作和客户确认。</h1>
+          <p>维履把线索、勘察、安装、设备权益、SLA、现场履约和备件责任连接成一条可操作、可核对、可审计的事实链。</p>
+          <div className="hero__actions">
+            <Button icon={ArrowRight} onClick={() => onChooseMode("full")}>完整演示 <small>15–20 分钟</small></Button>
+            <Button variant="secondary" icon={ArrowRight} onClick={() => onChooseMode("quick")}>快速售后 <small>5–7 分钟</small></Button>
+          </div>
+          <div className="hero__assurance"><ShieldCheck size={18} weight="duotone" /><span>无需注册 · 独立沙箱存活 24 小时 · 所有主体与文件均为合成数据</span></div>
+        </div>
+        <aside className="hero-story">
+          <span className="eyebrow">主演示故事</span>
+          <div className="hero-story__top"><PriorityBadge tone="danger">安全危险</PriorityBadge><small>SR-20260809-003</small></div>
+          <h2>青城云栖里民宿</h2>
+          <p>四台 MC-AC7 设备中的第 3 台出现焦味并停止充电。</p>
+          <dl><div><dt>诊断</dt><dd>接触器制造缺陷</dd></div><div><dt>责任</dt><dd>设备质保</dd></div><div><dt>履约</dt><dd>两次服务访问</dd></div></dl>
+          <div className="hero-story__safety"><Warning size={18} weight="fill" />停用待检，不代表远程断电</div>
+        </aside>
+      </section>
+
+      <section className="public-section fact-chain-section" id="fact-chain">
+        <div className="section-intro"><span className="eyebrow">一条事实链，而不是一组孤立模块</span><h2>从承诺到证据，每一步都能回看来源与后果。</h2><p>同一业务对象跨角色保持一致编号、状态和时间线；客户事实与内部审计各自完整。</p></div>
+        <FactChain />
+      </section>
+
+      <section className="public-section public-story-grid">
+        <div>
+          <span className="eyebrow">快速售后 · 核心复杂度</span>
+          <h2>安全先于效率，状态不被压成一个“已关闭”。</h2>
+          <p>设备状态、服务请求、工单、履约结果和客户确认分开表达；响应与恢复 SLA 从受理时同时起算。</p>
+        </div>
+        <StateDimensions />
+        <SlaPair compact />
+      </section>
+
+      <section className="public-section roles-section" id="roles">
+        <div className="section-intro"><span className="eyebrow">服务端签发身份</span><h2>切换角色，看到同一事实在不同职责下的真实视图。</h2><p>导航只显示当前职责；对象级动作仍由服务端授权，不是前端权限预览。</p></div>
+        <div className="role-cards">
+          {Object.entries(roleConfig).slice(0, 6).map(([role, config]) => (
+            <article key={role}><Avatar role={role} size="lg" /><div><h3>{config.person}</h3><strong>{config.label}</strong><p>{config.scope}</p></div></article>
+          ))}
+        </div>
+      </section>
+
+      <section className="public-section evidence-section" id="evidence">
+        <div className="section-intro"><span className="eyebrow">可验证证据</span><h2>不靠演示开关，靠业务事实证明。</h2></div>
+        <div className="evidence-principles">
+          {[
+            [ShieldCheck, "对象级授权", "切换身份后重新验证对象与命令权限。"],
+            [Clock, "双 SLA", "目标、日历、暂停、预警和超时都可下钻。"],
+            [FileText, "不可变版本", "提交后通过版本与更正表达，不静默覆盖。"],
+            [Package, "库存事务", "预留、发放、保管、隔离与补偿流水守恒。"],
+            [ListChecks, "内部审计", "操作者、角色、差异、原因与幂等键完整。"],
+          ].map(([Icon, title, text]) => <article key={title}><Icon size={25} weight="duotone" /><h3>{title}</h3><p>{text}</p></article>)}
+        </div>
+      </section>
+
+      <section className="public-boundary">
+        <div><span className="eyebrow">诚实边界</span><h2>真实规则，不是真实客户资料。</h2></div>
+        <ul><li>公开作品集 RC，非生产用途</li><li>所有人物、地址、设备、距离与文件均为合成数据</li><li>不提供地图、遥测、远程控制、支付或电子签章</li><li>业务确认不具有电子签名法律效果</li></ul>
+        <Button icon={ArrowRight} onClick={() => onChooseMode("quick")}>创建 24 小时演示沙箱</Button>
+      </section>
+      <footer className="public-footer"><span>维履 · Weilu Service</span><span>公开作品集 RC · 2026-08-09</span></footer>
+    </main>
+  );
+}
+
+export function ModeSelection({ selectedMode = "quick", onSelect, onBack }) {
+  return (
+    <main className="mode-page">
+      <PortfolioBanner compact />
+      <button type="button" className="wordmark wordmark--center"><span>维履</span><small>Weilu Service</small></button>
+      <section className="mode-page__intro"><span className="eyebrow">选择演示入口</span><h1>同一份确定性数据，两条理解路径。</h1><p>模式只决定导览入口，不改变数据基线和普通业务能力。</p></section>
+      <div className="mode-grid">
+        <button type="button" className={`mode-card ${selectedMode === "full" ? "is-selected" : ""}`} onClick={() => onSelect("full")}>
+          <div className="mode-card__icon"><Buildings size={30} weight="duotone" /></div><span className="eyebrow">15–20 分钟</span><h2>完整演示</h2><p>先查看从线索、勘察到安装验收的不可变历史，再推进当前售后。</p>
+          <ol><li><CheckCircle />跨角色事实链</li><li><CheckCircle />合同与版本证据</li><li><CheckCircle />完整安全售后流程</li><li><CheckCircle />指标与内部审计</li></ol>
+          <span className="mode-card__cta">选择完整演示 <ArrowRight /></span>
+        </button>
+        <button type="button" className={`mode-card ${selectedMode === "quick" ? "is-selected" : ""}`} onClick={() => onSelect("quick")}>
+          <div className="mode-card__icon"><Lightning size={30} weight="duotone" /></div><span className="eyebrow">5–7 分钟</span><h2>快速售后</h2><p>直接定位第 3 台设备焦味故障，验证安全、SLA、派工、备件和验收。</p>
+          <ol><li><CheckCircle />安全危险不可降级</li><li><CheckCircle />响应与恢复双 SLA</li><li><CheckCircle />两次现场访问</li><li><CheckCircle />客户确认与审计</li></ol>
+          <span className="mode-card__cta">选择快速售后 <ArrowRight /></span>
+        </button>
+      </div>
+      <div className="mode-page__actions"><Button variant="ghost" onClick={onBack}>返回公开入口</Button><Button icon={ArrowRight} onClick={() => onSelect(selectedMode, true)}>继续创建沙箱</Button></div>
+    </main>
+  );
+}
+
+export function SandboxInit({ mode = "quick", onReady, onBack }) {
+  const [stage, setStage] = useState(0);
+  const stages = ["签发独立沙箱", "生成确定性业务历史", "建立角色身份与对象权限", "校验演示事实链"];
+  useEffect(() => {
+    const timer = window.setInterval(() => setStage((value) => Math.min(value + 1, stages.length)), 650);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <main className="init-page">
+      <PortfolioBanner compact />
+      <section className="init-card">
+        <span className="eyebrow">{mode === "full" ? "完整演示" : "快速售后"} · 独立沙箱</span>
+        <h1>{stage < stages.length ? "正在准备演示事实链" : "演示沙箱已就绪"}</h1>
+        <p>沙箱从创建起固定存活 24 小时，不因访问续期。所有数据均为确定性合成资料。</p>
+        <ol className="init-stages">{stages.map((label, index) => <li key={label} className={stage > index ? "is-done" : stage === index ? "is-current" : ""}><span>{stage > index ? <Check /> : index + 1}</span><strong>{label}</strong><small>{stage > index ? "完成" : stage === index ? "处理中" : "等待"}</small></li>)}</ol>
+        <div className="init-card__note"><ShieldCheck size={19} />创建失败时会保留重试入口与关联编号，不会用空壳页面伪装成功。</div>
+        <div className="init-card__actions"><Button variant="ghost" onClick={onBack}>返回选择</Button><Button disabled={stage < stages.length} icon={ArrowRight} onClick={onReady}>进入演示</Button></div>
+      </section>
+    </main>
+  );
+}
+
+export function DesignCatalog({ onOpenScreen, onBack }) {
+  const [query, setQuery] = useState("");
+  const [priority, setPriority] = useState("全部");
+  const visibleGroups = useMemo(() => screenGroups.map((group) => ({
+    ...group,
+    screens: group.screens.filter((screen) => (priority === "全部" || screen.priority === priority) && `${screen.id}${screen.title}${screen.summary}`.toLowerCase().includes(query.toLowerCase())),
+  })).filter((group) => group.screens.length), [priority, query]);
+  return (
+    <main className="catalog-page">
+      <PortfolioBanner compact />
+      <header className="catalog-header"><div><span className="eyebrow">设计交付覆盖</span><h1>维履页面地图</h1><p>全部 P0/P1 页面使用高保真模式；P2 复用同一详情、表单与列表模式。</p></div><Button variant="secondary" onClick={onBack}>返回产品入口</Button></header>
+      <div className="catalog-toolbar"><label><MagnifyingGlass size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索页面 ID 或名称" /></label><div>{["全部", "P0", "P1", "P2"].map((item) => <button type="button" className={priority === item ? "is-active" : ""} key={item} onClick={() => setPriority(item)}>{item}</button>)}</div><span>{visibleGroups.reduce((sum, group) => sum + group.screens.length, 0)} 个页面/容器</span></div>
+      <div className="catalog-groups">{visibleGroups.map((group) => <section key={group.label}><header><h2>{group.label}</h2><span>{group.screens.length} 个页面</span></header><div className="catalog-grid">{group.screens.map((screen) => <button type="button" key={screen.id} onClick={() => onOpenScreen(screen.id)}><span className="catalog-card__meta"><b>{screen.id}</b><PriorityBadge tone={screen.priority === "P0" ? "accent" : "neutral"}>{screen.priority}</PriorityBadge></span><strong>{screen.title}</strong><p>{screen.summary}</p><span className="catalog-card__action">打开设计稿 <ArrowRight /></span></button>)}</div></section>)}</div>
+    </main>
+  );
+}
+
+function SectionHeading({ eyebrow, title, action }) {
+  return <div className="section-heading section-heading--inline"><div>{eyebrow ? <span className="eyebrow">{eyebrow}</span> : null}<h3>{title}</h3></div>{action}</div>;
+}
+
+function RoleDashboard({ screen, role, actions }) {
+  const records = taskRows[role] ?? taskRows.dispatch;
+  const config = roleConfig[role] ?? roleConfig.dispatch;
+  const nextMap = { sales: "WL-SAL03", dispatch: "WL-DSP04", engineer: "WL-ENG02", warehouse: "WL-WHS03", supervisor: "WL-SUP02", customerAdmin: "WL-CUS05", customerOperator: "WL-CUS05", reviewer: "WL-SUP05" };
+  return (
+    <div className="screen-content dashboard-screen">
+      <PageHeader screen={screen} eyebrow={`2026 年 8 月 9 日 · ${config.person} / ${config.label}`} actions={<Button icon={ArrowRight} onClick={() => actions.navigate(nextMap[role])}>{screen.primary}</Button>} />
+      {role === "dispatch" || role === "supervisor" ? <SafetyBanner>当前有 1 个安全危险事件需要保持停用待检并推进现场处置。</SafetyBanner> : null}
+      <div className="dashboard-layout">
+        <section className="surface task-queue"><SectionHeading eyebrow="按安全、SLA 与截止排序" title="当前责任" action={<button className="text-link" type="button">查看全部</button>} /><div className="task-list">{records.map((item, index) => <button type="button" key={item.title} onClick={() => actions.navigate(index === 0 ? nextMap[role] : screen.id)}><PriorityBadge tone={item.level.includes("安全") || item.level === "紧急" || item.level === "超时" ? "danger" : item.level.includes("SLA") ? "warning" : "neutral"}>{item.level}</PriorityBadge><span><strong>{item.title}</strong><small>{item.meta}</small></span><b>{item.state}</b><CaretRight size={18} /></button>)}</div></section>
+        <aside className="dashboard-side">
+          <section className="surface compact-metrics"><SectionHeading eyebrow="当前沙箱" title="业务摘要" /><dl><div><dt>进行中服务</dt><dd>8</dd></div><div><dt>SLA 风险</dt><dd>3</dd></div><div><dt>待客户确认</dt><dd>4</dd></div><div><dt>库存异常</dt><dd>2</dd></div></dl><button type="button" className="text-link" onClick={() => actions.navigate("WL-SUP10")}>查看指标口径 <ArrowRight size={15} /></button></section>
+          <section className="surface recent-facts"><SectionHeading eyebrow="最近 30 分钟" title="已提交事实" /><Timeline items={incidentTimeline.slice(0, 3)} /></section>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function IncidentScreen({ screen, actions }) {
+  return (
+    <div className="screen-content incident-screen">
+      <PageHeader screen={screen} eyebrow="青城云栖里民宿 · 第 3 台设备" status={{ label: "安全危险", tone: "danger" }} actions={<Button icon={ArrowRight} onClick={() => actions.openCommand({ title: "派工程师到场", confirmLabel: "进入候选人", danger: true, effects: ["保留安全危险严重度与停用待检状态", "创建一张工单并保持唯一当前责任", "候选人必须同时满足技能、安全资格、时段与冲突约束"], next: "WL-DSP07" })}>派工程师到场</Button>}>
+        <h2 className="incident-title">焦味并停止充电</h2>
+      </PageHeader>
+      <SafetyBanner />
+      <StateDimensions />
+      <div className="incident-grid">
+        <div className="incident-grid__main">
+          <div className="incident-grid__top"><SlaPair /><section className="surface next-action"><SectionHeading eyebrow="当前责任 · 罗宁 / 调度" title="下一步行动" /><Button icon={ArrowRight} onClick={() => actions.navigate("WL-DSP07")}>查看合格工程师</Button><div><button type="button" onClick={() => actions.showToast("客户联络事实已记录，响应 SLA 未被改写。")}>联系客户</button><button type="button" onClick={() => actions.openCommand({ title: "升级安全团队", danger: true })}>升级安全团队</button></div></section></div>
+          <div className="incident-grid__bottom"><section className="surface"><SectionHeading eyebrow="同一对象 · 业务时间" title="事实摘要" /><Timeline items={incidentTimeline} /></section><section className="surface"><EvidenceGallery limit={2} selectable onOpen={actions.openEvidence} /></section></div>
+        </div>
+        <aside className="incident-facts">
+          <section><SectionHeading eyebrow="不可编辑标识" title="基础信息" /><dl><div><dt>设备编号</dt><dd>AC-CHG-3-101</dd></div><div><dt>产品型号</dt><dd>MC-AC7 · 7kW</dd></div><div><dt>安装验收</dt><dd>约 180 天前</dd></div><div><dt>客户管理员</dt><dd>周岚</dd></div></dl></section>
+          <section><SectionHeading eyebrow="受理时冻结" title="权益快照" /><dl><div><dt>服务等级</dt><dd>优先服务</dd></div><div><dt>设备质保</dt><dd>有效至 2027-07-17</dd></div><div><dt>安装质保</dt><dd>有效至 2027-01-18</dd></div><div><dt>服务日历</dt><dd>每日 08:00–22:00</dd></div></dl></section>
+          <section><SectionHeading eyebrow="报告来源" title="请求信息" /><dl><div><dt>请求编号</dt><dd>SR-20260809-003</dd></div><div><dt>发起时间</dt><dd>2026-08-09 09:26</dd></div><div><dt>渠道</dt><dd>客户门户</dd></div><div><dt>附件</dt><dd>2 项合成资料</dd></div></dl></section>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function CandidateScreen({ screen, actions }) {
+  const [selected, setSelected] = useState(0);
+  return (
+    <div className="screen-content candidates-screen">
+      <PageHeader screen={screen} eyebrow="WO-20260809-003 · 安全危险现场处置" actions={<Button icon={ArrowRight} onClick={() => actions.openCommand({ title: `邀请${candidates[selected].name}`, confirmLabel: "发送 5 分钟邀请", danger: true, object: "WO-20260809-003", effects: ["同时只保留一个有效派工尝试", "邀请在 5 分钟后过期", "工程师必须明确接受后才承担工单责任"], next: "WL-ENG02", nextRole: "engineer" })}>邀请{candidates[selected].name}</Button>} />
+      <SafetyBanner compact>安全资格属于硬约束，主管也不能豁免。</SafetyBanner>
+      <div className="candidate-layout">
+        <section className="surface candidate-list"><SectionHeading eyebrow="按硬约束筛选 · 3 名候选" title="工程师候选" />{candidates.map((candidate, index) => <button key={candidate.name} type="button" className={`${selected === index ? "is-selected" : ""} ${!candidate.selected ? "is-blocked" : ""}`} onClick={() => candidate.selected && setSelected(index)}><Avatar role={index === 0 ? "engineer" : index === 1 ? "reviewer" : "customerOperator"} size="lg" /><span className="candidate-list__identity"><strong>{candidate.name}</strong><small>{candidate.distance}</small></span><span><b>产品技能</b><small>{candidate.skill}</small></span><span><b>安全资格</b><small>{candidate.safety}</small></span><span><b>工作时段</b><small>{candidate.schedule}</small></span><PriorityBadge tone={candidate.selected ? "success" : "danger"}>{candidate.match}</PriorityBadge></button>)}</section>
+        <aside className="surface candidate-summary"><SectionHeading eyebrow="已选候选" title={candidates[selected].name} /><Avatar role="engineer" size="lg" /><dl><div><dt>产品技能</dt><dd>MC-AC7 · 已验证</dd></div><div><dt>安全资格</dt><dd>有效至 2027-03</dd></div><div><dt>工作时段</dt><dd>09:00–18:00</dd></div><div><dt>日程冲突</dt><dd>无冲突</dd></div><div><dt>演示距离</dt><dd>5.8 km · 非实时</dd></div></dl><div className="candidate-summary__note"><Info size={17} />不显示路线、里程承诺或预计到达时间。</div><Button icon={ArrowRight} onClick={() => actions.openCommand({ title: "邀请陈川", confirmLabel: "发送 5 分钟邀请", danger: true, next: "WL-ENG02", nextRole: "engineer" })}>邀请陈川</Button></aside>
+      </div>
+    </div>
+  );
+}
+
+function CustomerRequestForm({ screen, actions }) {
+  const [symptoms, setSymptoms] = useState(["焦味", "停止充电"]);
+  const allSymptoms = ["焦味", "冒烟", "异常发热", "跳闸", "停止充电", "间歇中断"];
+  const toggle = (value) => setSymptoms((items) => items.includes(value) ? items.filter((item) => item !== value) : [...items, value]);
+  return (
+    <div className="screen-content mobile-focus request-form-screen">
+      <PageHeader screen={screen} eyebrow="青城云栖里民宿 · 第 3 台设备" />
+      <SafetyBanner>闻到焦味时请立即停止使用、远离设备并保持现场可进入；如有明火请联系当地应急服务。</SafetyBanner>
+      <section className="mobile-form-section"><span className="field-label">你观察到什么？</span><div className="choice-grid">{allSymptoms.map((symptom) => <button type="button" className={symptoms.includes(symptom) ? "is-selected" : ""} key={symptom} onClick={() => toggle(symptom)}>{symptoms.includes(symptom) ? <Check size={17} /> : null}{symptom}</button>)}</div></section>
+      <label className="field"><span>补充说明</span><textarea defaultValue="充电约 20 分钟后闻到明显焦味，设备随后停止充电，屏幕无报错。" rows={4} /><small>请只填写合成资料，不要上传真实个人、客户或设备信息。</small></label>
+      <section className="upload-zone"><Paperclip size={24} /><div><strong>添加合成图片或 PDF</strong><small>JPEG、PNG、WebP、PDF · 单文件 ≤ 10MB</small></div><button type="button" onClick={() => actions.showToast("已添加 2 个合成附件草稿，尚未提交。")}>选择文件</button></section>
+      <section className="request-summary"><div><span>设备</span><strong>MC-AC7 · AC-CHG-3-101</strong></div><div><span>服务等级</span><strong>优先服务</strong></div><div><span>预计严重度</span><strong className="danger-text">安全危险</strong></div></section>
+      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-CUS03")}>返回设备</Button><Button icon={ArrowRight} onClick={() => actions.openCommand({ title: "提交安全服务请求", confirmLabel: "确认提交", danger: true, object: "AC-CHG-3-101", effects: ["设备进入停用待检，不代表远程断电", "响应与恢复 SLA 从受理时同时开始", "系统冻结当前服务合同、质保和服务等级快照"], next: "WL-CUS05" })}>提交服务请求</Button></div>
+    </div>
+  );
+}
+
+function CustomerRequestDetail({ screen, actions }) {
+  return (
+    <div className="screen-content mobile-focus customer-request-screen">
+      <PageHeader screen={screen} eyebrow="SR-20260809-003 · 客户可见" status={{ label: "安全危险", tone: "danger" }} />
+      <h2 className="mobile-incident-title">焦味并停止充电</h2>
+      <SafetyBanner />
+      <section className="customer-progress"><span className="eyebrow">当前进度</span><h3>等待工程师到场</h3><p>工程师已响应，正在确认到场安排。请继续保持第 3 台设备停用，不要自行拆卸或尝试通电。</p><dl className="customer-state-list"><div><dt>客户状态</dt><dd><strong>已受理</strong><time>09:31</time></dd></div><div><dt>请求状态</dt><dd><strong>待派遣</strong><time>09:31</time></dd></div><div><dt>履约结果</dt><dd><strong>—</strong><time>未开始</time></dd></div><div><dt>客户确认</dt><dd><strong>待确认</strong><time>未开始</time></dd></div></dl></section>
+      <SlaPair compact />
+      <section className="surface customer-facts"><SectionHeading eyebrow="受理时冻结" title="本次服务权益" /><dl><div><dt>服务等级</dt><dd>优先服务</dd></div><div><dt>设备质保</dt><dd>当前有效</dd></div><div><dt>费用责任</dt><dd>待现场诊断</dd></div></dl></section>
+      <section className="surface"><SectionHeading eyebrow="只显示客户可见事实" title="服务时间线" /><Timeline items={customerTimeline} customer /></section>
+      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.showToast("补充入口已打开；新内容会追加，不会覆盖原报告。")}>补充情况</Button><Button onClick={() => actions.showToast("已记录联系请求，服务状态保持不变。")}>联系服务团队</Button></div>
+    </div>
+  );
+}
+
+function AssignmentScreen({ screen, actions }) {
+  return (
+    <div className="screen-content mobile-focus assignment-screen">
+      <PageHeader screen={screen} eyebrow="邀请剩余 03:42" status={{ label: "安全危险", tone: "danger" }} />
+      <h2 className="mobile-incident-title">青城云栖里民宿 · 第 3 台设备</h2><SafetyBanner />
+      <section className="assignment-summary"><img src="/assets/equipment/mc-ac7-courtyard.jpg" alt="青城云栖里民宿第 3 台 MC-AC7 设备合成图" /><dl><div><dt>访问意图</dt><dd>现场安全处置与物理隔离</dd></div><div><dt>产品技能</dt><dd>MC-AC7 · 已匹配</dd></div><div><dt>安全资格</dt><dd>有效至 2027-03</dd></div><div><dt>演示距离</dt><dd>5.8 km · 非实时</dd></div><div><dt>客户时间窗口</dt><dd>10:00–12:00</dd></div></dl></section>
+      <section className="surface"><SectionHeading eyebrow="接受后的责任" title="唯一当前工程师" /><ul className="check-list"><li><CheckCircle />你将成为本工单唯一当前责任工程师</li><li><CheckCircle />需要记录到场、物理隔离和现场证据</li><li><CheckCircle />工单允许多次访问，不复制责任链</li></ul></section>
+      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.openCommand({ title: "拒绝派工", confirmLabel: "提交拒绝原因", object: "WO-20260809-003" })}>带原因拒绝</Button><Button icon={ArrowRight} onClick={() => actions.openCommand({ title: "接受派工", confirmLabel: "确认接受", danger: true, effects: ["你成为工单唯一当前工程师", "调度与客户看到派工已接受", "现场正式动作仍必须在线提交"], next: "WL-ENG07" })}>接受派工</Button></div>
+    </div>
+  );
+}
+
+function VisitScreen({ screen, actions }) {
+  return (
+    <div className="screen-content mobile-focus visit-screen">
+      <PageHeader screen={screen} eyebrow="WO-20260809-003 · 第一次服务访问" status={{ label: "安全危险", tone: "danger" }} />
+      <SafetyBanner /><SlaPair compact />
+      <section className="surface visit-now"><SectionHeading eyebrow="当前访问 · VIS-20260809-008" title="现场安全处置" /><dl><div><dt>客户症状</dt><dd>焦味并停止充电</dd></div><div><dt>到场时间</dt><dd>尚未记录</dd></div><div><dt>已有备件</dt><dd>无</dd></div></dl><Button icon={ArrowRight} onClick={() => actions.navigate("WL-ENG08")}>记录到场并开始隔离</Button></section>
+      <EvidenceGallery limit={2} selectable onOpen={actions.openEvidence} />
+      <section className="surface"><SectionHeading eyebrow="历史访问" title="同一工单持续履约" /><EmptyState title="尚无已提交访问" body="第一次访问提交后会出现在此处；复访不会创建新的工单。" /></section>
+    </div>
+  );
+}
+
+function IsolationScreen({ screen, actions }) {
+  const [steps, setSteps] = useState([true, true, true, true]);
+  const labels = ["确认设备与周边环境安全", "断开上游交流输入电源", "上锁挂牌（LOTO）", "验证隔离并记录现场证据"];
+  const toggle = (index) => setSteps((values) => values.map((value, itemIndex) => itemIndex === index ? !value : value));
+  return (
+    <div className="screen-content mobile-focus isolation-screen">
+      <PageHeader screen={screen} eyebrow="步骤 3 / 4 · VIS-20260809-008" status={{ label: "安全危险", tone: "danger" }} />
+      <SafetyBanner>必须完成物理隔离；本系统不提供远程断电或远程控制。</SafetyBanner>
+      <section className="isolation-checklist"><span className="eyebrow">按顺序完成</span><h3>记录物理隔离</h3>{labels.map((label, index) => <button type="button" key={label} className={steps[index] ? "is-done" : ""} onClick={() => toggle(index)}><span>{steps[index] ? <Check size={16} weight="bold" /> : index + 1}</span><div><strong>{label}</strong><small>{steps[index] ? `已完成 · 10:${String(8 + index * 2).padStart(2, "0")}` : "待完成"}</small></div></button>)}</section>
+      <label className="field"><span>隔离方式与位置</span><select defaultValue="breaker"><option value="breaker">配电柜上游断路器断开并上锁挂牌</option><option value="disconnect">现场隔离开关断开并上锁</option></select></label>
+      <EvidenceGallery limit={2} selectable onOpen={actions.openEvidence} />
+      <div className="upload-boundary"><Paperclip size={20} /><span><strong>仅使用合成资料</strong><small>随本次动作提交后不可替换或删除，只能创建更正版本。</small></span></div>
+      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.showToast("草稿已保存在当前沙箱与浏览器会话。")}>保存草稿</Button><Button disabled={!steps.every(Boolean)} icon={ArrowRight} onClick={() => actions.openCommand({ title: "提交物理隔离记录", confirmLabel: "确认隔离已完成", danger: true, object: "VIS-20260809-008 · AC-CHG-3-101", effects: ["设备继续保持停用待检", "隔离人、时间、方式与证据形成不可变记录", "不代表设备已远程断电或永久恢复"], next: "WL-ENG09" })}>记录物理隔离</Button></div>
+    </div>
+  );
+}
+
+function DiagnosisScreen({ screen, actions }) {
+  const [result, setResult] = useState("contactor");
+  return (
+    <div className="screen-content mobile-focus diagnosis-screen">
+      <PageHeader screen={screen} eyebrow="第二次服务访问 · VIS-20260810-002" status={{ label: "设备质保", tone: "success" }} />
+      <section className="diagnosis-fields"><label className="field"><span>客户观察（不可覆盖）</span><textarea value="充电约 20 分钟后闻到焦味，随后停止充电。" readOnly rows={2} /></label><label className="field"><span>工程师诊断</span><textarea defaultValue="接触器端子异常发热，触点无法稳定闭合。" rows={3} /></label><fieldset><legend>故障原因</legend>{[["contactor", "接触器制造缺陷"], ["install", "安装连接缺陷"], ["external", "外部供电原因"]].map(([value, label]) => <label key={value}><input type="radio" name="cause" value={value} checked={result === value} onChange={() => setResult(value)} /><span><strong>{label}</strong><small>{value === "contactor" ? "建议设备质保" : value === "install" ? "建议安装质保" : "不属于服务商延误暂停"}</small></span></label>)}</fieldset></section>
+      <EvidenceGallery limit={4} selectable onOpen={actions.openEvidence} />
+      <section className="test-results"><SectionHeading eyebrow="永久恢复前置" title="功能与安全测试" />{["绝缘与保护检查", "接地连续性", "上电自检", "充电功能", "访问控制"].map((item) => <label key={item}><input type="checkbox" defaultChecked /><span>{item}</span><b>通过</b></label>)}</section>
+      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-ENG10")}>查看备件使用</Button><Button icon={ArrowRight} onClick={() => actions.openCommand({ title: "提交永久恢复", confirmLabel: "确认测试并永久恢复", effects: ["履约结果记录为永久恢复", "设备状态恢复为在用", "客户收到服务验收请求，工单仍等待客户确认"], next: "WL-CUS10", nextRole: "customerAdmin" })}>提交永久恢复</Button></div>
+    </div>
+  );
+}
+
+function InventoryScreen({ screen, actions }) {
+  const stage = screen.id === "WL-WHS03" ? "reserve" : screen.id === "WL-WHS04" ? "issue" : screen.id === "WL-WHS05" ? "return" : "inspect";
+  const copy = {
+    reserve: { title: "完整预留兼容接触器", label: "完整预留 2 件", effects: ["可用量从 8 降为 6", "不允许部分预留", "预留关联 WO-20260809-003"] },
+    issue: { title: "向陈川发放 2 件", label: "确认发放", effects: ["2 件离开在库与预留", "实物责任转移至陈川", "重复提交返回原发放结果"] },
+    return: { title: "按实收转入隔离", label: "实收 1 件并转隔离", effects: ["实收 1 件进入隔离，不直接回到在库", "未收数量继续由陈川保管", "差异形成不可变流水"] },
+    inspect: { title: "提交隔离检查结果", label: "转回在库", effects: ["良好件转回在库", "损坏或遗失需要不同主管审批", "原隔离流水保持不变"] },
+  }[stage];
+  return (
+    <div className="screen-content inventory-screen">
+      <PageHeader screen={screen} eyebrow="MC-C20 · 兼容 MC-AC7" status={{ label: stage === "reserve" ? "紧急申请" : stage === "issue" ? "已完整预留" : "实物核对", tone: stage === "reserve" ? "danger" : "warning" }} actions={<Button icon={ArrowRight} onClick={() => actions.openCommand({ title: copy.title, confirmLabel: copy.label, object: "MC-C20 × 2 · WO-20260809-003", effects: copy.effects, next: stage === "reserve" ? "WL-WHS04" : stage === "issue" ? "WL-ENG09" : "WL-WHS06" })}>{copy.label}</Button>} />
+      <section className="inventory-equation">{inventoryQuantities.map((item, index) => <div key={item.label} className={index === 2 ? "is-result" : ""}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</section>
+      <div className="inventory-layout">
+        <section className="surface"><SectionHeading eyebrow="数量守恒" title={copy.title} /><div className="custody-flow">{["申请", "完整预留", "发放给陈川", "现场使用", "退回隔离", "检查/补偿"].map((item, index) => <span key={item} className={index <= (stage === "reserve" ? 1 : stage === "issue" ? 2 : stage === "return" ? 4 : 5) ? "is-active" : ""}><i>{index + 1}</i><b>{item}</b></span>)}</div><dl className="detail-list"><div><dt>申请编号</dt><dd>PR-20260809-011</dd></div><div><dt>关联工单</dt><dd>WO-20260809-003</dd></div><div><dt>设备型号</dt><dd>MC-AC7</dd></div><div><dt>申请量</dt><dd>2 件 · 必须完整满足</dd></div><div><dt>指定工程师</dt><dd>陈川</dd></div><div><dt>优先级</dt><dd>安全危险</dd></div></dl></section>
+        <aside className="surface inventory-ledger"><SectionHeading eyebrow="只追加流水" title="最近数量与责任变化" /><Timeline items={[{ time: "09:52", title: "申请 2 件", detail: "陈川提交兼容接触器申请。", actor: "PR-20260809-011" }, { time: "10:01", title: "可用量校验", detail: "在库 8 − 已预留 0 = 可用 8。", actor: "服务端事务" }, { time: "10:04", title: stage === "reserve" ? "等待完整预留" : "已完整预留 2 件", detail: "不产生部分预留。", actor: "何平 / 仓库人员", tone: "accent" }]} /></aside>
+      </div>
+    </div>
+  );
+}
+
+function MetricsScreen({ screen, actions }) {
+  const chartData = [{ name: "周一", value: 92 }, { name: "周二", value: 89 }, { name: "周三", value: 96 }, { name: "周四", value: 91 }, { name: "周五", value: 94 }, { name: "周六", value: 93 }, { name: "周日", value: 93 }];
+  return (
+    <div className="screen-content metrics-screen">
+      <PageHeader screen={screen} eyebrow="范围：当前沙箱 · 更新于 2026-08-09 10:15" actions={<Button variant="secondary" icon={FileArrowDown} onClick={() => actions.navigate("WL-SUP13")}>导出当前筛选 CSV</Button>} />
+      <div className="metric-grid">{metrics.map((metric, index) => <button type="button" key={metric.label} onClick={() => actions.navigate("WL-SUP11")}><span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.detail}</small><b className={metric.change.startsWith("-") ? "is-down" : ""}>{metric.change}</b><ArrowRight size={17} /></button>)}</div>
+      <div className="metrics-layout"><section className="surface metric-chart"><SectionHeading eyebrow="首次响应达标率 · 近 7 个业务日" title="每个数字都能下钻对账" /><div className="chart-wrapper" aria-label="首次响应达标率柱状图，周一至周日分别为 92、89、96、91、94、93、93 百分比"><ResponsiveContainer width="100%" height={260}><BarChart data={chartData} margin={{ top: 12, right: 8, bottom: 0, left: -20 }}><CartesianGrid stroke="#e0d7ca" vertical={false} /><XAxis dataKey="name" tickLine={false} axisLine={false} /><YAxis domain={[80, 100]} tickLine={false} axisLine={false} /><Tooltip cursor={{ fill: "#f1e8dc" }} contentStyle={{ border: "1px solid #d8cfc3", borderRadius: 4 }} /><Bar dataKey="value" fill="#b6521c" radius={[3, 3, 0, 0]} /></BarChart></ResponsiveContainer></div><div className="metric-definition"><strong>口径</strong><p>在目标响应时限内完成首次人工响应的已受理服务请求数 ÷ 同期已受理服务请求总数。</p><span>进行中样本：2 · 排除：0</span></div></section><section className="surface"><SectionHeading eyebrow="当前构成样本" title="风险记录" /><div className="task-list">{businessRecords.slice(0, 4).map((record) => <button type="button" key={record.id} onClick={() => actions.navigate("WL-SUP11")}><PriorityBadge tone={record.tone}>{record.deadline}</PriorityBadge><span><strong>{record.title}</strong><small>{record.id} · {record.type}</small></span><b>{record.state}</b><CaretRight /></button>)}</div></section></div>
+    </div>
+  );
+}
+
+function AuditScreen({ screen, actions }) {
+  const [selected, setSelected] = useState(0);
+  return (
+    <div className="screen-content audit-screen">
+      <PageHeader screen={screen} eyebrow="仅内部可见 · 当前筛选 5 条" actions={<Button variant="secondary" icon={DownloadSimple} onClick={() => actions.showToast("已生成当前筛选 CSV，共 5 行；未创建 Excel 文件。")}>导出 CSV</Button>} />
+      <div className="filter-row"><label><MagnifyingGlass size={17} /><input placeholder="搜索对象、操作者或动作" /></label><button type="button"><CalendarBlank size={17} />2026-08-09</button><button type="button"><Funnel size={17} />安全服务请求</button><button type="button">清除筛选</button></div>
+      <div className="audit-layout"><section className="surface audit-table"><table><thead><tr><th>时间</th><th>操作者 / 当时角色</th><th>动作</th><th>对象</th><th>原因</th></tr></thead><tbody>{auditRows.map((row, index) => <tr key={`${row.time}-${row.action}`} className={selected === index ? "is-selected" : ""} onClick={() => setSelected(index)}><td>{row.time}</td><td><strong>{row.actor}</strong><small>{row.role}</small></td><td>{row.action}</td><td><button type="button">{row.object}</button></td><td>{row.reason}</td></tr>)}</tbody></table></section><aside className="surface audit-detail"><SectionHeading eyebrow="审计详情" title={auditRows[selected].action} /><dl><div><dt>完成时间</dt><dd>{auditRows[selected].time}</dd></div><div><dt>操作者</dt><dd>{auditRows[selected].actor} / {auditRows[selected].role}</dd></div><div><dt>业务对象</dt><dd>{auditRows[selected].object}</dd></div><div><dt>原因</dt><dd>{auditRows[selected].reason}</dd></div><div><dt>关联编号</dt><dd>COR-0809-2F8K</dd></div><div><dt>幂等键</dt><dd>{auditRows[selected].key}</dd></div></dl><div className="diff-block"><span className="eyebrow">差异</span><code>request.status: “草稿” → “已受理”</code><code>device.status: “在用” → “停用待检”</code></div><Button variant="secondary" icon={Copy} onClick={() => actions.showToast("关联编号已复制。")}>复制关联编号</Button></aside></div>
+    </div>
+  );
+}
+
+function ConfirmationScreen({ screen, role, actions }) {
+  const isOperator = role === "customerOperator";
+  const configs = {
+    "WL-CUS07": { title: "其他三台设备继续服务", amount: null, consequences: ["第 3 台设备继续停用待检", "仅允许其他三台设备继续服务", "恢复时限暂停，工单保持开放"], confirm: "接受临时方案" },
+    "WL-CUS08": { title: "远程步骤已完成", amount: null, consequences: ["仅适用于非安全症状", "确认后进入服务验收", "不改写已有服务记录"], confirm: "确认远程恢复" },
+    "WL-CUS09": { title: "更换交流接触器与现场复测", amount: "¥1,280", consequences: ["这是人民币报价与授权决定，不包含支付", "确认后服务团队安排备件与复访", "72 小时内可决定"], confirm: "确认付费维修方案", restricted: isOperator },
+    "WL-CUS10": { title: "第 3 台设备已永久恢复", amount: null, consequences: ["本次服务结果记为客户已验收", "工单可进入终结前库存核对", "七日内同设备同症状可重开"], confirm: "接受服务结果" },
+    "WL-CUS12": { title: "四台 MC-AC7 安装整体验收", amount: "¥32,800", consequences: ["设备所有权从验收时转移给客户", "设备质保与安装质保从验收时起算", "这是演示业务确认，非电子签名"], confirm: "确认整体验收", restricted: isOperator },
+  };
+  const config = configs[screen.id] ?? configs["WL-CUS10"];
+  return (
+    <div className="screen-content mobile-focus confirmation-screen">
+      <PageHeader screen={screen} eyebrow="演示业务确认 · 非电子签名" status={{ label: screen.id === "WL-CUS09" ? "72 小时内决定" : "待客户决定", tone: "warning" }} />
+      {screen.id === "WL-CUS07" ? <SafetyBanner>第 3 台设备仍须停用待检；本方案不代表远程断电或永久恢复。</SafetyBanner> : null}
+      <section className="confirmation-summary"><span className="eyebrow">当前版本 V3 · 不可变</span><h2>{config.title}</h2>{config.amount ? <strong className="confirmation-amount">{config.amount}</strong> : null}<p>{screen.id === "WL-CUS12" ? "安装范围、四台设备测试与整改记录均已完成。" : screen.id === "WL-CUS09" ? "诊断：接触器制造缺陷；备件、工时与现场复测范围如下。" : "请确认你理解当前结果、适用范围与后续影响。"}</p></section>
+      {screen.id === "WL-CUS10" || screen.id === "WL-CUS12" ? <EvidenceGallery limit={screen.id === "WL-CUS10" ? 2 : 3} selectable onOpen={actions.openEvidence} /> : null}
+      <section className="surface consequence-list"><SectionHeading eyebrow="确认后的业务后果" title="请逐项理解" /><ul>{config.consequences.map((item) => <li key={item}><CheckCircle size={20} weight="duotone" />{item}</li>)}</ul></section>
+      {config.restricted ? <div className="permission-explanation"><ShieldWarning size={22} /><div><strong>当前角色不能执行此确认</strong><p>客户操作员可以查看资料，但只有客户管理员周岚可以确认合同、安装或付费维修方案。</p></div><Button variant="secondary" onClick={() => actions.openRoleSwitcher()}>切换到周岚</Button></div> : <label className="acknowledge"><input type="checkbox" defaultChecked /><span>我已阅读当前版本、确认范围与业务后果</span></label>}
+      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.openCommand({ title: `拒绝${screen.title.replace("与重开", "")}`, confirmLabel: "提交拒绝理由", object: screen.id })}>带原因拒绝</Button><Button disabled={config.restricted} icon={ArrowRight} onClick={() => actions.openCommand({ title: config.confirm, confirmLabel: config.confirm, object: screen.id, effects: config.consequences, next: screen.id === "WL-CUS10" ? "WL-SUP12" : undefined, nextRole: screen.id === "WL-CUS10" ? "supervisor" : undefined })}>{config.confirm}</Button></div>
+    </div>
+  );
+}
+
+function LeadScreen({ screen, actions }) {
+  return (
+    <div className="screen-content lead-screen"><PageHeader screen={screen} eyebrow="LEAD-20260210-007 · 林夏 / 销售" status={{ label: "已转化", tone: "success" }} actions={<Button onClick={() => actions.openCommand({ title: "记录本次跟进", object: "LEAD-20260210-007" })}>记录本次跟进</Button>} /><div className="detail-grid"><section className="surface"><SectionHeading eyebrow="不可删除的来源记录" title="青城云栖里民宿" /><dl className="detail-list"><div><dt>来源</dt><dd>合作伙伴转介</dd></div><div><dt>首次联系</dt><dd>约 210 天前</dd></div><div><dt>负责人</dt><dd>林夏</dd></div><div><dt>下一步</dt><dd>已完成转化</dd></div><div><dt>关联客户</dt><dd>青城云栖里民宿</dd></div><div><dt>首个站点</dt><dd>都江堰市青城山镇 · 合成地址</dd></div></dl><div className="duplicate-note"><Info size={18} /><span><strong>相似项已核对</strong><small>“青城云栖民宿”名称相似，但站点与联系人不一致。</small></span></div></section><section className="surface"><SectionHeading eyebrow="阶段历史" title="跟进与转化" /><Timeline items={[{ time: "约 210 天前", title: "创建线索", detail: "合作伙伴转介，计划安装 4 台设备。", actor: "林夏" }, { time: "约 204 天前", title: "完成现场需求沟通", detail: "确认经营客户、首个站点与必要联系人。", actor: "林夏" }, { time: "约 198 天前", title: "原子转化", detail: "创建客户、联系人和站点；原线索保留。", actor: "林夏", tone: "accent" }]} /></section></div><FactChain active="线索" /></div>
+  );
+}
+
+function ContractScreen({ screen, actions }) {
+  return (
+    <div className="screen-content contract-screen"><PageHeader screen={screen} eyebrow="ICV-20260218-003 · 当前版本 V3" status={{ label: "客户已确认", tone: "success" }} actions={<Button variant="secondary" onClick={() => actions.openCommand({ title: "创建安装合同新版本", object: "ICV-20260218-003 V3", effects: ["当前 V3 保持不可变", "新版本从草稿开始", "客户需要重新确认新版本"] })}>创建新版本</Button>} /><div className="contract-summary"><div><span>最终金额</span><strong>¥32,800</strong><small>演示业务确认 · 非电子签名</small></div><div><span>引用勘察</span><strong>SV-20260214-002 · V2</strong><small>可安装 · 已提交</small></div><div><span>确认时间</span><strong>约 190 天前</strong><small>周岚 / 客户管理员</small></div><div><span>有效期</span><strong>7 天</strong><small>确认时未过期</small></div></div><div className="detail-grid"><section className="surface"><SectionHeading eyebrow="冻结内容" title="设备与施工范围" /><table className="simple-table"><thead><tr><th>条目</th><th>数量</th><th>单价</th><th>小计</th></tr></thead><tbody><tr><td>MC-AC7 交流充电设备</td><td>4</td><td>¥6,200</td><td>¥24,800</td></tr><tr><td>标准安装施工</td><td>4</td><td>¥1,200</td><td>¥4,800</td></tr><tr><td>额外线缆与保护施工</td><td>1</td><td>¥3,200</td><td>¥3,200</td></tr></tbody><tfoot><tr><td colSpan="3">合同总额</td><td>¥32,800</td></tr></tfoot></table></section><section className="surface"><SectionHeading eyebrow="版本与引用" title="不可变版本历史" /><Timeline items={[{ time: "V1", title: "首次发送", detail: "客户要求补充雨棚下线路保护说明。", actor: "林夏" }, { time: "V2", title: "已撤回", detail: "发现引用了旧勘察版本。", actor: "林夏" }, { time: "V3", title: "客户已确认", detail: "引用 SV-20260214-002 V2，金额 ¥32,800。", actor: "周岚", tone: "accent" }]} /></section></div></div>
+  );
+}
+
+function GenericListScreen({ screen, actions }) {
+  const [filter, setFilter] = useState("当前待办");
+  return (
+    <div className="screen-content generic-list-screen"><PageHeader screen={screen} eyebrow="默认按当前角色任务排序" actions={<Button icon={ArrowRight} onClick={() => actions.openCommand({ title: screen.primary, object: screen.id })}>{screen.primary}</Button>} /><div className="filter-row"><label><MagnifyingGlass size={17} /><input placeholder={`搜索${screen.title.replace("列表", "")}`} /></label>{["当前待办", "全部", "异常"].map((item) => <button type="button" key={item} className={filter === item ? "is-active" : ""} onClick={() => setFilter(item)}>{item}</button>)}<button type="button"><Funnel size={17} />更多筛选</button></div><section className="surface data-list"><div className="data-list__head"><span>风险 / 截止</span><span>业务对象</span><span>当前责任</span><span>状态</span><span /></div>{businessRecords.map((record) => <button type="button" key={record.id} onClick={() => actions.navigate(screen.role === "dispatch" ? "WL-DSP04" : screen.role === "customer" ? "WL-CUS05" : screen.id)}><PriorityBadge tone={record.tone}>{record.deadline}</PriorityBadge><span><strong>{record.title}</strong><small>{record.id} · {record.type}</small></span><span>{record.owner}</span><b>{record.state}</b><ArrowRight size={17} /></button>)}</section><div className="pagination"><span>显示 1–5 / 22</span><div><button disabled type="button">上一页</button><button type="button">下一页</button></div></div></div>
+  );
+}
+
+function GenericFormScreen({ screen, actions }) {
+  return (
+    <div className="screen-content form-screen"><PageHeader screen={screen} eyebrow="草稿保存在当前沙箱与浏览器会话" /><div className="form-layout"><form className="surface structured-form" onSubmit={(event) => event.preventDefault()}><SectionHeading eyebrow="当前版本 V1 · 草稿" title={screen.title} /><div className="form-grid"><label className="field"><span>业务对象</span><select defaultValue="demo"><option value="demo">青城云栖里民宿 · 第 3 台设备</option></select></label><label className="field"><span>责任角色</span><input defaultValue={screen.role === "sales" ? "林夏 / 销售" : screen.role === "engineer" ? "陈川 / 工程师" : "当前身份"} /></label><label className="field field--wide"><span>范围与说明</span><textarea rows={5} defaultValue={screen.summary} /></label><label className="field"><span>生效时间</span><input type="datetime-local" defaultValue="2026-08-09T10:15" /></label><label className="field"><span>可见范围</span><select defaultValue="internal"><option value="internal">仅内部</option><option value="customer">客户可见</option></select></label></div><div className="upload-zone"><Paperclip size={24} /><div><strong>添加合成证据</strong><small>随业务动作提交后不可替换或删除</small></div><button type="button">选择文件</button></div><div className="form-actions"><Button variant="secondary" onClick={() => actions.showToast("草稿已保存于当前浏览器会话。")}>保存草稿</Button><Button icon={ArrowRight} onClick={() => actions.openCommand({ title: screen.primary, object: screen.id })}>{screen.primary}</Button></div></form><aside className="surface consequence-panel"><SectionHeading eyebrow="提交边界" title="动作后果" /><ul className="check-list"><li><CheckCircle />生成新的不可变业务版本</li><li><CheckCircle />业务事实与审计在同一事务提交</li><li><CheckCircle />版本冲突时显示最新状态，不允许强制覆盖</li><li><CheckCircle />相同命令重试返回原完成结果</li></ul><div className="upload-boundary"><ShieldCheck size={20} /><span><strong>仅使用合成资料</strong><small>请勿上传真实个人、客户、设备或机密信息。</small></span></div></aside></div></div>
+  );
+}
+
+function GenericDetailScreen({ screen, actions }) {
+  return (
+    <div className="screen-content generic-detail-screen"><PageHeader screen={screen} eyebrow="青城云栖里民宿 · 确定性合成记录" status={{ label: screen.priority === "P0" ? "当前对象" : "已提交", tone: screen.priority === "P0" ? "accent" : "neutral" }} actions={<Button icon={ArrowRight} onClick={() => actions.openCommand({ title: screen.primary, object: screen.id })}>{screen.primary}</Button>} /><FactChain compact active={screen.role === "sales" ? "安装合同" : screen.role === "engineer" ? "工单/访问" : screen.role === "customer" ? "客户验收" : "服务请求"} /><div className="detail-grid"><section className="surface"><SectionHeading eyebrow="当前资料" title={screen.title} /><dl className="detail-list"><div><dt>业务编号</dt><dd>{screen.id.replace("WL-", "OBJ-")}-003</dd></div><div><dt>客户</dt><dd>青城云栖里民宿</dd></div><div><dt>当前责任</dt><dd>{screen.role === "sales" ? "林夏" : screen.role === "engineer" ? "陈川" : screen.role === "warehouse" ? "何平" : screen.role === "supervisor" ? "许峥" : "周岚"}</dd></div><div><dt>状态</dt><dd>进行中</dd></div><div><dt>最近更新</dt><dd>2026-08-09 10:15</dd></div><div><dt>版本</dt><dd>V3 · 已提交</dd></div></dl><div className="permission-note"><ShieldCheck size={18} /><span>当前对象可见；命令提交时仍会重新检查角色与对象权限。</span></div></section><section className="surface"><SectionHeading eyebrow="版本与更正" title="业务时间线" /><Timeline items={[{ time: "约 180 天前", title: "创建记录", detail: "由上游业务事实产生。", actor: "服务端规则" }, { time: "约 179 天前", title: "提交 V2", detail: "内容冻结，不可静默覆盖。", actor: "当前责任人" }, { time: "2026-08-09", title: "当前状态更新", detail: screen.summary, actor: "已授权角色", tone: "accent" }]} /></section></div></div>
+  );
+}
+
+function SupervisionScreen({ screen, actions }) {
+  return <div className="screen-content supervision-screen"><PageHeader screen={screen} eyebrow="全部安全与 SLA 风险 · 当前沙箱" actions={<Button icon={ArrowRight} onClick={() => actions.navigate("WL-DSP04")}>下钻当前事件</Button>} /><SafetyBanner>主管可以干预责任与审批，但不能代替客户确认、豁免安全资格或改写 SLA 超时。</SafetyBanner><div className="supervision-grid"><section className="surface"><SectionHeading eyebrow="按风险排序" title="安全与 SLA 监督" /><div className="task-list">{businessRecords.map((record) => <button type="button" key={record.id} onClick={() => actions.navigate("WL-DSP04")}><PriorityBadge tone={record.tone}>{record.deadline}</PriorityBadge><span><strong>{record.title}</strong><small>{record.id} · {record.type}</small></span><b>{record.state}</b><CaretRight /></button>)}</div></section><section className="surface"><SlaPair /><SectionHeading eyebrow="不可撤销事实" title="超时与暂停" /><dl className="detail-list"><div><dt>响应已超时</dt><dd>1</dd></div><div><dt>恢复已超时</dt><dd>1</dd></div><div><dt>客户原因暂停</dt><dd>2</dd></div><div><dt>服务商延误</dt><dd>不允许暂停</dd></div></dl></section></div></div>;
+}
+
+function StatesScreen({ screen, actions }) {
+  const states = [{ code: "403", title: "当前角色不能执行此动作", body: "对象可见，但当前角色没有执行权限。允许角色：客户管理员。", action: "切换角色" }, { code: "404", title: "未找到", body: "对象不存在、已过期，或不在当前身份可见范围内。", action: "返回工作台" }, { code: "409", title: "该记录已被更新", body: "许峥于 10:12 完成了最新动作。刷新后可根据最新状态继续。", action: "刷新最新状态" }, { code: "429", title: "请求过于频繁", body: "请在 42 秒后重试。关联编号：COR-0809-2F8K。", action: "稍后重试" }];
+  return <div className="screen-content states-screen"><PageHeader screen={screen} eyebrow="空、错、慢、权限与冲突状态" /><div className="state-gallery">{states.map((state) => <section className="surface" key={state.code}><span>{state.code}</span><Warning size={25} weight="duotone" /><h3>{state.title}</h3><p>{state.body}</p><Button variant="secondary" onClick={() => actions.showToast(`${state.action}已执行，未产生重复业务事实。`)}>{state.action}</Button></section>)}</div></div>;
+}
+
+function EvidenceScreen({ screen, actions }) {
+  return <div className="screen-content evidence-screen"><PageHeader screen={screen} eyebrow="文件可见性与更正关系" actions={<Button variant="secondary" icon={DownloadSimple} onClick={() => actions.showToast("PDF 已准备下载；系统未宣称提供病毒扫描。")}>下载 PDF</Button>} /><EvidenceGallery selectable onOpen={actions.openEvidence} /><div className="surface evidence-rules"><SectionHeading eyebrow="附件边界" title="提交状态与可见范围" /><ul className="check-list"><li><CheckCircle />图片已重新编码并移除 EXIF</li><li><CheckCircle />随业务动作提交后不可替换或删除</li><li><CheckCircle />PDF 只允许下载查看，不伪装在线预览</li><li><CheckCircle />更正通过新版本关联原附件</li></ul></div></div>;
+}
+
+function PrintScreen({ screen, actions }) {
+  return <div className="screen-content print-screen"><div className="print-toolbar"><Button variant="secondary" onClick={() => actions.navigate("WL-CUS13")}>返回资料</Button><Button icon={Printer} onClick={() => window.print()}>浏览器打印</Button></div><article className="print-document"><header><span className="wordmark"><b>维履</b><small>Weilu Service</small></span><div><strong>安装验收记录</strong><small>演示业务确认 · 非电子签名</small></div></header><h1>青城云栖里民宿 · 四台 MC-AC7 安装</h1><dl><div><dt>安装项目</dt><dd>IP-20260220-003</dd></div><div><dt>合同版本</dt><dd>ICV-20260218-003 V3</dd></div><div><dt>合同金额</dt><dd>¥32,800</dd></div><div><dt>验收时间</dt><dd>约 180 天前</dd></div></dl><table className="simple-table"><thead><tr><th>设备编号</th><th>位置</th><th>安装测试</th><th>结果</th></tr></thead><tbody>{[1,2,3,4].map((item) => <tr key={item}><td>AC-CHG-3-10{item}</td><td>民宿停车区 {item} 号位</td><td>线路、保护、接地、上电、充电与访问控制</td><td>通过</td></tr>)}</tbody></table><section><h2>业务后果</h2><p>客户确认整体验收后，设备所有权转移给客户，设备质保与安装质保从验收时间起算。</p></section><footer>公开作品集 RC · 合成数据 · 不具有电子签名法律效果</footer></article></div>;
+}
+
+export function ScreenRenderer({ screenId, role, actions }) {
+  const screen = screensById[screenId] ?? screensById["WL-DSP04"];
+  if (screen.type === "dashboard") return <RoleDashboard screen={screen} role={role} actions={actions} />;
+  if (screen.id === "WL-DSP04") return <IncidentScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-DSP07") return <CandidateScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-CUS04") return <CustomerRequestForm screen={screen} actions={actions} />;
+  if (screen.id === "WL-CUS05") return <CustomerRequestDetail screen={screen} actions={actions} />;
+  if (screen.id === "WL-ENG02") return <AssignmentScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-ENG07") return <VisitScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-ENG08") return <IsolationScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-ENG09") return <DiagnosisScreen screen={screen} actions={actions} />;
+  if (["WL-WHS03", "WL-WHS04", "WL-WHS05", "WL-WHS06"].includes(screen.id)) return <InventoryScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-SUP10") return <MetricsScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-SUP12") return <AuditScreen screen={screen} actions={actions} />;
+  if (["WL-CUS07", "WL-CUS08", "WL-CUS09", "WL-CUS10", "WL-CUS12"].includes(screen.id)) return <ConfirmationScreen screen={screen} role={role} actions={actions} />;
+  if (screen.id === "WL-SAL03") return <LeadScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-SAL09") return <ContractScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-SUP02") return <SupervisionScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-G09") return <StatesScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-G10") return <EvidenceScreen screen={screen} actions={actions} />;
+  if (screen.id === "WL-G11") return <PrintScreen screen={screen} actions={actions} />;
+  if (screen.type === "list" || screen.type === "schedule" || screen.type === "search" || screen.type === "timeline") return <GenericListScreen screen={screen} actions={actions} />;
+  if (["form", "checklist", "request"].includes(screen.type)) return <GenericFormScreen screen={screen} actions={actions} />;
+  return <GenericDetailScreen screen={screen} actions={actions} />;
+}
+
+export function ExpiredScreen({ onBack }) {
+  return <main className="expired-page"><PortfolioBanner compact /><section><Clock size={46} weight="duotone" /><span className="eyebrow">演示沙箱已失效</span><h1>当前代次不存在或已过期。</h1><p>沙箱从创建起固定存活 24 小时，重置后旧链接也会失效。这里不会泄露旧对象是否曾经存在。</p><div><Button variant="secondary" onClick={onBack}>返回公开入口</Button><Button icon={ArrowRight} onClick={onBack}>创建新沙箱</Button></div></section></main>;
+}

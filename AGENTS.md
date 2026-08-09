@@ -1,13 +1,12 @@
-## Agent skills
+# Agent references
 
-### Issue tracker
+## Communication
 
-Issues are tracked as local Markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Reply in Chinese.
 
-### Triage labels
+## Context pointers
 
-The five canonical triage roles use their default label strings. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-This repo uses the single-context layout: root `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
+- **Domain** — Before naming domain concepts or changing business rules, read `docs/agents/domain.md`.
+- **Product design** — Before changing design documentation or anything under `product-ui/`, read `product-ui/AGENTS.md`.
+- **Issues** — When creating, publishing, or updating local issues and specs, read `docs/agents/issue-tracker.md`.
+- **Triage** — When assigning a canonical triage role, read `docs/agents/triage-labels.md`.

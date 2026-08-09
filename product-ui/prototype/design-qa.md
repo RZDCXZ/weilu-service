@@ -1,0 +1,131 @@
+# 维履 · Weilu Service 设计 QA
+
+- QA 日期：2026-08-09
+- 设计方向：方案 1「现场账本」
+- 本地实现：`http://localhost:4173/`
+
+## 对比目标
+
+- source visual truth path：`/Users/why/code/fullstack-product-portfolio/weilu-service/product-ui/visual-targets/option-1-field-ledger.png`
+- source visual truth：1448 × 1086 px，ImageGen 生成的桌面调度、移动工程师、移动客户三联设计板。
+- rendered implementation：`/Users/why/code/fullstack-product-portfolio/weilu-service/product-ui/prototype/`
+- 浏览器：Codex Desktop 内置浏览器；页面截图不含浏览器外框。
+
+## 视口、状态与密度归一化
+
+| 对比面 | 页面状态 | CSS 视口 | 实现原始像素 | 对比归一化 | 最终对比证据 |
+|---|---|---:|---:|---|---|
+| 桌面调度 | `WL-DSP04`；安全危险、请求已受理、工单待派、客户待确认 | 962 × 582 | 947 × 573 | 源设计桌面面板与实现均裁至 947 × 550；DPR 1 | `qa/comparison-desktop-header-v5.png` |
+| 移动工程师 | `WL-ENG08`；4 项物理隔离均完成，主行动可用，无焦点态 | 390 × 844 | 375 × 812 | 内置浏览器内容区截图按 390 × 844 等比归一化；DPR 1 | `qa/comparison-engineer-mobile-v8.png` |
+| 移动客户 | `WL-CUS05`；等待工程师到场、四维状态与双 SLA | 390 × 844 | 375 × 812 | 内置浏览器内容区截图按 390 × 844 等比归一化；DPR 1 | `qa/comparison-customer-mobile-v6.png` |
+| 横向平板 | `WL-WHS03`；备件预留工作台 | 1194 × 834 | 1179 × 824 | 保留原始内容区比例，用于响应式回归 | `qa/warehouse-reservation-tablet-v1.png` |
+| 大桌面 | `WL-DSP04`；同上 | 1440 × 1024 | 1425 × 1013 | 保留原始内容区比例，用于大屏回归 | `qa/dispatch-incident-desktop-v2.png` |
+
+源设计移动面板先从 1448 × 1086 三联板中提取，再与实现首屏归一化并排；对比文件左侧为源设计，右侧为浏览器实现。内置浏览器截图会去除右侧滚动条和少量浏览器内容边界，因此报告同时记录 CSS 视口与实际光栅尺寸，避免把浏览器边界误判为布局偏差。
+
+## Full-view comparison evidence
+
+- 桌面整体层级与主要区域：`qa/comparison-desktop-header-v5.png`
+- 工程师移动端完整首屏：`qa/comparison-engineer-mobile-v8.png`
+- 客户移动端完整首屏：`qa/comparison-customer-mobile-v6.png`
+- 响应式补充证据：`qa/warehouse-reservation-tablet-v1.png`、`qa/customer-request-mobile-360-v1.png`
+
+## Focused region comparison evidence
+
+需要聚焦核对，且已包含在上述并排文件中：
+
+- 桌面上半屏以 947 × 550 一比一裁切，重点核对品牌栏、侧边导航、安全态、五维状态、双 SLA、下一步行动与基础事实列。
+- 工程师首屏重点核对危险说明、四步物理隔离、完成图标、证据入口和固定主行动。
+- 客户首屏重点核对当前进展、四维状态、时间戳、双 SLA 起始位置与固定联系行动。
+- 文本、图标、细边框和 44px 触控目标在归一化图中均可读，因此未再制造会丢失上下文的微观裁片。
+
+## Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- [P3] 源设计板是单张生成式展示画布，部分字号、可见内容量和 SLA 示例值比产品文档更紧凑。实现优先采用 `prod.md` 的 15 分钟首次响应、8 小时永久恢复，以及持续可见的“公开作品集 RC / 合成数据 / 剩余时间”约束；这是明确的产品约束差异，不是视觉遗漏。
+- [P3] 390px 内置浏览器截图的光栅内容区为 375 × 812，最终对比通过等比归一化到 390 × 844。字体、间距、颜色、图像和控件状态均在归一化后判断，不对浏览器边界差异提缺陷。
+
+## Required fidelity surfaces
+
+- 字体与排版：使用本地可变字重 `Noto Sans SC Local`，并以 PingFang SC、Noto Sans SC、Microsoft YaHei 回退；标题、正文、辅助信息、标签和数字计时器的字重层级清晰，无首屏截断或异常换行。
+- 间距与布局节奏：桌面采用窄侧栏、主事实区和右侧不可编辑事实列；移动端保持单列阅读、16px 内容边距和底部固定主行动；360、390、938、962、1161、1194、1280、1440 宽度无横向溢出或控件遮挡。
+- 颜色与视觉令牌：暖白画布、矿物灰文本、陶土橙主行动、危险红、安全绿、1px 暖灰边框均映射到统一 CSS token；语义色对比和状态使用一致。
+- 图像质量与资产保真：英雄图、设备图、5 张证据图和 8 个角色头像均为真实光栅资产，按槽位比例裁切并移除 EXIF；可见图标统一使用 Phosphor Icons；不存在 emoji、手绘 SVG、CSS 图形或占位图替代。
+- 文案与内容：页面使用独立可读的中文业务文案、确定性合成数据和明确安全边界；“停用待检不代表远程断电”、SLA、权利快照、命令后果、版本与幂等语义均与 `prod.md` 一致。
+
+## 比较迭代历史
+
+1. [P1] 工程师移动端主行动被底部导航遮挡。
+   - 早期证据：`qa/engineer-isolation-mobile-v1.png`。
+   - 修复：将 `.mobile-sticky-action` 固定在底部导航上方，并为移动内容预留安全底距。
+   - 复核：`qa/engineer-isolation-mobile-v3.png`，后续最终证据为 `qa/comparison-engineer-mobile-v8.png`。
+
+2. [P2] 移动路由切换保留旧滚动位置，客户详情可能从中段打开；底部导航标签过长。
+   - 早期证据：`qa/customer-request-mobile-v1.png`。
+   - 修复：路由变化时重置滚动位置，按角色提供短标签并保持 5 项一级导航。
+   - 复核：`qa/customer-request-mobile-v2.png`，最终证据为 `qa/comparison-customer-mobile-v6.png`。
+
+3. [P1] 桌面宽度下模拟移动角色时，底部导航覆盖内容并拦截角色切换后的点击。
+   - 修复：底部导航仅在移动断点固定；桌面角色预览恢复正常文档流与可点击区域。
+   - 复核：客户提交命令后跳转 `WL-CUS05`，再切换调度角色并继续导航成功。
+
+4. [P2] 业务页额外黑色作品集栏压缩首屏，与选定视觉方向的主导航层级不一致。
+   - 早期证据：`qa/comparison-desktop-header-v1.png`、`qa/comparison-engineer-mobile-v3.png`。
+   - 修复：将 RC、合成数据和到期时间并入主导航；桌面使用暖白信息按钮，移动端与当前角色合为一个 44px 触控目标。
+   - 复核：`qa/comparison-desktop-header-v5.png`、`qa/comparison-engineer-mobile-v8.png`、`qa/comparison-customer-mobile-v6.png`。
+
+5. [P2] 桌面 962px 对比中侧栏过宽，导致右侧基础事实列跌落到首屏下方。
+   - 早期证据：`qa/comparison-desktop-header-v3.png`。
+   - 修复：1180px 以下侧栏调整为 180px，事件详情双列延后至 930px 才折叠。
+   - 复核：`qa/comparison-desktop-header-v5.png`，双列比例、基础事实与源设计一致可见。
+
+6. [P2] 工程师对比状态最初为 3/4 完成，客户详情最初使用进度轨而非源设计的四维状态表。
+   - 早期证据：`qa/comparison-engineer-mobile-v3.png`、`qa/comparison-customer-mobile-v4.png`。
+   - 修复：工程师页面默认呈现 4/4 已完成的可提交状态，同时保留逐项切换保护；客户页面改为客户状态、请求状态、履约结果、客户确认四维表。
+   - 复核：`qa/comparison-engineer-mobile-v8.png`、`qa/comparison-customer-mobile-v6.png`。
+
+7. [P2] 移动端两个顶部按钮仅 24px 高，通知按钮在 360px 时被 flex 收缩到 35px。
+   - 修复：移动角色与作品集信息合并为单一 44px 控件，搜索、通知和身份控件固定 44px，不允许 flex 收缩。
+   - 复核：360 × 800 自动探测结果为未命名控件 0、未标注字段 0、缺失 alt 图片 0、低于 44px 触控目标 0、重复 ID 0。
+
+8. [P1] 浏览器批注复核发现工程师角色在桌面端仍被 520px 手机舞台限制，导致 `WL-ENG01` 工作台、`WL-ENG03` 表单和 `WL-ENG12` 列表压缩，且错误出现移动底栏。
+   - 修复：移除桌面端 `.app-shell--mobile-role` 的手机舞台宽度、边框与底栏，仅在 760px 以下启用移动布局。
+   - 复核：`qa/annotation-eng01-after.png`、`qa/annotation-eng03-after.png`、`qa/annotation-eng12-after.png`；1161px 下内容区 966px，底栏隐藏，无横向溢出。
+
+9. [P2] 事实链下沿和历史访问上沿缺少分组间距。
+   - 修复：通用详情事实链与资料区之间增加 18px；工程师证据链与历史访问之间增加 18px。
+   - 复核：`qa/annotation-sal06-after.png`、`qa/annotation-sup08-after.png`、`qa/annotation-eng07-after-full.png`。
+
+10. [P2] 工程师列表表头在窄桌面中换成竖排；客户时间与时间轴之间仅 6px。
+   - 修复：列表表头禁止拆字换行；客户时间列调整为 62px、列间距 18px，时间文字到轴线保留 10px。
+   - 复核：`qa/annotation-eng12-after.png`、`qa/annotation-cus05-timeline-after-v2.png`。
+
+11. [P3] 桌面侧栏品牌标识继承基线对齐并靠左，未在顶栏区域内居中。
+   - 修复：品牌按钮在 74px 顶栏内使用水平、垂直双向居中及居中文本对齐。
+   - 复核：1194 × 866 下左右中心偏差为 0；`qa/annotation-wordmark-centered.png`。
+
+## 交互与技术回归
+
+- 公开入口 → 快速售后 → 沙箱初始化 → `WL-CUS04` 成功。
+- 客户报修命令确认 → `WL-CUS05` 成功；角色切换、缓存提示与调度页导航成功。
+- 工程师第 4 项取消后主行动禁用，再次完成后恢复可用；提交命令面板成功打开，并已验证到 `WL-ENG09` 的后续流程。
+- 全局搜索、通知中心、主演示清单、证据查看、命令确认、Toast 与重置入口均可操作。
+- 10 条浏览器批注已逐项复核；相同根因的页面使用共享样式修复。
+- 360 × 800、390 × 844、938 × 866、962 × 582、1161 × 866、1194 × 834、1280 与 1440 桌面断点均检查；无横向溢出。
+- 控制台 error 0、warning 0；仅有 Vite 开发连接与 React DevTools 信息日志。
+- `npm run build`：通过。
+- `npm run test:sites`：4/4 通过。
+
+## Implementation Checklist
+
+- [x] 方案 1 视觉令牌、字体、边框、图标与光栅资产落地。
+- [x] 85 个页面/容器覆盖，全部 P0/P1 页面可从设计目录进入。
+- [x] 核心跨角色流程、命令后果与关键异常状态可操作。
+- [x] 桌面、横向平板、移动端响应式与触控目标通过。
+- [x] 源设计与浏览器实现完成同状态并排比较。
+
+## Follow-up Polish
+
+- [P3] 若进入生产工程阶段，可将图表与设计目录按路由动态加载，降低当前单包体积；这不影响本次原型的设计质量或交互验收。
+
+final result: passed
