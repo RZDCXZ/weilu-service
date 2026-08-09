@@ -1,0 +1,12 @@
+.next/
+coverage/
+dist/
+node_modules/
+product-ui/
+.scratch/
+package-lock.json
+docs/adr/
+docs/agents/
+AGENTS.md
+CONTEXT.md
+README.md

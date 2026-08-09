@@ -7,7 +7,9 @@ node_modules/
 # Build and tool output
 dist/
 .vite/
+.next/
 coverage/
+*.tsbuildinfo
 
 # Local logs
 *.log
