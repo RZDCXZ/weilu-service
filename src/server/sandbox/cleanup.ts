@@ -13,6 +13,7 @@ export type SandboxCleanupJob = {
 };
 
 export interface SandboxCleanupStore {
+  advancePortalInvitationExpirations(input: { asOf: Date }): Promise<number>;
   enqueueExpired(input: { asOf: Date }): Promise<number>;
   claim(input: {
     asOf: Date;
@@ -139,6 +140,9 @@ export async function runSandboxCleanupBatch(input: {
 
   let processed = 0;
   let retriesScheduled = 0;
+  await input.store.advancePortalInvitationExpirations({
+    asOf: cleanupTimestamp(input),
+  });
   while (processed < maxJobs) {
     if (wallClockBudgetExhausted()) break;
     await input.store.enqueueExpired({

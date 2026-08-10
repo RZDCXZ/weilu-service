@@ -23,6 +23,7 @@ function cleanupStore(
   overrides: Partial<SandboxCleanupStore> = {},
 ): SandboxCleanupStore {
   return {
+    advancePortalInvitationExpirations: vi.fn().mockResolvedValue(0),
     enqueueExpired: vi.fn().mockResolvedValue(0),
     claim: vi.fn().mockResolvedValue(null),
     fail: vi.fn().mockResolvedValue(undefined),
@@ -66,6 +67,7 @@ describe("沙箱清理 worker", () => {
       retriesScheduled: 0,
     });
     expect(store.enqueueExpired).toHaveBeenCalledTimes(3);
+    expect(store.advancePortalInvitationExpirations).toHaveBeenCalledOnce();
     expect(store.claim).toHaveBeenCalledTimes(3);
     expect(store.complete).toHaveBeenCalledTimes(2);
   });
@@ -78,6 +80,7 @@ describe("沙箱清理 worker", () => {
     const nextClaimedAt = new Date("2026-08-10T12:00:04.000Z");
     const clock = vi
       .fn<() => Date>()
+      .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(claimedAt)
       .mockReturnValueOnce(completedAt)
@@ -102,6 +105,9 @@ describe("沙箱清理 worker", () => {
       enqueuedAt,
       nextEnqueuedAt,
     ]);
+    expect(store.advancePortalInvitationExpirations).toHaveBeenCalledWith({
+      asOf: enqueuedAt,
+    });
     expect(claim.mock.calls.map(([input]) => input.asOf)).toEqual([
       claimedAt,
       nextClaimedAt,

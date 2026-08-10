@@ -89,6 +89,8 @@ const lazyStore: SandboxStore = {
 };
 
 const lazyCleanupStore: SandboxCleanupStore = {
+  advancePortalInvitationExpirations: (input) =>
+    cleanupDatabaseStore().advancePortalInvitationExpirations(input),
   enqueueExpired: (input) => cleanupDatabaseStore().enqueueExpired(input),
   claim: (input) => cleanupDatabaseStore().claim(input),
   fail: (input) => cleanupDatabaseStore().fail(input),

@@ -3,6 +3,9 @@ import { sql } from "drizzle-orm";
 import type { SandboxCleanupStore } from "@/src/server/sandbox/cleanup";
 
 type EnqueueExpiredInput = Parameters<SandboxCleanupStore["enqueueExpired"]>[0];
+type AdvancePortalInvitationExpirationsInput = Parameters<
+  SandboxCleanupStore["advancePortalInvitationExpirations"]
+>[0];
 type ClaimInput = Parameters<SandboxCleanupStore["claim"]>[0];
 type FailInput = Parameters<SandboxCleanupStore["fail"]>[0];
 type CompleteInput = Parameters<SandboxCleanupStore["complete"]>[0];
@@ -12,6 +15,16 @@ export function enqueueExpiredSandboxesStatement(input: EnqueueExpiredInput) {
     select app.enqueue_expired_sandbox_cleanups(
       ${input.asOf}::timestamptz
     ) as enqueued_count
+  `;
+}
+
+export function advancePortalInvitationExpirationsStatement(
+  input: AdvancePortalInvitationExpirationsInput,
+) {
+  return sql`
+    select app.advance_due_customer_portal_invitations(
+      ${input.asOf}::timestamptz
+    ) as expired_count
   `;
 }
 

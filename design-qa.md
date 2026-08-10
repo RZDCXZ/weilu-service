@@ -197,9 +197,10 @@ final result: passed
 ## 对照证据
 
 - source visual truth：`product-ui/visual-targets/option-1-field-ledger.png`
-- rendered implementation：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-sales-invitation-desktop-1440x1024.png`（CSS 视口 1440 × 1024，内置浏览器内容光栅 1425 × 1013）
-- same-input comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/comparison-source-implementation.png`（左侧批准方向、右侧 WL-SAL11 实现）
-- mobile membership：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-customer-members-mobile-390x844.png`（CSS 视口 390 × 844，内容光栅 375 × 812）
+- rendered implementation：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-customer-members-desktop-1440x1024.png`（CSS 视口 1440 × 1024，完整页面光栅 1425 × 1475）
+- same-input comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/comparison-source-implementation.png`（左侧批准方向、右侧同一 WL-CUS14 成员状态）
+- mobile membership 390：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-customer-members-mobile-390x844.png`（CSS 视口 390 × 844，完整页面光栅 375 × 2165）
+- mobile membership 360：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-customer-members-mobile-360x800.png`（CSS 视口 360 × 800，完整页面光栅 345 × 2165）
 - mobile confirmation：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-deactivate-dialog-mobile-360x800.png`
 
 最终并排输入确认暖白画布、深墨正文、陶土主动作、细线账本分隔、紧凑标题和低圆角与批准方向一致。成员为空时保留宽阔事实区，邀请表单保持唯一主动作；存在成员时列表、角色、状态、版本和最后管理员禁用原因形成高密度但可扫描的纵向账本。
@@ -211,7 +212,7 @@ final result: passed
 - 周岚作为唯一有效管理员时停用按钮禁用并说明“至少保留一名有效客户管理员”；唐唯停用成功后成员记录保留为已停用、版本递增，访问适配器同步失效。
 - 客户操作员导航不含“成员”；直接访问 WL-CUS14 时真实 API 返回 403，页面解释其仍可查看本客户资料、提交服务请求和执行服务验收，但不能管理成员。合同、安装、维修和成员直接命令边界另由真实 HTTP 集成测试覆盖。
 - WL-SUP03 只有客户恰好一名有效管理员时提供带原因的恢复管理员邀请；浏览器提交后显示原因、待接受与截止，不展示令牌，也没有代替接受或业务确认入口。
-- 1440 × 1024、390 × 844 和 360 × 800 均无页面级横向溢出；可见交互目标低于 44 px 的数量为 0，未命名按钮 0，缺少 `alt` 的图片 0，控制台 error/warning 0。
+- WL-CUS14 在 1440 × 1024、390 × 844 和 360 × 800 三个视口使用同一沙箱、同一客户管理员身份、同一成员与邀请状态；三者均无页面级横向溢出。可见交互目标低于 44 px 的数量为 0，未命名按钮 0，缺少 `alt` 的图片 0，控制台 error/warning 0。
 - Prettier、ESLint、TypeScript、97 项全量测试和 Next.js 生产构建通过；其中 6 项 Ticket 06 集成测试覆盖 HTTP、真实 PostgreSQL、跨客户令牌、邀请终态、幂等重试、重置、单用户单客户约束、恢复邀请、操作员 403 和并发最后管理员保护。
 
 ## 修复迭代

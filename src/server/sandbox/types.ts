@@ -472,7 +472,6 @@ export interface SandboxStore {
   }): Promise<PortalInvitationCommandResult>;
   acceptPortalInvitation(input: {
     sandboxId: string;
-    sessionTokenHash: string;
     customerKey: string;
     idempotencyKey: string;
     tokenHash: string;

@@ -1,6 +1,7 @@
 import type { SQL } from "drizzle-orm";
 
 import {
+  advancePortalInvitationExpirationsStatement,
   claimSandboxCleanupStatement,
   completeSandboxCleanupStatement,
   enqueueExpiredSandboxesStatement,
@@ -16,6 +17,10 @@ type ExecuteStatement = (statement: SQL) => Promise<unknown>;
 
 type RawEnqueuedRow = {
   enqueued_count: number | string;
+};
+
+type RawExpiredInvitationRow = {
+  expired_count: number | string;
 };
 
 type RawCleanupJobRow = {
@@ -60,6 +65,18 @@ export function createSqlSandboxCleanupStore(
   execute: ExecuteStatement,
 ): SandboxCleanupStore {
   return {
+    async advancePortalInvitationExpirations(input) {
+      const row = rowsFromResult<RawExpiredInvitationRow>(
+        await execute(advancePortalInvitationExpirationsStatement(input)),
+      )[0];
+      if (!row) throw new Error("门户邀请过期任务没有返回结果");
+      const count = Number(row.expired_count);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error("门户邀请过期任务返回了无效数量");
+      }
+      return count;
+    },
+
     async enqueueExpired(input) {
       const row = rowsFromResult<RawEnqueuedRow>(
         await execute(enqueueExpiredSandboxesStatement(input)),

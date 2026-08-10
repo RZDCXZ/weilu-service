@@ -3787,7 +3787,6 @@ small {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
 }
 
 .portal-rule-strip > span {
@@ -3949,7 +3948,7 @@ small {
 .portal-invite-form textarea:focus-visible,
 .portal-reason-field textarea:focus-visible,
 .portal-row-command:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--clay) 28%, transparent);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 

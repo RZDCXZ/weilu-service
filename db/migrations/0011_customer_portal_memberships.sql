@@ -442,6 +442,162 @@ as $$
     and invitation.id = p_invitation_id
 $$;
 
+create function app.record_customer_portal_denial(
+  p_sandbox_id uuid,
+  p_object_type text,
+  p_object_id uuid,
+  p_identity_key text,
+  p_actor_label text,
+  p_role_snapshot text,
+  p_action_key text,
+  p_reason text,
+  p_safe_metadata jsonb
+)
+returns void
+language sql
+volatile
+security invoker
+set search_path = app, pg_temp
+as $$
+  insert into app.customer_portal_audit_events (
+    sandbox_id,
+    object_type,
+    object_id,
+    identity_key,
+    actor_label,
+    role_snapshot,
+    action_key,
+    outcome,
+    reason,
+    safe_metadata
+  ) values (
+    p_sandbox_id,
+    p_object_type,
+    p_object_id,
+    p_identity_key,
+    p_actor_label,
+    p_role_snapshot,
+    p_action_key,
+    'denied',
+    p_reason,
+    p_safe_metadata
+  )
+$$;
+
+create function app.expire_customer_portal_invitations(
+  p_sandbox_id uuid,
+  p_customer_key text,
+  p_occurred_at timestamptz
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = app, pg_temp
+as $$
+declare
+  v_invitation app.customer_portal_invitations%rowtype;
+  v_expired_count integer := 0;
+begin
+  perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
+
+  for v_invitation in
+    update app.customer_portal_invitations invitation
+    set status = 'expired', version = invitation.version + 1
+    where invitation.sandbox_id = p_sandbox_id
+      and invitation.customer_key = p_customer_key
+      and invitation.status = 'pending'
+      and invitation.expires_at <= p_occurred_at
+    returning invitation.*
+  loop
+    insert into app.customer_portal_timeline_events (
+      sandbox_id,
+      customer_key,
+      object_type,
+      object_id,
+      event_key,
+      summary,
+      actor_key,
+      occurred_at
+    ) values (
+      p_sandbox_id,
+      p_customer_key,
+      'invitation',
+      v_invitation.id,
+      'portal-invitation-expired',
+      format('%s的门户邀请已过期', v_invitation.invitee_name),
+      'system',
+      p_occurred_at
+    );
+
+    insert into app.customer_portal_audit_events (
+      sandbox_id,
+      object_type,
+      object_id,
+      identity_key,
+      actor_label,
+      role_snapshot,
+      action_key,
+      outcome,
+      safe_metadata,
+      occurred_at
+    ) values (
+      p_sandbox_id,
+      'invitation',
+      v_invitation.id,
+      null,
+      '服务端规则',
+      '系统规则',
+      'expire-portal-invitation',
+      'allowed',
+      jsonb_build_object(
+        'customerKey', p_customer_key,
+        'invitationKind', v_invitation.invitation_kind,
+        'tokenVisible', false
+      ),
+      p_occurred_at
+    );
+
+    v_expired_count := v_expired_count + 1;
+  end loop;
+
+  return v_expired_count;
+end
+$$;
+
+create function app.advance_due_customer_portal_invitations(
+  p_as_of timestamptz
+)
+returns integer
+language plpgsql
+security definer
+set search_path = app, pg_temp
+set row_security = off
+as $$
+declare
+  v_customer record;
+  v_expired_count integer := 0;
+  v_as_of timestamptz := least(p_as_of, clock_timestamp());
+begin
+  for v_customer in
+    select invitation.sandbox_id, invitation.customer_key
+    from app.customer_portal_invitations invitation
+    where invitation.status = 'pending'
+      and invitation.expires_at <= v_as_of
+    group by invitation.sandbox_id, invitation.customer_key
+    order by min(invitation.expires_at), invitation.sandbox_id, invitation.customer_key
+    limit 100
+  loop
+    v_expired_count := v_expired_count + app.expire_customer_portal_invitations(
+      v_customer.sandbox_id,
+      v_customer.customer_key,
+      v_as_of
+    );
+  end loop;
+
+  return v_expired_count;
+end
+$$;
+
 create function app.create_customer_portal_invitation(
   p_sandbox_id uuid,
   p_session_token_hash text,
@@ -456,7 +612,8 @@ create function app.create_customer_portal_invitation(
 returns table (
   result_snapshot jsonb,
   replayed boolean,
-  completed_at timestamptz
+  completed_at timestamptz,
+  error_code text
 )
 language plpgsql
 security invoker
@@ -513,9 +670,21 @@ begin
   if found then
     if v_existing.command_key <> 'create-portal-invitation'
       or v_existing.payload_snapshot <> v_payload then
-      raise exception using errcode = 'P0001', message = 'WEILU_PORTAL_IDEMPOTENCY_MISMATCH';
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'invitation',
+        v_invitation_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'create-portal-invitation',
+        'idempotency_payload_mismatch',
+        jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+      );
+      return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_IDEMPOTENCY_MISMATCH'::text;
+      return;
     end if;
-    return query select v_existing.result_snapshot, true, v_existing.completed_at;
+    return query select v_existing.result_snapshot, true, v_existing.completed_at, null::text;
     return;
   end if;
 
@@ -527,6 +696,12 @@ begin
     raise exception using errcode = 'P0001', message = 'WEILU_PORTAL_CUSTOMER_NOT_FOUND';
   end if;
 
+  perform app.expire_customer_portal_invitations(
+    p_sandbox_id,
+    p_customer_key,
+    v_completed_at
+  );
+
   select count(*)::integer into v_active_admins
   from app.customer_portal_memberships membership
   where membership.sandbox_id = p_sandbox_id
@@ -536,7 +711,19 @@ begin
 
   if v_identity.identity_key = 'sales' then
     if v_active_admins > 0 then
-      raise exception using errcode = 'P0001', message = 'WEILU_INITIAL_ADMIN_EXISTS';
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'invitation',
+        v_invitation_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'create-portal-invitation',
+        'initial_administrator_exists',
+        jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+      );
+      return query select null::jsonb, false, v_completed_at, 'WEILU_INITIAL_ADMIN_EXISTS'::text;
+      return;
     end if;
     v_invitation_kind := 'initial_admin';
     v_membership_role := 'customer_admin';
@@ -554,19 +741,55 @@ begin
         and membership.status = 'active'
         and portal_user.identity_key = v_identity.identity_key
     ) then
-      raise exception using errcode = 'P0001', message = 'WEILU_PORTAL_ACCESS_FORBIDDEN';
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'invitation',
+        v_invitation_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'create-portal-invitation',
+        'portal_access_forbidden',
+        jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+      );
+      return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_ACCESS_FORBIDDEN'::text;
+      return;
     end if;
     v_invitation_kind := 'member';
     v_membership_role := 'customer_operator';
     v_reason := null;
   elsif v_identity.identity_key = 'supervisor' then
     if v_active_admins <> 1 or v_reason is null then
-      raise exception using errcode = 'P0001', message = 'WEILU_RECOVERY_INVITATION_INVALID';
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'invitation',
+        v_invitation_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'create-portal-invitation',
+        'recovery_invitation_invalid',
+        jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+      );
+      return query select null::jsonb, false, v_completed_at, 'WEILU_RECOVERY_INVITATION_INVALID'::text;
+      return;
     end if;
     v_invitation_kind := 'recovery';
     v_membership_role := 'customer_admin';
   else
-    raise exception using errcode = 'P0001', message = 'WEILU_PORTAL_ACCESS_FORBIDDEN';
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'invitation',
+      v_invitation_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'create-portal-invitation',
+      'portal_access_forbidden',
+      jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+    );
+    return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_ACCESS_FORBIDDEN'::text;
+    return;
   end if;
 
   if exists (
@@ -577,9 +800,20 @@ begin
      and membership.portal_user_id = portal_user.id
     where portal_user.sandbox_id = p_sandbox_id
       and lower(portal_user.email) = lower(btrim(p_invitee_email))
-      and membership.status = 'active'
   ) then
-    raise exception using errcode = 'P0001', message = 'WEILU_PORTAL_USER_ALREADY_ASSIGNED';
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'invitation',
+      v_invitation_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'create-portal-invitation',
+      'portal_user_already_assigned',
+      jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+    );
+    return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_USER_ALREADY_ASSIGNED'::text;
+    return;
   end if;
 
   insert into app.customer_portal_invitations (
@@ -673,7 +907,7 @@ begin
     v_completed_at
   );
 
-  return query select v_result, false, v_completed_at;
+  return query select v_result, false, v_completed_at, null::text;
 end
 $$;
 
@@ -709,7 +943,6 @@ $$;
 
 create function app.accept_customer_portal_invitation(
   p_sandbox_id uuid,
-  p_session_token_hash text,
   p_customer_key text,
   p_idempotency_key uuid,
   p_token_hash text
@@ -735,15 +968,11 @@ declare
   v_completed_at timestamptz := transaction_timestamp();
 begin
   perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
-
-  if not exists (
-    select 1 from app.sandbox_sessions session
-    where session.sandbox_id = p_sandbox_id
-      and session.token_hash = p_session_token_hash
-      and session.expires_at > transaction_timestamp()
-  ) then
-    raise exception using errcode = 'P0001', message = 'WEILU_SANDBOX_SESSION_INVALID';
-  end if;
+  perform app.expire_customer_portal_invitations(
+    p_sandbox_id,
+    p_customer_key,
+    v_completed_at
+  );
 
   select invitation.* into v_invitation
   from app.customer_portal_invitations invitation
@@ -774,45 +1003,6 @@ begin
       return;
     end if;
     return query select v_existing.result_snapshot, true, v_existing.completed_at, null::text;
-    return;
-  end if;
-
-  if v_invitation.status = 'pending' and v_invitation.expires_at <= v_completed_at then
-    update app.customer_portal_invitations invitation
-    set status = 'expired', version = invitation.version + 1
-    where invitation.sandbox_id = p_sandbox_id
-      and invitation.id = v_invitation.id;
-
-    insert into app.customer_portal_timeline_events (
-      sandbox_id, customer_key, object_type, object_id, event_key, summary, actor_key, occurred_at
-    ) values (
-      p_sandbox_id,
-      p_customer_key,
-      'invitation',
-      v_invitation.id,
-      'portal-invitation-expired',
-      format('%s的门户邀请已过期', v_invitation.invitee_name),
-      'system',
-      v_completed_at
-    );
-
-    insert into app.customer_portal_audit_events (
-      sandbox_id, object_type, object_id, identity_key, actor_label,
-      role_snapshot, action_key, outcome, safe_metadata, occurred_at
-    ) values (
-      p_sandbox_id,
-      'invitation',
-      v_invitation.id,
-      null,
-      '服务端规则',
-      '系统规则',
-      'expire-portal-invitation',
-      'allowed',
-      jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false),
-      v_completed_at
-    );
-
-    return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_INVITATION_EXPIRED'::text;
     return;
   end if;
 
@@ -1015,12 +1205,29 @@ begin
   if found then
     if v_existing.command_key <> 'revoke-portal-invitation'
       or v_existing.payload_snapshot <> v_payload then
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'invitation',
+        p_invitation_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'revoke-portal-invitation',
+        'idempotency_payload_mismatch',
+        jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+      );
       return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_IDEMPOTENCY_MISMATCH'::text;
       return;
     end if;
     return query select v_existing.result_snapshot, true, v_existing.completed_at, null::text;
     return;
   end if;
+
+  perform app.expire_customer_portal_invitations(
+    p_sandbox_id,
+    p_customer_key,
+    v_completed_at
+  );
 
   select invitation.* into v_invitation
   from app.customer_portal_invitations invitation
@@ -1054,17 +1261,21 @@ begin
       )
     )
   ) then
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'invitation',
+      p_invitation_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'revoke-portal-invitation',
+      'portal_access_forbidden',
+      jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+    );
     return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_ACCESS_FORBIDDEN'::text;
     return;
   end if;
 
-  if v_invitation.status = 'pending' and v_invitation.expires_at <= v_completed_at then
-    update app.customer_portal_invitations invitation
-    set status = 'expired', version = invitation.version + 1
-    where invitation.sandbox_id = p_sandbox_id and invitation.id = p_invitation_id;
-    return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_INVITATION_EXPIRED'::text;
-    return;
-  end if;
   if v_invitation.status <> 'pending' then
     return query select null::jsonb, false, v_completed_at,
       case v_invitation.status
@@ -1075,6 +1286,17 @@ begin
     return;
   end if;
   if v_invitation.version <> p_expected_version then
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'invitation',
+      p_invitation_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'revoke-portal-invitation',
+      'version_conflict',
+      jsonb_build_object('customerKey', p_customer_key, 'tokenVisible', false)
+    );
     return query select null::jsonb, false, v_completed_at, 'WEILU_OBJECT_VERSION_MISMATCH'::text;
     return;
   end if;
@@ -1177,6 +1399,12 @@ begin
   if not found then
     raise exception using errcode = 'P0001', message = 'WEILU_PORTAL_CUSTOMER_NOT_FOUND';
   end if;
+
+  perform app.expire_customer_portal_invitations(
+    p_sandbox_id,
+    p_customer_key,
+    transaction_timestamp()
+  );
 
   select count(*)::integer into v_active_admins
   from app.customer_portal_memberships membership
@@ -1308,6 +1536,17 @@ begin
   end if;
 
   if v_identity.identity_key <> 'customer_admin' then
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'membership',
+      p_membership_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'deactivate-portal-membership',
+      'portal_access_forbidden',
+      jsonb_build_object('customerKey', p_customer_key)
+    );
     return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_ACCESS_FORBIDDEN'::text;
     return;
   end if;
@@ -1344,9 +1583,31 @@ begin
         and membership.membership_role = 'customer_admin'
         and membership.status = 'active'
     ) then
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'membership',
+        p_membership_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'deactivate-portal-membership',
+        'last_administrator_required',
+        jsonb_build_object('customerKey', p_customer_key)
+      );
       return query select null::jsonb, false, v_completed_at, 'WEILU_LAST_ADMINISTRATOR'::text;
       return;
     end if;
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'membership',
+      p_membership_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'deactivate-portal-membership',
+      'portal_access_forbidden',
+      jsonb_build_object('customerKey', p_customer_key)
+    );
     return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_ACCESS_FORBIDDEN'::text;
     return;
   end if;
@@ -1366,6 +1627,17 @@ begin
   if found then
     if v_existing.command_key <> 'deactivate-portal-membership'
       or v_existing.payload_snapshot <> v_payload then
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'membership',
+        p_membership_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'deactivate-portal-membership',
+        'idempotency_payload_mismatch',
+        jsonb_build_object('customerKey', p_customer_key)
+      );
       return query select null::jsonb, false, v_completed_at, 'WEILU_PORTAL_IDEMPOTENCY_MISMATCH'::text;
       return;
     end if;
@@ -1389,6 +1661,17 @@ begin
     return;
   end if;
   if v_membership.version <> p_expected_version then
+    perform app.record_customer_portal_denial(
+      p_sandbox_id,
+      'membership',
+      p_membership_id,
+      v_identity.identity_key,
+      v_identity.display_name,
+      v_identity.role_key,
+      'deactivate-portal-membership',
+      'version_conflict',
+      jsonb_build_object('customerKey', p_customer_key)
+    );
     return query select null::jsonb, false, v_completed_at, 'WEILU_OBJECT_VERSION_MISMATCH'::text;
     return;
   end if;
@@ -1408,6 +1691,17 @@ begin
       and membership.membership_role = 'customer_admin'
       and membership.status = 'active';
     if v_active_admins <= 1 then
+      perform app.record_customer_portal_denial(
+        p_sandbox_id,
+        'membership',
+        p_membership_id,
+        v_identity.identity_key,
+        v_identity.display_name,
+        v_identity.role_key,
+        'deactivate-portal-membership',
+        'last_administrator_required',
+        jsonb_build_object('customerKey', p_customer_key)
+      );
       return query select null::jsonb, false, v_completed_at, 'WEILU_LAST_ADMINISTRATOR'::text;
       return;
     end if;
@@ -1504,9 +1798,12 @@ revoke all on function app.seed_customer_portal_memberships(uuid) from public;
 revoke all on function app.seed_customer_portal_memberships_after_customer() from public;
 revoke all on function app.provision_demo_sandbox_v7(uuid, uuid, text, text) from public;
 revoke all on function app.customer_portal_invitation_json(uuid, uuid) from public;
+revoke all on function app.record_customer_portal_denial(uuid, text, uuid, text, text, text, text, text, jsonb) from public;
+revoke all on function app.expire_customer_portal_invitations(uuid, text, timestamptz) from public;
+revoke all on function app.advance_due_customer_portal_invitations(timestamptz) from public;
 revoke all on function app.create_customer_portal_invitation(uuid, text, integer, text, uuid, text, text, text, text) from public;
 revoke all on function app.customer_portal_membership_json(uuid, uuid) from public;
-revoke all on function app.accept_customer_portal_invitation(uuid, text, text, uuid, text) from public;
+revoke all on function app.accept_customer_portal_invitation(uuid, text, uuid, text) from public;
 revoke all on function app.revoke_customer_portal_invitation(uuid, text, integer, text, uuid, integer, uuid) from public;
 revoke all on function app.get_customer_portal_access(uuid, text, text) from public;
 revoke all on function app.deactivate_customer_portal_membership(uuid, text, integer, text, uuid, integer, uuid, text) from public;
@@ -1521,9 +1818,12 @@ grant delete on app.demo_customer_memberships to weilu_app;
 grant execute on function app.seed_customer_portal_memberships(uuid) to weilu_app;
 grant execute on function app.provision_demo_sandbox_v7(uuid, uuid, text, text) to weilu_app;
 grant execute on function app.customer_portal_invitation_json(uuid, uuid) to weilu_app;
+grant execute on function app.record_customer_portal_denial(uuid, text, uuid, text, text, text, text, text, jsonb) to weilu_app;
+grant execute on function app.expire_customer_portal_invitations(uuid, text, timestamptz) to weilu_app;
 grant execute on function app.create_customer_portal_invitation(uuid, text, integer, text, uuid, text, text, text, text) to weilu_app;
 grant execute on function app.customer_portal_membership_json(uuid, uuid) to weilu_app;
-grant execute on function app.accept_customer_portal_invitation(uuid, text, text, uuid, text) to weilu_app;
+grant execute on function app.accept_customer_portal_invitation(uuid, text, uuid, text) to weilu_app;
 grant execute on function app.revoke_customer_portal_invitation(uuid, text, integer, text, uuid, integer, uuid) to weilu_app;
 grant execute on function app.get_customer_portal_access(uuid, text, text) to weilu_app;
 grant execute on function app.deactivate_customer_portal_membership(uuid, text, integer, text, uuid, integer, uuid, text) to weilu_app;
+grant execute on function app.advance_due_customer_portal_invitations(timestamptz) to weilu_cleanup;

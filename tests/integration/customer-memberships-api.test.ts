@@ -194,11 +194,10 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          cookie: sandbox.cookie,
           origin: apiServer.baseUrl,
-          "x-weilu-csrf-token": sandbox.payload.csrfToken,
         },
         body: JSON.stringify({
+          sandboxId: sandbox.payload.sandboxId,
           customerKey,
           token,
           idempotencyKey: commandKey,
@@ -352,11 +351,10 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          cookie: sandbox.cookie,
           origin: apiServer.baseUrl,
-          "x-weilu-csrf-token": sandbox.payload.csrfToken,
         },
         body: JSON.stringify({
+          sandboxId: sandbox.payload.sandboxId,
           customerKey: "qingcheng-yunqili",
           token: revokedToken,
           idempotencyKey: randomUUID(),
@@ -380,9 +378,12 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
        where sandbox_id = $1 and id = $2`,
       [sandbox.payload.sandboxId, expiredInvitation.invitation.id],
     );
-    const expiredToken = deliveredTokens.get(expiredInvitation.invitation.id);
-    const expiredResponse = await fetch(
-      `${apiServer.baseUrl}/api/portal-invitations/accept`,
+    const expiryJob = await fixture.cleanupPool.query(
+      "select app.advance_due_customer_portal_invitations(transaction_timestamp()) as expired_count",
+    );
+    expect(expiryJob.rows).toEqual([{ expired_count: 1 }]);
+    const reissuedResponse = await fetch(
+      `${apiServer.baseUrl}/api/customers/qingcheng-yunqili/portal-invitations`,
       {
         method: "POST",
         headers: {
@@ -392,6 +393,25 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
           "x-weilu-csrf-token": sandbox.payload.csrfToken,
         },
         body: JSON.stringify({
+          identityRevision: sandbox.payload.identityRevision,
+          idempotencyKey: randomUUID(),
+          inviteeName: "贺雨",
+          inviteeEmail: "he.yu@example.invalid",
+        }),
+      },
+    );
+    expect(reissuedResponse.status).toBe(201);
+    const expiredToken = deliveredTokens.get(expiredInvitation.invitation.id);
+    const expiredResponse = await fetch(
+      `${apiServer.baseUrl}/api/portal-invitations/accept`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: apiServer.baseUrl,
+        },
+        body: JSON.stringify({
+          sandboxId: sandbox.payload.sandboxId,
           customerKey: "qingcheng-yunqili",
           token: expiredToken,
           idempotencyKey: randomUUID(),
@@ -409,6 +429,22 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
       [sandbox.payload.sandboxId, expiredInvitation.invitation.id],
     );
     expect(expiredState.rows).toEqual([{ status: "expired", version: 2 }]);
+    const expiryFacts = await fixture.adminPool.query(
+      `select
+         (select count(*)::integer
+          from app.customer_portal_timeline_events
+          where sandbox_id = $1
+            and object_id = $2
+            and event_key = 'portal-invitation-expired') as timeline_count,
+         (select count(*)::integer
+          from app.customer_portal_audit_events
+          where sandbox_id = $1
+            and object_id = $2
+            and action_key = 'expire-portal-invitation'
+            and outcome = 'allowed') as audit_count`,
+      [sandbox.payload.sandboxId, expiredInvitation.invitation.id],
+    );
+    expect(expiryFacts.rows).toEqual([{ timeline_count: 1, audit_count: 1 }]);
   });
 
   it("主管带原因发起恢复邀请且不能看到令牌，并发停用两名管理员时保留最后一名", async () => {
@@ -449,7 +485,7 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
 
     const token = deliveredTokens.get(recovery.invitation.id);
     expect(token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
-    const acceptResponse = await fetch(
+    const supervisorAcceptResponse = await fetch(
       `${apiServer.baseUrl}/api/portal-invitations/accept`,
       {
         method: "POST",
@@ -460,6 +496,28 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
           "x-weilu-csrf-token": sandbox.payload.csrfToken,
         },
         body: JSON.stringify({
+          sandboxId: sandbox.payload.sandboxId,
+          customerKey: "qingcheng-yunqili",
+          token,
+          idempotencyKey: randomUUID(),
+        }),
+      },
+    );
+    expect(supervisorAcceptResponse.status).toBe(403);
+    await expect(supervisorAcceptResponse.json()).resolves.toMatchObject({
+      error: "action_forbidden",
+    });
+
+    const acceptResponse = await fetch(
+      `${apiServer.baseUrl}/api/portal-invitations/accept`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: apiServer.baseUrl,
+        },
+        body: JSON.stringify({
+          sandboxId: sandbox.payload.sandboxId,
           customerKey: "qingcheng-yunqili",
           token,
           idempotencyKey: randomUUID(),
@@ -529,6 +587,16 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
       [sandbox.payload.sandboxId],
     );
     expect(activeAdministrators.rows).toEqual([{ count: 1 }]);
+    const deniedLastAdministrator = await fixture.adminPool.query(
+      `select count(*)::integer as count
+       from app.customer_portal_audit_events
+       where sandbox_id = $1
+         and action_key = 'deactivate-portal-membership'
+         and outcome = 'denied'
+         and reason = 'last_administrator_required'`,
+      [sandbox.payload.sandboxId],
+    );
+    expect(deniedLastAdministrator.rows).toEqual([{ count: 1 }]);
   });
 
   it("数据库拒绝同一门户用户加入第二个客户，重置后恢复成员演示事实", async () => {
@@ -714,5 +782,26 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
       },
     );
     expect(forbiddenDeactivate.status).toBe(403);
+
+    const portalDenials = await fixture.adminPool.query(
+      `select action_key, outcome, reason
+       from app.customer_portal_audit_events
+       where sandbox_id = $1
+         and identity_key = 'customer_operator'
+       order by action_key`,
+      [sandbox.payload.sandboxId],
+    );
+    expect(portalDenials.rows).toEqual([
+      {
+        action_key: "create-portal-invitation",
+        outcome: "denied",
+        reason: "portal_access_forbidden",
+      },
+      {
+        action_key: "deactivate-portal-membership",
+        outcome: "denied",
+        reason: "portal_access_forbidden",
+      },
+    ]);
   });
 });

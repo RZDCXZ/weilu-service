@@ -6,6 +6,7 @@ import {
   PortalAccessForbiddenError,
   PortalIdempotencyMismatchError,
   PortalInvitationExpiredError,
+  PortalInvitationInvalidError,
   PortalInvitationNotFoundError,
   PortalInvitationUnavailableError,
   PortalMembershipNotFoundError,
@@ -101,7 +102,6 @@ export function createPortalInvitationStatement(input: {
 
 export function acceptPortalInvitationStatement(input: {
   sandboxId: string;
-  sessionTokenHash: string;
   customerKey: string;
   idempotencyKey: string;
   tokenHash: string;
@@ -110,7 +110,6 @@ export function acceptPortalInvitationStatement(input: {
     select *
     from app.accept_customer_portal_invitation(
       ${input.sandboxId}::uuid,
-      ${input.sessionTokenHash},
       ${input.customerKey},
       ${input.idempotencyKey}::uuid,
       ${input.tokenHash}
@@ -785,10 +784,31 @@ export function customerListFromResult(result: unknown): CustomerList {
 }
 
 type RawPortalInvitationCommandRow = {
-  result_snapshot: PortalInvitation | string;
+  result_snapshot: PortalInvitation | string | null;
   replayed: boolean;
   completed_at: Date | string;
+  error_code: string | null;
 };
+
+function throwPortalInvitationCommandError(errorCode: string | null) {
+  if (errorCode === "WEILU_PORTAL_IDEMPOTENCY_MISMATCH") {
+    throw new PortalIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_INITIAL_ADMIN_EXISTS") {
+    throw new PortalInvitationInvalidError("该客户已经有门户管理员");
+  }
+  if (errorCode === "WEILU_RECOVERY_INVITATION_INVALID") {
+    throw new PortalInvitationInvalidError(
+      "仅可为唯一在任管理员发起带原因的恢复邀请",
+    );
+  }
+  if (errorCode === "WEILU_PORTAL_ACCESS_FORBIDDEN") {
+    throw new PortalAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_PORTAL_USER_ALREADY_ASSIGNED") {
+    throw new PortalUserAlreadyAssignedError();
+  }
+}
 
 export function portalInvitationCommandFromResult(
   result: unknown,
@@ -800,6 +820,8 @@ export function portalInvitationCommandFromResult(
       : [];
   const row = rows[0];
   if (!row) throw new Error("门户邀请命令事务没有返回结果");
+  throwPortalInvitationCommandError(row.error_code);
+  if (!row.result_snapshot) throw new Error("门户邀请命令事务缺少结果");
   const invitation = jsonValue(row.result_snapshot);
   return {
     invitation: {

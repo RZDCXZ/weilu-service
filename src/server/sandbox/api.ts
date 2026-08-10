@@ -308,6 +308,7 @@ const createPortalInvitationBody = z
 
 const acceptPortalInvitationBody = z
   .object({
+    sandboxId: z.uuid(),
     customerKey: z.string().regex(/^[a-z0-9-]{3,80}$/),
     token: z.string().min(40).max(200),
     idempotencyKey: z.uuid(),
@@ -1564,19 +1565,46 @@ export function createSandboxApi(options: SandboxApiOptions) {
   });
 
   app.post("/portal-invitations/accept", async (c) => {
-    const sessionSecret = resolveSessionSecret(options.sessionSecret);
-    const context = await prepareLeadJsonWrite(
-      c.req.raw,
-      getCookie(c, DEMO_SESSION_COOKIE),
-      sessionSecret,
-      {
-        crossOrigin: "只接受同源门户邀请接受请求",
-        csrf: "门户邀请接受请求校验失败",
-      },
-    );
-    if (context instanceof Response) return context;
+    if (!sameOrigin(c.req.raw)) {
+      return c.json(
+        {
+          error: "cross_origin_request",
+          message: "只接受同源门户邀请接受请求",
+        },
+        403,
+      );
+    }
+    if (getCookie(c, DEMO_SESSION_COOKIE)) {
+      return c.json(
+        {
+          error: "action_forbidden",
+          message: "登录中的演示身份不能代替受邀人接受门户邀请",
+        },
+        403,
+      );
+    }
+    if (
+      !c.req
+        .header("content-type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    ) {
+      return c.json(
+        { error: "unsupported_media_type", message: "请求体必须为 JSON" },
+        415,
+      );
+    }
 
-    const parsed = acceptPortalInvitationBody.safeParse(context.json);
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(
+        { error: "invalid_json", message: "请求体不是有效 JSON" },
+        400,
+      );
+    }
+    const parsed = acceptPortalInvitationBody.safeParse(body);
     if (!parsed.success) {
       return c.json(
         { error: "invalid_request", message: "门户邀请令牌或命令标识无效" },
@@ -1585,16 +1613,8 @@ export function createSandboxApi(options: SandboxApiOptions) {
     }
 
     try {
-      const limited = await applyLeadWriteRateLimit(
-        options.sandboxStore,
-        context,
-        writeRateLimit,
-      );
-      if (limited) return limited;
-
       const result = await options.sandboxStore.acceptPortalInvitation({
-        sandboxId: context.sandboxId,
-        sessionTokenHash: context.sessionTokenHash,
+        sandboxId: parsed.data.sandboxId,
         customerKey: parsed.data.customerKey,
         idempotencyKey: parsed.data.idempotencyKey,
         tokenHash: hashPortalInvitationToken(parsed.data.token),
