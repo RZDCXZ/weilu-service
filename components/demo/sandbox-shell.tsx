@@ -26,6 +26,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type {
   ApiError,
+  DemoAuthorizationObjectListResponse,
+  DemoAuthorizationObjectResponse,
   DemoIdentityResponse,
   SandboxResponse,
 } from "@/lib/demo-api";
@@ -41,7 +43,11 @@ import zhouLan from "@/product-ui/prototype/public/assets/avatars/zhou-lan.jpg";
 
 type ShellState =
   | { status: "loading" }
-  | { status: "ready"; sandbox: SandboxResponse }
+  | {
+      status: "ready";
+      sandbox: SandboxResponse;
+      objects: DemoAuthorizationObjectResponse[];
+    }
   | { status: "error"; error: ApiError };
 
 const identityAssets: Record<string, StaticImageData> = {
@@ -56,66 +62,67 @@ const identityAssets: Record<string, StaticImageData> = {
 };
 
 const salesNavigation = [
-  ["销售工作台", Gauge],
-  ["线索", ClipboardText],
-  ["客户", Users],
-  ["安装合同", FileText],
-  ["服务合同", ShieldCheck],
-  ["安装跟踪", Wrench],
+  ["销售工作台", Gauge, "WL-SAL01"],
+  ["线索", ClipboardText, "WL-SAL02"],
+  ["客户", Users, "WL-SAL05"],
+  ["安装合同", FileText, "WL-SAL07"],
+  ["服务合同", ShieldCheck, "WL-SAL10"],
+  ["安装跟踪", Wrench, "WL-SAL06"],
 ] as const;
 
 const customerAdminNavigation = [
-  ["客户概览", House],
-  ["站点与设备", Gauge],
-  ["服务请求详情", Wrench],
-  ["合同与验收资料", FileText],
-  ["成员", Users],
+  ["客户概览", House, "WL-CUS01"],
+  ["站点与设备", Gauge, "WL-CUS02"],
+  ["服务请求详情", Wrench, "WL-CUS05"],
+  ["合同与验收资料", FileText, "WL-CUS13"],
+  ["成员", Users, "WL-CUS14"],
 ] as const;
 
-type NavigationItem = readonly [string, typeof House];
+type NavigationItem = readonly [string, typeof House, string];
 
 const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
   sales: salesNavigation,
   dispatch: [
-    ["调度工作台", Gauge],
-    ["服务请求", ClipboardText],
-    ["工单", Wrench],
-    ["排期", FileText],
-    ["勘察与安装", ShieldCheck],
+    ["调度工作台", Gauge, "WL-DSP01"],
+    ["服务请求", ClipboardText, "WL-DSP03"],
+    ["工单", Wrench, "WL-DSP05"],
+    ["排期", FileText, "WL-DSP02"],
+    ["勘察与安装", ShieldCheck, "WL-DSP08"],
   ],
   engineer: [
-    ["今日", House],
-    ["待接受", ClipboardText],
-    ["勘察", FileText],
-    ["安装", Wrench],
-    ["服务", ShieldCheck],
-    ["我的备件", Gauge],
+    ["今日", House, "WL-ENG01"],
+    ["待接受", ClipboardText, "WL-ENG02"],
+    ["勘察", FileText, "WL-ENG03"],
+    ["安装", Wrench, "WL-ENG05"],
+    ["服务", ShieldCheck, "WL-ENG07"],
+    ["我的备件", Gauge, "WL-ENG12"],
   ],
   warehouse: [
-    ["仓库工作台", Gauge],
-    ["备件申请", ClipboardText],
-    ["库存", ShieldCheck],
-    ["发放与退回", Wrench],
-    ["盘点", FileText],
+    ["仓库工作台", Gauge, "WL-WHS01"],
+    ["备件申请", ClipboardText, "WL-WHS02"],
+    ["库存", ShieldCheck, "WL-WHS07"],
+    ["发放与退回", Wrench, "WL-WHS04"],
+    ["盘点", FileText, "WL-WHS08"],
   ],
   supervisor: [
-    ["主管工作台", Gauge],
-    ["服务监督", Siren],
-    ["审批", ClipboardText],
-    ["运营指标", FileText],
-    ["设备与权益", ShieldCheck],
-    ["审计", Users],
+    ["主管工作台", Gauge, "WL-SUP01"],
+    ["服务监督", Siren, "WL-SUP02"],
+    ["审批", ClipboardText, "WL-SUP03"],
+    ["运营指标", FileText, "WL-SUP10"],
+    ["设备与权益", ShieldCheck, "WL-SUP08"],
+    ["人员能力", Users, "WL-SUP09"],
+    ["审计与导出", FileText, "WL-SUP12"],
   ],
   customer_admin: customerAdminNavigation,
   customer_operator: [
-    ["客户概览", House],
-    ["站点与设备", Gauge],
-    ["服务请求详情", Wrench],
-    ["合同与验收资料", FileText],
+    ["客户概览", House, "WL-CUS01"],
+    ["站点与设备", Gauge, "WL-CUS02"],
+    ["服务请求详情", Wrench, "WL-CUS05"],
+    ["合同与验收资料", FileText, "WL-CUS13"],
   ],
   reviewer: [
-    ["质保争议复核", ShieldCheck],
-    ["审计证据", FileText],
+    ["质保争议复核", ShieldCheck, "WL-SUP05"],
+    ["审计证据", FileText, "WL-SUP12"],
   ],
 };
 
@@ -504,16 +511,44 @@ function RoleIdentitySwitcher({
   onClose(): void;
   onSelect(identity: DemoIdentityResponse): void;
 }) {
+  const dialogRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = Array.from(
+        dialogRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      );
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
+    const focusFrame = window.requestAnimationFrame(() => {
+      dialogRef.current
+        ?.querySelector<HTMLElement>("[data-initial-focus]")
+        ?.focus();
+    });
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
+      window.cancelAnimationFrame(focusFrame);
     };
   }, [onClose]);
 
@@ -526,6 +561,7 @@ function RoleIdentitySwitcher({
       }}
     >
       <section
+        ref={dialogRef}
         className="identity-switcher"
         role="dialog"
         aria-modal="true"
@@ -539,6 +575,7 @@ function RoleIdentitySwitcher({
           <button
             className="icon-button"
             type="button"
+            data-initial-focus
             aria-label="关闭角色切换"
             onClick={onClose}
           >
@@ -594,7 +631,7 @@ function RoleIdentitySwitcher({
         </div>
         <div className="identity-switcher__note">
           <ShieldCheck size={18} weight="duotone" aria-hidden="true" />
-          角色切换不是权限预览开关；成功后清除旧身份页面状态，每次写入重新验证身份。
+          角色切换不是权限预览开关；未提交草稿不会跨身份保留，成功后清除旧身份页面状态，每次写入重新验证身份。
         </div>
       </section>
     </div>
@@ -636,20 +673,37 @@ export function SandboxShell({
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch("/api/sandboxes/current", {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const payload = (await response.json()) as SandboxResponse | ApiError;
-        if (!response.ok) throw payload;
-        if ((payload as SandboxResponse).sandboxId !== expectedSandboxId) {
+    void Promise.all([
+      fetch("/api/sandboxes/current", {
+        cache: "no-store",
+        signal: controller.signal,
+      }),
+      fetch("/api/objects", {
+        cache: "no-store",
+        signal: controller.signal,
+      }),
+    ])
+      .then(async ([sandboxResponse, objectsResponse]) => {
+        const sandboxPayload = (await sandboxResponse.json()) as
+          SandboxResponse | ApiError;
+        if (!sandboxResponse.ok) throw sandboxPayload;
+        if (
+          (sandboxPayload as SandboxResponse).sandboxId !== expectedSandboxId
+        ) {
           throw {
             error: "sandbox_not_found",
             message: "演示沙箱不存在或已失效",
           } satisfies ApiError;
         }
-        setState({ status: "ready", sandbox: payload as SandboxResponse });
+        const objectsPayload = (await objectsResponse.json()) as
+          DemoAuthorizationObjectListResponse | ApiError;
+        if (!objectsResponse.ok) throw objectsPayload;
+        setState({
+          status: "ready",
+          sandbox: sandboxPayload as SandboxResponse,
+          objects: (objectsPayload as DemoAuthorizationObjectListResponse)
+            .objects,
+        });
       })
       .catch((error: ApiError | DOMException) => {
         if (error instanceof DOMException && error.name === "AbortError")
@@ -683,27 +737,44 @@ export function SandboxShell({
   }
   if (state.status === "error") return <ShellError error={state.error} />;
 
-  const { sandbox } = state;
+  const { sandbox, objects } = state;
   const identity = sandbox.currentIdentity;
+  const contextObject =
+    objects.find((object) => object.objectKey === "SR-20260809-003") ??
+    objects[0];
   const avatar = identityAssets[identity.identityKey] ?? zhouLan;
   const navigation =
     navigationByIdentity[identity.identityKey] ?? salesNavigation;
+  const selectedNavigationScreen = navigation.some(
+    ([, , screenId]) => screenId === selectedScreen,
+  );
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
     selectedScreen === "WL-G09"
       ? selectedScreen
-      : selectedScreen === identity.landingScreen
+      : selectedNavigationScreen && selectedScreen
         ? selectedScreen
-        : !selectedScreen &&
-            ((identity.identityKey === "sales" &&
-              sandbox.tourEntry === "WL-SAL03") ||
-              (identity.identityKey === "customer_admin" &&
-                sandbox.tourEntry === "WL-CUS04"))
-          ? sandbox.tourEntry
-          : identity.landingScreen;
+        : selectedScreen === identity.landingScreen
+          ? selectedScreen
+          : !selectedScreen &&
+              ((identity.identityKey === "sales" &&
+                sandbox.tourEntry === "WL-SAL03") ||
+                (identity.identityKey === "customer_admin" &&
+                  sandbox.tourEntry === "WL-CUS04"))
+            ? sandbox.tourEntry
+            : identity.landingScreen;
+  const matchingNavigationIndex = navigation.findIndex(
+    ([, , screenId]) => screenId === activeScreen,
+  );
   const activeNavigationIndex =
-    activeScreen === "WL-SAL03" ? 1 : activeScreen === "WL-CUS04" ? 2 : 0;
+    matchingNavigationIndex >= 0
+      ? matchingNavigationIndex
+      : activeScreen === "WL-SAL03"
+        ? 1
+        : activeScreen === "WL-CUS04"
+          ? 2
+          : 0;
 
   const navigateScreen = (screen: string) => {
     setSelectedScreen(screen);
@@ -777,7 +848,7 @@ export function SandboxShell({
           <small>Weilu Service</small>
         </Link>
         <nav className="sidebar__nav" aria-label={`${identity.role}一级导航`}>
-          {navigation.map(([label, Icon], index) => (
+          {navigation.map(([label, Icon, screenId], index) => (
             <button
               className={
                 activeScreen !== "WL-G09" && index === activeNavigationIndex
@@ -791,7 +862,7 @@ export function SandboxShell({
                   ? "page"
                   : undefined
               }
-              onClick={() => navigateScreen(identity.landingScreen)}
+              onClick={() => navigateScreen(screenId)}
             >
               <Icon size={19} weight="duotone" aria-hidden="true" />
               {label}
@@ -839,10 +910,22 @@ export function SandboxShell({
 
       <div className="app-column">
         <header className="topbar">
-          <button className="topbar__context" type="button">
-            <span>青城云栖里民宿</span>
-            <small>第 3 台设备 · SR-20260809-003</small>
-          </button>
+          {contextObject ? (
+            <button className="topbar__context" type="button">
+              <span>{contextObject.customerName}</span>
+              <small>
+                {contextObject.title} · {contextObject.objectKey}
+              </small>
+            </button>
+          ) : (
+            <div
+              className="topbar__context"
+              aria-label="当前身份没有可见业务对象"
+            >
+              <span>当前身份范围</span>
+              <small>没有可见业务对象</small>
+            </div>
+          )}
           <div className="topbar__mobile-brand">
             <strong>
               {identity.displayName} · {identity.role}
@@ -904,7 +987,7 @@ export function SandboxShell({
         </section>
 
         <nav className="bottom-nav" aria-label="移动一级导航">
-          {navigation.slice(0, 5).map(([label, Icon], index) => (
+          {navigation.slice(0, 5).map(([label, Icon, screenId], index) => (
             <button
               className={
                 activeScreen !== "WL-G09" && index === activeNavigationIndex
@@ -913,7 +996,7 @@ export function SandboxShell({
               }
               type="button"
               key={label}
-              onClick={() => navigateScreen(identity.landingScreen)}
+              onClick={() => navigateScreen(screenId)}
             >
               <Icon size={20} weight="duotone" aria-hidden="true" />
               <span>{label}</span>

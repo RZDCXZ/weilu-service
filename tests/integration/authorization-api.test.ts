@@ -230,6 +230,7 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     const sessionCookie =
       createResponse.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+    const created = await createResponse.json();
 
     const listResponse = await fetch(
       `${apiServer.baseUrl}/api/objects?customerId=forged-customer`,
@@ -251,6 +252,15 @@ describe("演示身份与对象授权 HTTP 接口", () => {
           object.customerName === "青城云栖里民宿",
       ),
     ).toBe(true);
+
+    await expect(
+      fixture.adminPool.query(
+        `insert into app.demo_customer_memberships (
+           sandbox_id, identity_key, customer_key, membership_role
+         ) values ($1, 'customer_admin', 'hidden-customer', 'customer_admin')`,
+        [created.sandboxId],
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
   });
 
   it("详情对可见对象返回 200，对不可见对象与跨沙箱对象统一返回 404", async () => {
@@ -371,6 +381,30 @@ describe("演示身份与对象授权 HTTP 接口", () => {
       replayed: true,
       object: { id: contract.id, version: 2 },
     });
+
+    const committedFacts = await fixture.adminPool.query(
+      `select
+         object.status_key,
+         (select count(*)::integer
+          from app.demo_business_timeline_events event
+          where event.sandbox_id = object.sandbox_id
+            and event.object_id = object.id) as timeline_count,
+         (select count(*)::integer
+          from app.demo_internal_audit_events audit
+          where audit.sandbox_id = object.sandbox_id
+            and audit.object_id = object.id
+            and audit.outcome = 'allowed') as audit_count
+       from app.demo_authorization_objects object
+       where object.sandbox_id = $1 and object.id = $2`,
+      [created.sandboxId, contract.id],
+    );
+    expect(committedFacts.rows).toEqual([
+      {
+        status_key: "contract_confirmed",
+        timeline_count: 1,
+        audit_count: 1,
+      },
+    ]);
 
     const forgedResponse = await submit({
       ...commandBody,
@@ -539,6 +573,15 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     const sessionCookie =
       createResponse.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
     const created = await createResponse.json();
+    const seededReview = await fixture.adminPool.query(
+      `select proposed_by_identity_key
+       from app.demo_authorization_objects
+       where sandbox_id = $1 and object_key = 'WR-20260809-003'`,
+      [created.sandboxId],
+    );
+    expect(seededReview.rows).toEqual([
+      { proposed_by_identity_key: "engineer" },
+    ]);
     const switchIdentity = async (
       identityKey: string,
       identityRevision: number,
@@ -618,7 +661,17 @@ describe("演示身份与对象授权 HTTP 接口", () => {
       "reviewer",
       supervisor.identityRevision,
     );
-    const reviewForReviewer = await readReview();
+    const reviewerListResponse = await fetch(
+      `${apiServer.baseUrl}/api/objects`,
+      { headers: { cookie: sessionCookie } },
+    );
+    const reviewerList = await reviewerListResponse.json();
+    expect(
+      reviewerList.objects.map(
+        (object: { objectKey: string }) => object.objectKey,
+      ),
+    ).toEqual(["WR-20260809-003"]);
+    const reviewForReviewer = reviewerList.objects[0];
     expect(reviewForReviewer.version).toBe(decision.object.version);
     expect(
       (

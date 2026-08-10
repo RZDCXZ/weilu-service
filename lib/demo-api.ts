@@ -38,3 +38,8 @@ export type DemoAuthorizationObjectResponse = {
   customerName: string;
   version: number;
 };
+
+export type DemoAuthorizationObjectListResponse = {
+  identity: Pick<DemoIdentityResponse, "identityKey" | "displayName">;
+  objects: DemoAuthorizationObjectResponse[];
+};

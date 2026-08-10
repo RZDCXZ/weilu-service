@@ -1377,7 +1377,7 @@ small {
   border: 0;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  padding: 14px;
+  padding: 10px 14px;
   background: var(--surface);
   text-align: left;
 }
@@ -1408,13 +1408,13 @@ small {
 
 .identity-switcher__grid b {
   color: var(--clay-dark);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .identity-switcher__grid small,
 .identity-switcher__grid em {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-style: normal;
   line-height: 1.45;
 }
