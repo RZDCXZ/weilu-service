@@ -14,6 +14,7 @@ type SandboxSession = {
   cookie: string;
   csrfToken: string;
   identityRevision: number;
+  requestId: string;
   sandboxId: string;
 };
 
@@ -47,13 +48,14 @@ describe("版本化安装合同 HTTP 接口", () => {
   });
 
   async function createSession() {
+    const requestId = randomUUID();
     const response = await fetch(`${apiServer.baseUrl}/api/sandboxes`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         origin: apiServer.baseUrl,
       },
-      body: JSON.stringify({ mode: "full", requestId: randomUUID() }),
+      body: JSON.stringify({ mode: "full", requestId }),
     });
     expect(response.status).toBe(201);
     const payload = await response.json();
@@ -61,6 +63,7 @@ describe("版本化安装合同 HTTP 接口", () => {
       cookie: response.headers.get("set-cookie")?.split(";", 1)[0] ?? "",
       csrfToken: payload.csrfToken,
       identityRevision: payload.identityRevision,
+      requestId,
       sandboxId: payload.sandboxId,
     } satisfies SandboxSession;
   }
@@ -215,6 +218,23 @@ describe("版本化安装合同 HTTP 接口", () => {
       stateVersion: v3.stateVersion + 1,
     });
 
+    const replayResponse = await fetch(`${apiServer.baseUrl}/api/sandboxes`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: apiServer.baseUrl,
+      },
+      body: JSON.stringify({ mode: "full", requestId: session.requestId }),
+    });
+    expect(replayResponse.status).toBe(200);
+    await expect(replayResponse.json()).resolves.toMatchObject({
+      sandboxId: session.sandboxId,
+      replayed: true,
+    });
+    await expect(firstContract(session)).resolves.toMatchObject({
+      currentVersion: { versionNumber: 3, status: "withdrawn" },
+    });
+
     const createVersionResponse = await jsonCommand(
       session,
       `/api/installation-contracts/${contract.id}/commands/create-version`,
@@ -261,6 +281,23 @@ describe("版本化安装合同 HTTP 接口", () => {
       ),
     ).not.toContain("contract-version-created");
     await switchIdentity(session, "sales");
+
+    const movableDraftItemId = randomUUID();
+    await fixture.adminPool.query(
+      `insert into app.installation_contract_items (
+         sandbox_id, id, contract_version_id, sort_order, item_type,
+         product_model, description, quantity, unit_price_minor
+       ) values ($1, $2, $3, 4, 'extra_construction', null, '草稿临时施工项', 1, 1)`,
+      [session.sandboxId, movableDraftItemId, created.version.id],
+    );
+    await expect(
+      fixture.adminPool.query(
+        `update app.installation_contract_items
+         set contract_version_id = $1
+         where sandbox_id = $2 and id = $3`,
+        [v3.id, session.sandboxId, movableDraftItemId],
+      ),
+    ).rejects.toThrow(/WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN/);
 
     const changedItems = [
       {
@@ -349,6 +386,15 @@ describe("版本化安装合同 HTTP 接口", () => {
         `update app.installation_contract_items
          set quantity = 6
          where sandbox_id = $1 and contract_version_id = $2`,
+        [session.sandboxId, sent.version.id],
+      ),
+    ).rejects.toThrow(/WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN/);
+    await expect(
+      fixture.adminPool.query(
+        `update app.installation_contract_versions
+         set status = 'draft', sent_at = null, expires_at = null,
+             state_version = state_version + 1
+         where sandbox_id = $1 and id = $2`,
         [session.sandboxId, sent.version.id],
       ),
     ).rejects.toThrow(/WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN/);

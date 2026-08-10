@@ -164,8 +164,6 @@ language plpgsql
 security invoker
 set search_path = app, pg_temp
 as $$
-declare
-  v_version_id uuid := coalesce(old.contract_version_id, new.contract_version_id);
 begin
   if tg_op = 'INSERT' and exists (
     select 1
@@ -177,9 +175,11 @@ begin
   if exists (
     select 1
     from app.installation_contract_versions version
-    where version.sandbox_id = coalesce(old.sandbox_id, new.sandbox_id)
-      and version.id = v_version_id
-      and version.status <> 'draft'
+    where version.status <> 'draft'
+      and (
+        (version.sandbox_id = old.sandbox_id and version.id = old.contract_version_id)
+        or (version.sandbox_id = new.sandbox_id and version.id = new.contract_version_id)
+      )
   ) then
     raise exception using errcode = 'P0001', message = 'WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN';
   end if;
@@ -204,6 +204,12 @@ security invoker
 set search_path = app, pg_temp
 as $$
 begin
+  if old.status is distinct from new.status and not (
+    (old.status = 'draft' and new.status = 'sent')
+    or (old.status = 'sent' and new.status in ('withdrawn', 'rejected', 'expired', 'confirmed'))
+  ) then
+    raise exception using errcode = 'P0001', message = 'WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN';
+  end if;
   if old.status <> 'draft' and (
     new.contract_id is distinct from old.contract_id
     or new.version_number is distinct from old.version_number
@@ -601,16 +607,21 @@ begin
   on conflict on constraint installation_contract_items_pkey do nothing;
 
   update app.installation_contract_versions version
-  set state_version = 2,
-      status = 'withdrawn',
+  set status = 'sent',
       sent_at = v_anchor_at - interval '175 days',
       expires_at = v_anchor_at - interval '168 days'
   where version.sandbox_id = p_sandbox_id and version.id = v_v1;
   update app.installation_contract_versions version
+  set state_version = 2, status = 'withdrawn'
+  where version.sandbox_id = p_sandbox_id and version.id = v_v1;
+  update app.installation_contract_versions version
+  set status = 'sent',
+      sent_at = v_anchor_at - interval '10 days',
+      expires_at = v_anchor_at - interval '3 days'
+  where version.sandbox_id = p_sandbox_id and version.id = v_v2;
+  update app.installation_contract_versions version
   set state_version = 2,
       status = 'rejected',
-      sent_at = v_anchor_at - interval '10 days',
-      expires_at = v_anchor_at - interval '3 days',
       customer_decision = 'rejected',
       decided_by_identity_key = 'customer_admin',
       decided_at = v_anchor_at - interval '9 days'
@@ -668,7 +679,9 @@ begin
   from app.provision_demo_sandbox_v8(
     p_sandbox_id, p_request_id, p_session_token_hash, p_mode
   );
-  perform app.seed_versioned_installation_contracts(p_sandbox_id);
+  if not v_base.replayed then
+    perform app.seed_versioned_installation_contracts(p_sandbox_id);
+  end if;
   return query select
     v_base.sandbox_id, v_base.generation, v_base.created_at, v_base.expires_at,
     v_base.tour_entry, v_base.replayed, v_base.identity_key,
