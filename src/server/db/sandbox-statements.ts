@@ -157,6 +157,7 @@ export function rowsFromResult(result: unknown): RawSandboxRow[] {
 type RawObjectListRow = {
   identity_key: string;
   display_name: string;
+  identity_revision: number | string;
   objects: AuthorizedObjectList["objects"] | string;
 };
 
@@ -172,6 +173,7 @@ export function objectListFromResult(result: unknown): AuthorizedObjectList {
     identity: {
       identityKey: row.identity_key,
       displayName: row.display_name,
+      identityRevision: Number(row.identity_revision),
     },
     objects:
       typeof row.objects === "string"

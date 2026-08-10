@@ -242,6 +242,7 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     expect(payload.identity).toMatchObject({
       identityKey: "customer_admin",
       displayName: "周岚",
+      identityRevision: created.identityRevision,
     });
     expect(
       payload.objects.map((object: { objectKey: string }) => object.objectKey),
@@ -666,6 +667,10 @@ describe("演示身份与对象授权 HTTP 接口", () => {
       { headers: { cookie: sessionCookie } },
     );
     const reviewerList = await reviewerListResponse.json();
+    expect(reviewerList.identity).toMatchObject({
+      identityKey: "reviewer",
+      identityRevision: reviewer.identityRevision,
+    });
     expect(
       reviewerList.objects.map(
         (object: { objectKey: string }) => object.objectKey,

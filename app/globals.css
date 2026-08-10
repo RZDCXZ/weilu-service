@@ -1452,6 +1452,31 @@ small {
   display: grid;
 }
 
+.identity-switcher__draft {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 9px 12px;
+  margin-bottom: 16px;
+  border-left: 4px solid var(--warning);
+  padding: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.identity-switcher__draft > span {
+  display: grid;
+}
+
+.identity-switcher__draft > div {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .bottom-nav {
   display: none;
 }

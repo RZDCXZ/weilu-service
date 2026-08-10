@@ -39,7 +39,9 @@ export type DemoAuthorizationObject = {
 };
 
 export type AuthorizedObjectList = {
-  identity: Pick<DemoIdentity, "identityKey" | "displayName">;
+  identity: Pick<DemoIdentity, "identityKey" | "displayName"> & {
+    identityRevision: number;
+  };
   objects: DemoAuthorizationObject[];
 };
 

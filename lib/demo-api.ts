@@ -40,6 +40,8 @@ export type DemoAuthorizationObjectResponse = {
 };
 
 export type DemoAuthorizationObjectListResponse = {
-  identity: Pick<DemoIdentityResponse, "identityKey" | "displayName">;
+  identity: Pick<DemoIdentityResponse, "identityKey" | "displayName"> & {
+    identityRevision: number;
+  };
   objects: DemoAuthorizationObjectResponse[];
 };

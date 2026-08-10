@@ -496,6 +496,28 @@ function RequestStatesScreen({
   );
 }
 
+function pageHasUnsavedFormDraft() {
+  return Array.from(document.forms).some((form) =>
+    Array.from(form.elements).some((control) => {
+      if (control instanceof HTMLInputElement) {
+        if (["button", "hidden", "reset", "submit"].includes(control.type))
+          return false;
+        if (["checkbox", "radio"].includes(control.type))
+          return control.checked !== control.defaultChecked;
+        return control.value !== control.defaultValue;
+      }
+      if (control instanceof HTMLTextAreaElement)
+        return control.value !== control.defaultValue;
+      if (control instanceof HTMLSelectElement) {
+        return Array.from(control.options).some(
+          (option) => option.selected !== option.defaultSelected,
+        );
+      }
+      return false;
+    }),
+  );
+}
+
 function RoleIdentitySwitcher({
   identities,
   currentIdentity,
@@ -512,6 +534,8 @@ function RoleIdentitySwitcher({
   onSelect(identity: DemoIdentityResponse): void;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
+  const [pendingIdentity, setPendingIdentity] =
+    useState<DemoIdentityResponse>();
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -552,6 +576,17 @@ function RoleIdentitySwitcher({
     };
   }, [onClose]);
 
+  const requestIdentitySwitch = (identity: DemoIdentityResponse) => {
+    if (
+      identity.identityKey !== currentIdentity.identityKey &&
+      pageHasUnsavedFormDraft()
+    ) {
+      setPendingIdentity(identity);
+      return;
+    }
+    onSelect(identity);
+  };
+
   return (
     <div
       className="identity-overlay"
@@ -585,6 +620,32 @@ function RoleIdentitySwitcher({
         <p className="identity-switcher__intro">
           切换后将按新身份的数据范围重新加载并进入服务端落点；对象级权限仍由服务端规则判断。
         </p>
+        {pendingIdentity ? (
+          <div className="identity-switcher__draft" role="alert">
+            <Warning size={20} weight="duotone" aria-hidden="true" />
+            <span>
+              <strong>当前页面有未提交草稿</strong>
+              <small>
+                返回页面保存草稿，或明确放弃后切换到
+                {pendingIdentity.displayName}。
+              </small>
+            </span>
+            <div>
+              <Button variant="secondary" onClick={onClose}>
+                返回保存草稿
+              </Button>
+              <Button
+                onClick={() => {
+                  const identity = pendingIdentity;
+                  setPendingIdentity(undefined);
+                  onSelect(identity);
+                }}
+              >
+                放弃草稿并切换
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {error ? (
           <div className="identity-switcher__error" role="alert">
             <Warning size={20} weight="duotone" aria-hidden="true" />
@@ -607,7 +668,7 @@ function RoleIdentitySwitcher({
                 className={isCurrent ? "is-selected" : undefined}
                 key={identity.identityKey}
                 disabled={Boolean(switchingIdentity)}
-                onClick={() => onSelect(identity)}
+                onClick={() => requestIdentitySwitch(identity)}
               >
                 <Image className="avatar avatar--lg" src={avatar} alt="" />
                 <span>
@@ -698,11 +759,24 @@ export function SandboxShell({
         const objectsPayload = (await objectsResponse.json()) as
           DemoAuthorizationObjectListResponse | ApiError;
         if (!objectsResponse.ok) throw objectsPayload;
+        const currentSandbox = sandboxPayload as SandboxResponse;
+        const authorizedObjects =
+          objectsPayload as DemoAuthorizationObjectListResponse;
+        if (
+          authorizedObjects.identity.identityKey !==
+            currentSandbox.currentIdentity.identityKey ||
+          authorizedObjects.identity.identityRevision !==
+            currentSandbox.identityRevision
+        ) {
+          throw {
+            error: "identity_changed",
+            message: "读取期间身份已经变化，请刷新后继续",
+          } satisfies ApiError;
+        }
         setState({
           status: "ready",
-          sandbox: sandboxPayload as SandboxResponse,
-          objects: (objectsPayload as DemoAuthorizationObjectListResponse)
-            .objects,
+          sandbox: currentSandbox,
+          objects: authorizedObjects.objects,
         });
       })
       .catch((error: ApiError | DOMException) => {
@@ -789,7 +863,10 @@ export function SandboxShell({
   const closeSwitcher = () => {
     setSwitcherOpen(false);
     setSwitchError(undefined);
-    window.requestAnimationFrame(() => switcherReturnFocus.current?.focus());
+    const returnFocus =
+      switcherReturnFocus.current ??
+      document.querySelector<HTMLElement>("[data-identity-switch-trigger]");
+    window.requestAnimationFrame(() => returnFocus?.focus());
   };
 
   const openSwitcher = (trigger?: HTMLElement) => {
@@ -957,6 +1034,7 @@ export function SandboxShell({
             <button
               className="topbar__identity"
               type="button"
+              data-identity-switch-trigger
               aria-label={`切换当前身份：${identity.displayName}，${identity.role}`}
               onClick={(event) => openSwitcher(event.currentTarget)}
             >
