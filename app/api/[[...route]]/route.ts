@@ -1,9 +1,15 @@
 import { handle } from "hono/vercel";
 import { Pool } from "pg";
 
+import { createNeonSandboxCleanupStore } from "@/src/server/db/neon-sandbox-cleanup-store";
 import { createNeonSandboxStore } from "@/src/server/db/neon-sandbox-store";
+import { createPgSandboxCleanupStore } from "@/src/server/db/pg-sandbox-cleanup-store";
 import { createPgSandboxStore } from "@/src/server/db/pg-sandbox-store";
 import { createSandboxApi } from "@/src/server/sandbox/api";
+import {
+  noPrivateFilesCleaner,
+  type SandboxCleanupStore,
+} from "@/src/server/sandbox/cleanup";
 import type { SandboxStore } from "@/src/server/sandbox/types";
 
 export const runtime = "nodejs";
@@ -11,11 +17,30 @@ export const dynamic = "force-dynamic";
 
 let configuredStore: SandboxStore | undefined;
 let configuredPool: Pool | undefined;
+let configuredCleanupStore: SandboxCleanupStore | undefined;
+let configuredCleanupPool: Pool | undefined;
 
-function requiredEnvironment(name: "DATABASE_URL" | "SESSION_SECRET") {
+function requiredEnvironment(
+  name: "DATABASE_URL" | "DATABASE_CLEANUP_URL" | "SESSION_SECRET",
+) {
   const value = process.env[name];
   if (!value) throw new Error(`${name} 尚未配置`);
   return value;
+}
+
+function cleanupDatabaseStore() {
+  if (!configuredCleanupStore) {
+    const databaseUrl = requiredEnvironment("DATABASE_CLEANUP_URL");
+    if (process.env.DATABASE_DRIVER === "pg") {
+      configuredCleanupPool = new Pool({ connectionString: databaseUrl });
+      configuredCleanupStore = createPgSandboxCleanupStore(
+        configuredCleanupPool,
+      );
+    } else {
+      configuredCleanupStore = createNeonSandboxCleanupStore(databaseUrl);
+    }
+  }
+  return configuredCleanupStore;
 }
 
 function databaseStore() {
@@ -33,6 +58,8 @@ function databaseStore() {
 
 const lazyStore: SandboxStore = {
   provision: (input) => databaseStore().provision(input),
+  reset: (input) => databaseStore().reset(input),
+  updateJourney: (input) => databaseStore().updateJourney(input),
   getCurrent: (input) => databaseStore().getCurrent(input),
   switchIdentity: (input) => databaseStore().switchIdentity(input),
   listObjects: (input) => databaseStore().listObjects(input),
@@ -42,9 +69,20 @@ const lazyStore: SandboxStore = {
   consumeWritePermit: (input) => databaseStore().consumeWritePermit(input),
 };
 
+const lazyCleanupStore: SandboxCleanupStore = {
+  enqueueExpired: (input) => cleanupDatabaseStore().enqueueExpired(input),
+  claim: (input) => cleanupDatabaseStore().claim(input),
+  fail: (input) => cleanupDatabaseStore().fail(input),
+  complete: (input) => cleanupDatabaseStore().complete(input),
+};
+
 const api = createSandboxApi({
   sandboxStore: lazyStore,
   sessionSecret: () => requiredEnvironment("SESSION_SECRET"),
+  cleanup: {
+    store: lazyCleanupStore,
+    fileCleaner: noPrivateFilesCleaner,
+  },
 });
 
 const routeHandler = handle(api);

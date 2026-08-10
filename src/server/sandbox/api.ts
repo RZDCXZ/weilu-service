@@ -7,18 +7,29 @@ import { z } from "zod";
 
 import { decideDemoCommand } from "@/src/server/authorization/command-policy";
 import {
+  runSandboxCleanupBatch,
+  type PrivateFileCleaner,
+  type SandboxCleanupStore,
+} from "@/src/server/sandbox/cleanup";
+import {
   createCsrfToken,
   createSessionToken,
   hashSessionToken,
   readSessionToken,
   sandboxIdForRequest,
+  sandboxIdForReset,
   validateCsrfToken,
 } from "@/src/server/security/session-token";
 import {
   CommandIdempotencyMismatchError,
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
+  JourneyRevisionMismatchError,
+  JourneyStepInvalidError,
   ObjectVersionMismatchError,
+  ResetIdempotencyMismatchError,
+  SandboxNotFoundError,
+  SandboxRequestRetiredError,
   type SandboxStore,
 } from "@/src/server/sandbox/types";
 
@@ -30,6 +41,42 @@ const createSandboxBody = z
     requestId: z.uuid(),
   })
   .strict();
+
+const resetSandboxBody = z
+  .object({
+    requestId: z.uuid(),
+    confirmation: z.literal("RESET"),
+  })
+  .strict();
+
+const journeyBody = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("dismiss"),
+      revision: z.int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("resume"),
+      revision: z.int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("select"),
+      revision: z.int().positive(),
+      stepIndex: z.int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("complete"),
+      revision: z.int().positive(),
+      stepIndex: z.int().min(0),
+    })
+    .strict(),
+]);
 
 const switchIdentityBody = z
   .object({
@@ -62,6 +109,11 @@ type SandboxApiOptions = {
   writeRateLimit?: {
     maxRequests: number;
     windowMs: number;
+  };
+  cleanup?: {
+    store: SandboxCleanupStore;
+    fileCleaner: PrivateFileCleaner;
+    now?: () => Date;
   };
 };
 
@@ -120,6 +172,37 @@ export function createSandboxApi(options: SandboxApiOptions) {
     throw new Error("写入频率限制配置必须为正整数");
   }
   app.use("*", secureHeaders());
+
+  const cleanupOptions = options.cleanup;
+  if (cleanupOptions) {
+    app.post("/jobs/sandbox-cleanup", async (c) => {
+      const now = cleanupOptions.now?.() ?? new Date();
+      try {
+        const cleanup = await runSandboxCleanupBatch({
+          store: cleanupOptions.store,
+          fileCleaner: cleanupOptions.fileCleaner,
+          now,
+        });
+        c.header("Cache-Control", "no-store");
+        return c.json({
+          cleanup: cleanup.status,
+          processed: cleanup.processed,
+          retriesScheduled: cleanup.retriesScheduled,
+        });
+      } catch (error) {
+        const correlationId = randomUUID();
+        console.error("sandbox_cleanup_job_failed", { correlationId, error });
+        return c.json(
+          {
+            error: "sandbox_cleanup_job_failed",
+            message: "沙箱清理任务暂时无法执行",
+            correlationId,
+          },
+          503,
+        );
+      }
+    });
+  }
 
   app.post("/sandboxes", async (c) => {
     if (!sameOrigin(c.req.raw)) {
@@ -197,6 +280,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
           409,
         );
       }
+      if (error instanceof SandboxRequestRetiredError) {
+        return c.json(
+          { error: "sandbox_request_retired", message: error.message },
+          410,
+        );
+      }
 
       const correlationId = randomUUID();
       console.error("sandbox_provision_failed", { correlationId, error });
@@ -258,6 +347,290 @@ export function createSandboxApi(options: SandboxApiOptions) {
     }
   });
 
+  app.post("/sandboxes/reset", async (c) => {
+    if (!sameOrigin(c.req.raw)) {
+      return c.json(
+        { error: "cross_origin_request", message: "只接受同源重置请求" },
+        403,
+      );
+    }
+
+    const sourceSessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sourceSessionToken) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sourceSandboxId = readSessionToken(sourceSessionToken, sessionSecret);
+    if (!sourceSandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    if (
+      !validateCsrfToken(
+        c.req.header("x-weilu-csrf-token"),
+        sourceSessionToken,
+        sessionSecret,
+      )
+    ) {
+      return c.json(
+        { error: "csrf_validation_failed", message: "重置请求校验失败" },
+        403,
+      );
+    }
+    if (
+      !c.req
+        .header("content-type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    ) {
+      return c.json(
+        { error: "unsupported_media_type", message: "请求体必须为 JSON" },
+        415,
+      );
+    }
+
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return c.json(
+        { error: "invalid_json", message: "请求体不是有效 JSON" },
+        400,
+      );
+    }
+    const parsed = resetSandboxBody.safeParse(json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "重置确认或请求标识无效" },
+        422,
+      );
+    }
+
+    const sourceSessionTokenHash = hashSessionToken(sourceSessionToken);
+    try {
+      const current = await options.sandboxStore.getCurrent({
+        sandboxId: sourceSandboxId,
+        sessionTokenHash: sourceSessionTokenHash,
+      });
+      if (current) {
+        const permit = await options.sandboxStore.consumeWritePermit({
+          sandboxId: sourceSandboxId,
+          sessionTokenHash: sourceSessionTokenHash,
+          ...writeRateLimit,
+        });
+        if (!permit.allowed) {
+          const correlationId = randomUUID();
+          c.header("Retry-After", String(permit.retryAfterSeconds));
+          return c.json(
+            {
+              error: "write_rate_limited",
+              message: `请求过于频繁，请在 ${permit.retryAfterSeconds} 秒后重试`,
+              retryAfterSeconds: permit.retryAfterSeconds,
+              correlationId,
+            },
+            429,
+          );
+        }
+      }
+
+      const targetSandboxId = sandboxIdForReset(
+        sourceSandboxId,
+        parsed.data.requestId,
+        sessionSecret,
+      );
+      const proposedTargetSessionToken = createSessionToken(
+        targetSandboxId,
+        sessionSecret,
+      );
+      const snapshot = await options.sandboxStore.reset({
+        sourceSandboxId,
+        sourceSessionTokenHash,
+        requestId: parsed.data.requestId,
+        targetSandboxId,
+        targetSessionTokenHash: hashSessionToken(proposedTargetSessionToken),
+      });
+      const targetSessionToken = createSessionToken(
+        snapshot.sandboxId,
+        sessionSecret,
+      );
+      const maxAge = Math.max(
+        0,
+        Math.floor(
+          (new Date(snapshot.expiresAt).getTime() - Date.now()) / 1000,
+        ),
+      );
+      setCookie(c, DEMO_SESSION_COOKIE, targetSessionToken, {
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: options.secureCookies ?? process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(
+        publicSnapshot(
+          snapshot,
+          createCsrfToken(targetSessionToken, sessionSecret),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      if (error instanceof ResetIdempotencyMismatchError) {
+        return c.json(
+          { error: "idempotency_payload_mismatch", message: error.message },
+          409,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("sandbox_reset_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "sandbox_reset_failed",
+          message: "演示沙箱暂时无法重置，原代次仍然保留",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/journey", async (c) => {
+    if (!sameOrigin(c.req.raw)) {
+      return c.json(
+        { error: "cross_origin_request", message: "只接受同源导览请求" },
+        403,
+      );
+    }
+
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    if (
+      !validateCsrfToken(
+        c.req.header("x-weilu-csrf-token"),
+        sessionToken,
+        sessionSecret,
+      )
+    ) {
+      return c.json(
+        { error: "csrf_validation_failed", message: "导览请求校验失败" },
+        403,
+      );
+    }
+    if (
+      !c.req
+        .header("content-type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    ) {
+      return c.json(
+        { error: "unsupported_media_type", message: "请求体必须为 JSON" },
+        415,
+      );
+    }
+
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return c.json(
+        { error: "invalid_json", message: "请求体不是有效 JSON" },
+        400,
+      );
+    }
+    const parsed = journeyBody.safeParse(json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "导览动作、步骤或版本无效" },
+        422,
+      );
+    }
+
+    const sessionTokenHash = hashSessionToken(sessionToken);
+    try {
+      const permit = await options.sandboxStore.consumeWritePermit({
+        sandboxId,
+        sessionTokenHash,
+        ...writeRateLimit,
+      });
+      if (!permit.allowed) {
+        const correlationId = randomUUID();
+        c.header("Retry-After", String(permit.retryAfterSeconds));
+        return c.json(
+          {
+            error: "write_rate_limited",
+            message: `请求过于频繁，请在 ${permit.retryAfterSeconds} 秒后重试`,
+            retryAfterSeconds: permit.retryAfterSeconds,
+            correlationId,
+          },
+          429,
+        );
+      }
+
+      const snapshot = await options.sandboxStore.updateJourney({
+        sandboxId,
+        sessionTokenHash,
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(
+        publicSnapshot(snapshot, createCsrfToken(sessionToken, sessionSecret)),
+      );
+    } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      if (error instanceof JourneyRevisionMismatchError) {
+        return c.json(
+          { error: "journey_revision_mismatch", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof JourneyStepInvalidError) {
+        return c.json(
+          { error: "invalid_request", message: error.message },
+          422,
+        );
+      }
+
+      const correlationId = randomUUID();
+      console.error("journey_update_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "journey_update_failed",
+          message: "暂时无法更新导览进度",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
   app.get("/objects", async (c) => {
     const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
     if (!sessionToken) {
@@ -284,6 +657,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
       c.header("Cache-Control", "private, no-store");
       return c.json(result);
     } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
       const correlationId = randomUUID();
       console.error("object_list_failed", { correlationId, error });
       return c.json(
@@ -344,6 +723,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
       c.header("Cache-Control", "private, no-store");
       return c.json({ object });
     } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
       const correlationId = randomUUID();
       console.error("object_read_failed", { correlationId, error });
       return c.json(
@@ -416,6 +801,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
         );
       }
     } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
       const correlationId = randomUUID();
       console.error("write_rate_limit_failed", { correlationId, error });
       return c.json(
@@ -564,6 +955,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
           409,
         );
       }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
 
       const correlationId = randomUUID();
       console.error("object_command_failed", { correlationId, error });
@@ -637,6 +1034,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
         );
       }
     } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
       const correlationId = randomUUID();
       console.error("write_rate_limit_failed", { correlationId, error });
       return c.json(
@@ -695,6 +1098,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
         return c.json(
           { error: "identity_changed", message: error.message },
           409,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
         );
       }
 

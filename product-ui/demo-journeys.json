@@ -1,0 +1,308 @@
+{
+  "full": {
+    "label": "完整演示",
+    "duration": "15–20 分钟",
+    "entryScreen": "WL-SAL03",
+    "entryIdentity": "sales",
+    "steps": [
+      {
+        "screen": "WL-SAL03",
+        "relatedScreens": [],
+        "identity": "sales",
+        "person": "林夏",
+        "role": "销售",
+        "action": "查看线索来源、跟进和原子转化",
+        "evidence": "原线索保留并标为已转化",
+        "blockedRecovery": "切换到林夏的销售身份，并从销售工作台重新打开该线索。"
+      },
+      {
+        "screen": "WL-ENG04",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "查看已提交勘察版本",
+        "evidence": "版本不可编辑，只能复勘生成新版本",
+        "blockedRecovery": "先切换到陈川；若版本不可见，回到勘察列表读取最新已提交版本。"
+      },
+      {
+        "screen": "WL-SAL09",
+        "relatedScreens": [],
+        "identity": "sales",
+        "person": "林夏",
+        "role": "销售",
+        "action": "查看 ¥32,800 安装合同 V3",
+        "evidence": "合同引用确切勘察版本",
+        "blockedRecovery": "切换到林夏并从安装合同列表打开 V3；版本冲突时先读取最新事实。"
+      },
+      {
+        "screen": "WL-CUS12",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "查看安装测试并确认整体验收",
+        "evidence": "业务确认非电子签名；所有权与质保起算",
+        "blockedRecovery": "切换到周岚；若验收尚不可用，先检查所有安装测试是否完整。"
+      },
+      {
+        "screen": "WL-CUS03",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "查看四台设备、服务合同和质保",
+        "evidence": "服务等级与质保分开呈现",
+        "blockedRecovery": "保持周岚身份，从站点与设备进入客户可见设备详情。"
+      },
+      {
+        "screen": "WL-CUS04",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "提交第 3 台设备焦味报修",
+        "evidence": "停用待检、安全指引和双 SLA 同时产生",
+        "blockedRecovery": "保持周岚身份；若提交失败，保留表单内容并按请求状态建议安全重试。"
+      },
+      {
+        "screen": "WL-DSP04",
+        "relatedScreens": [],
+        "identity": "dispatch",
+        "person": "罗宁",
+        "role": "调度",
+        "action": "首次响应、分诊和创建现场工单",
+        "evidence": "安全危险不可降级；一个请求只有一张工单",
+        "blockedRecovery": "切换到罗宁；若身份或版本已变化，刷新请求后继续分诊。"
+      },
+      {
+        "screen": "WL-DSP07",
+        "relatedScreens": [],
+        "identity": "dispatch",
+        "person": "罗宁",
+        "role": "调度",
+        "action": "选择满足硬约束的陈川",
+        "evidence": "技能、资格、时段、冲突与演示距离清楚",
+        "blockedRecovery": "保持罗宁身份，重新读取候选人硬约束；没有合格人选时返回排期调整。"
+      },
+      {
+        "screen": "WL-ENG08",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "第一次访问记录物理隔离",
+        "evidence": "隔离人、时间、方式与证据不可变",
+        "blockedRecovery": "切换到陈川并先接受派工；离线时保留草稿，联网后明确提交。"
+      },
+      {
+        "screen": "WL-CUS07",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "接受其他三台继续服务临时方案",
+        "evidence": "第 3 台仍停用；恢复时限合规暂停",
+        "blockedRecovery": "切换到周岚；若方案已变化，读取最新版本再确认。"
+      },
+      {
+        "screen": "WL-SUP04",
+        "relatedScreens": [],
+        "identity": "supervisor",
+        "person": "许峥",
+        "role": "主管",
+        "action": "判定接触器制造缺陷为设备质保",
+        "evidence": "判定与证据形成新记录",
+        "blockedRecovery": "切换到许峥；证据不足时返回工单补充故障与部件证据。"
+      },
+      {
+        "screen": "WL-WHS03",
+        "relatedScreens": ["WL-WHS04"],
+        "identity": "warehouse",
+        "person": "何平",
+        "role": "仓库人员",
+        "action": "完整预留并发放兼容接触器",
+        "evidence": "数量守恒，责任转移到陈川",
+        "blockedRecovery": "切换到何平；库存不足时不部分预留，回到申请选择兼容替代件。"
+      },
+      {
+        "screen": "WL-ENG09",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "第二次访问完成更换和恢复测试",
+        "evidence": "功能与安全测试通过，履约结果为永久恢复",
+        "blockedRecovery": "切换到陈川；测试未全部通过时保持工单开放并记录阻塞原因。"
+      },
+      {
+        "screen": "WL-CUS10",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "接受服务结果",
+        "evidence": "工单进入终结前库存核对",
+        "blockedRecovery": "切换到周岚；若拒绝验收，继续原工单与当前履约周期。"
+      },
+      {
+        "screen": "WL-SUP10",
+        "relatedScreens": ["WL-SUP12"],
+        "identity": "supervisor",
+        "person": "许峥",
+        "role": "主管",
+        "action": "下钻指标和审计",
+        "evidence": "客户事实、内部事实和事务证据可对账",
+        "blockedRecovery": "切换到许峥；先按指标下钻到事实，再从内部审计核对命令与幂等结果。"
+      }
+    ]
+  },
+  "quick": {
+    "label": "快速售后",
+    "duration": "5–7 分钟",
+    "entryScreen": "WL-CUS04",
+    "entryIdentity": "customer_admin",
+    "steps": [
+      {
+        "screen": "WL-CUS04",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "提交第 3 台设备焦味报修",
+        "evidence": "停用待检与安全指引同时产生",
+        "blockedRecovery": "保持周岚身份；提交失败时保留内容，并从请求状态安全重试。"
+      },
+      {
+        "screen": "WL-CUS05",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "查看服务请求、设备状态与双 SLA",
+        "evidence": "同一请求显示安全优先级、首次响应和恢复时限",
+        "blockedRecovery": "从客户请求列表重新打开请求；旧版本时先刷新当前事实。"
+      },
+      {
+        "screen": "WL-DSP04",
+        "relatedScreens": [],
+        "identity": "dispatch",
+        "person": "罗宁",
+        "role": "调度",
+        "action": "首次响应、分诊并创建现场工单",
+        "evidence": "安全危险不可降级；一个请求只有一张工单",
+        "blockedRecovery": "切换到罗宁；版本冲突时刷新请求后继续分诊。"
+      },
+      {
+        "screen": "WL-DSP07",
+        "relatedScreens": [],
+        "identity": "dispatch",
+        "person": "罗宁",
+        "role": "调度",
+        "action": "邀请满足硬约束的陈川",
+        "evidence": "技能、资格、时段、冲突与演示距离全部通过",
+        "blockedRecovery": "保持罗宁身份，重新读取候选人；无合格人选时调整排期。"
+      },
+      {
+        "screen": "WL-ENG02",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "接受派工邀请",
+        "evidence": "唯一责任转移到陈川",
+        "blockedRecovery": "切换到陈川；邀请已变化时刷新待接受列表。"
+      },
+      {
+        "screen": "WL-ENG08",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "第一次访问完成物理隔离",
+        "evidence": "隔离人、时间、方式与证据不可变",
+        "blockedRecovery": "确认已接受派工；离线时保留草稿，联网后明确提交。"
+      },
+      {
+        "screen": "WL-CUS07",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "确认其他三台继续服务的临时方案",
+        "evidence": "第 3 台仍停用，恢复时限合规暂停",
+        "blockedRecovery": "切换到周岚并读取最新方案版本后再确认。"
+      },
+      {
+        "screen": "WL-SUP04",
+        "relatedScreens": [],
+        "identity": "supervisor",
+        "person": "许峥",
+        "role": "主管",
+        "action": "判定接触器制造缺陷为设备质保",
+        "evidence": "判定与证据形成新记录",
+        "blockedRecovery": "切换到许峥；证据不足时返回工单补充制造缺陷证据。"
+      },
+      {
+        "screen": "WL-ENG10",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "申请兼容接触器",
+        "evidence": "申请明确兼容 SKU、数量与工单责任",
+        "blockedRecovery": "切换到陈川；兼容性不明确时返回设备与部件事实核对。"
+      },
+      {
+        "screen": "WL-WHS03",
+        "relatedScreens": [],
+        "identity": "warehouse",
+        "person": "何平",
+        "role": "仓库人员",
+        "action": "完整预留兼容接触器",
+        "evidence": "兼容接触器一次完整预留 2 件",
+        "blockedRecovery": "切换到何平；库存不足时不部分预留，选择兼容替代件。"
+      },
+      {
+        "screen": "WL-WHS04",
+        "relatedScreens": [],
+        "identity": "warehouse",
+        "person": "何平",
+        "role": "仓库人员",
+        "action": "发放已预留备件",
+        "evidence": "数量守恒，责任转移到陈川",
+        "blockedRecovery": "确认完整预留仍有效；版本变化时刷新库存后继续。"
+      },
+      {
+        "screen": "WL-ENG09",
+        "relatedScreens": [],
+        "identity": "engineer",
+        "person": "陈川",
+        "role": "工程师",
+        "action": "第二次访问完成更换和永久恢复",
+        "evidence": "功能与安全测试全部通过",
+        "blockedRecovery": "切换到陈川；测试未通过时保持工单开放并记录阻塞。"
+      },
+      {
+        "screen": "WL-CUS10",
+        "relatedScreens": [],
+        "identity": "customer_admin",
+        "person": "周岚",
+        "role": "客户管理员",
+        "action": "接受服务结果",
+        "evidence": "客户明确接受，工单进入终结前库存核对",
+        "blockedRecovery": "切换到周岚；若拒绝验收，继续原工单与当前履约周期。"
+      },
+      {
+        "screen": "WL-SUP12",
+        "relatedScreens": [],
+        "identity": "supervisor",
+        "person": "许峥",
+        "role": "主管",
+        "action": "查看内部审计证明",
+        "evidence": "命令、事实与审计原子记录可对账",
+        "blockedRecovery": "切换到许峥；按对象与幂等键重新定位对应审计记录。"
+      }
+    ]
+  }
+}

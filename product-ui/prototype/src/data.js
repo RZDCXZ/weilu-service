@@ -1,3 +1,5 @@
+import demoJourneys from "../../demo-journeys.json" with { type: "json" };
+
 export const roleConfig = {
   sales: {
     label: "销售",
@@ -219,30 +221,30 @@ export const roleNavigation = {
   customerOperator: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS13"],
 };
 
-export const fullJourney = [
-  { id: "WL-SAL03", role: "sales", label: "线索与客户", evidence: "原线索保留并标为已转化" },
-  { id: "WL-ENG04", role: "engineer", label: "勘察版本", evidence: "已提交版本不可编辑" },
-  { id: "WL-SAL09", role: "sales", label: "合同与安装", evidence: "合同引用确切勘察版本" },
-  { id: "WL-CUS12", role: "customerAdmin", label: "安装验收", evidence: "所有权与质保从验收起算" },
-  { id: "WL-CUS04", role: "customerAdmin", label: "当前安全故障", evidence: "安全指引与双 SLA 同时可见" },
-  { id: "WL-DSP04", role: "dispatch", label: "跨角色履约", evidence: "同一请求与工单持续推进" },
-  { id: "WL-SUP12", role: "supervisor", label: "验收与证明", evidence: "客户事实与内部审计分层" },
-];
+const prototypeRoleByIdentity = {
+  sales: "sales",
+  dispatch: "dispatch",
+  engineer: "engineer",
+  warehouse: "warehouse",
+  supervisor: "supervisor",
+  customer_admin: "customerAdmin",
+  customer_operator: "customerOperator",
+  reviewer: "reviewer",
+};
 
-export const quickJourney = [
-  { id: "WL-CUS04", role: "customerAdmin", label: "提交焦味报修", evidence: "停用待检与安全指引" },
-  { id: "WL-DSP04", role: "dispatch", label: "响应并分诊", evidence: "安全危险不可降级" },
-  { id: "WL-DSP07", role: "dispatch", label: "邀请合格工程师", evidence: "技能、资格、时段、冲突全通过" },
-  { id: "WL-ENG02", role: "engineer", label: "接受派工", evidence: "唯一责任转移" },
-  { id: "WL-ENG08", role: "engineer", label: "物理隔离", evidence: "隔离人、时间、方式与证据" },
-  { id: "WL-CUS07", role: "customerAdmin", label: "确认临时方案", evidence: "恢复时限停止，工单保持开放" },
-  { id: "WL-SUP04", role: "supervisor", label: "质保判定", evidence: "接触器制造缺陷 · 设备质保" },
-  { id: "WL-WHS03", role: "warehouse", label: "完整预留", evidence: "兼容接触器完整预留 2 件" },
-  { id: "WL-WHS04", role: "warehouse", label: "发放备件", evidence: "责任转移至陈川" },
-  { id: "WL-ENG09", role: "engineer", label: "永久恢复", evidence: "功能与安全测试完成" },
-  { id: "WL-CUS10", role: "customerAdmin", label: "服务验收", evidence: "客户明确接受服务结果" },
-  { id: "WL-SUP12", role: "supervisor", label: "审计证明", evidence: "命令、事实与审计原子记录" },
-];
+const toPrototypeJourney = (journey) => journey.steps.map((step) => ({
+  id: step.screen,
+  relatedScreens: step.relatedScreens,
+  role: prototypeRoleByIdentity[step.identity],
+  roleLabel: step.role,
+  person: step.person,
+  label: step.action,
+  evidence: step.evidence,
+  blockedRecovery: step.blockedRecovery,
+}));
+
+export const fullJourney = toPrototypeJourney(demoJourneys.full);
+export const quickJourney = toPrototypeJourney(demoJourneys.quick);
 
 export const incidentTimeline = [
   { time: "09:20", title: "客户发现", detail: "充电中闻到焦味，随后停止充电。", actor: "周岚 / 客户管理员", tone: "danger" },

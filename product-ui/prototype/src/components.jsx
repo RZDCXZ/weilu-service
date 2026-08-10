@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
@@ -36,6 +37,76 @@ import {
 } from "@phosphor-icons/react";
 import { evidenceAssets, fullJourney, quickJourney, roleConfig, roleNavigation, screensById, stateDimensions } from "./data.js";
 
+function useDialogFocus(open, onClose) {
+  const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    previousFocusRef.current = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      const initialFocus = dialogRef.current?.querySelector("[data-dialog-initial-focus], button:not(:disabled), input:not(:disabled)");
+      initialFocus?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (previousFocusRef.current instanceof HTMLElement && previousFocusRef.current.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [open]);
+
+  const onKeyDown = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose?.();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...(dialogRef.current?.querySelectorAll("button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])") ?? [])];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  return { dialogRef, onKeyDown };
+}
+
+export const sandboxPreviewStates = {
+  active: {
+    key: "active",
+    remaining: "23:47",
+    label: "常规",
+    title: "沙箱有效",
+    detail: "固定到期时间不因访问、刷新或切换角色而延长。",
+    tone: "neutral",
+  },
+  warning60: {
+    key: "warning60",
+    remaining: "01:00",
+    label: "60 分钟提醒",
+    title: "沙箱将在 60 分钟内到期",
+    detail: "可以继续完成当前演示或重置；本提醒不会延长固定 24 小时期限。",
+    tone: "warning",
+  },
+  warning10: {
+    key: "warning10",
+    remaining: "00:10",
+    label: "10 分钟提醒",
+    title: "沙箱将在 10 分钟内到期",
+    detail: "请完成当前步骤或创建新代次；到期后当前代次统一表现为不存在。",
+    tone: "danger",
+  },
+};
+
 export function Button({ children, variant = "primary", icon: Icon, className = "", ...props }) {
   return (
     <button className={`button button--${variant} ${className}`.trim()} {...props}>
@@ -70,7 +141,8 @@ export function PriorityBadge({ children, tone = "neutral" }) {
   return <span className={`badge badge--${tone}`}>{children}</span>;
 }
 
-export function PortfolioBanner({ compact = false, onReset }) {
+export function PortfolioBanner({ compact = false, onReset, remaining = "23:47", tone = "neutral" }) {
+  const expiry = <>剩余 <strong>{remaining}</strong></>;
   return (
     <div className={`portfolio-banner ${compact ? "portfolio-banner--compact" : ""}`}>
       <div className="portfolio-banner__facts">
@@ -81,9 +153,11 @@ export function PortfolioBanner({ compact = false, onReset }) {
         <span aria-hidden="true">·</span>
         <span>Asia/Shanghai</span>
       </div>
-      <button type="button" className="portfolio-banner__expiry" onClick={onReset}>
-        剩余 <strong>23:47</strong>
-      </button>
+      {onReset ? (
+        <button type="button" className={`portfolio-banner__expiry portfolio-banner__expiry--${tone}`} onClick={onReset} aria-label={`打开沙箱状态，剩余 ${remaining}`}>
+          {expiry}
+        </button>
+      ) : <span className="portfolio-banner__expiry">{expiry}</span>}
     </div>
   );
 }
@@ -249,7 +323,7 @@ export function EmptyState({ icon: Icon = ListChecks, title = "当前没有待�
   );
 }
 
-export function Sidebar({ role, currentScreen, onNavigate, onOpenSwitcher, onOpenJourney }) {
+export function Sidebar({ role, currentScreen, onNavigate, onOpenSwitcher, onOpenJourney, journeyProgress = "0 / 14 步" }) {
   const current = roleConfig[role] ?? roleConfig.dispatch;
   const nav = roleNavigation[role] ?? roleNavigation.dispatch;
   return (
@@ -272,7 +346,7 @@ export function Sidebar({ role, currentScreen, onNavigate, onOpenSwitcher, onOpe
       <div className="sidebar__footer">
         <button type="button" className="journey-shortcut" onClick={onOpenJourney}>
           <ListChecks size={19} weight="duotone" aria-hidden="true" />
-          <span><strong>主演示清单</strong><small>4 / 12 步</small></span>
+          <span><strong>主演示清单</strong><small>{journeyProgress}</small></span>
           <ArrowRight size={16} aria-hidden="true" />
         </button>
         <button type="button" className="identity-card" onClick={onOpenSwitcher}>
@@ -285,7 +359,7 @@ export function Sidebar({ role, currentScreen, onNavigate, onOpenSwitcher, onOpe
   );
 }
 
-export function Topbar({ role, onOpenSearch, onOpenNotifications, onOpenSwitcher, onOpenCatalog, onReset }) {
+export function Topbar({ role, onOpenSearch, onOpenNotifications, onOpenSwitcher, onOpenCatalog, onOpenJourney, onReset, sandboxStatus = sandboxPreviewStates.active }) {
   const current = roleConfig[role] ?? roleConfig.dispatch;
   return (
     <header className="topbar">
@@ -296,19 +370,22 @@ export function Topbar({ role, onOpenSearch, onOpenNotifications, onOpenSwitcher
         </button>
         <button type="button" className="topbar__portfolio topbar__portfolio--mobile" onClick={onReset}>
           <span className="topbar__mobile-identity">维履 · {current.person} / {current.label}</span>
-          <span className="topbar__mobile-meta"><ShieldCheck size={12} weight="duotone" aria-hidden="true" />公开作品集 RC · 合成数据 · 剩余 23:47</span>
+          <span className="topbar__mobile-meta"><ShieldCheck size={12} weight="duotone" aria-hidden="true" />公开作品集 RC · 合成数据 · 剩余 {sandboxStatus.remaining}</span>
         </button>
       </div>
       <div className="topbar__actions">
-        <button type="button" className="topbar__portfolio topbar__portfolio--desktop" onClick={onReset}>
+        <button type="button" className={`topbar__portfolio topbar__portfolio--desktop topbar__portfolio--${sandboxStatus.tone}`} onClick={onReset} aria-label={`打开沙箱状态，剩余 ${sandboxStatus.remaining}`}>
           <ShieldCheck size={14} weight="duotone" aria-hidden="true" />
-          <span>公开作品集 RC · 合成数据 · 23:47</span>
+          <span>公开作品集 RC · 合成数据 · {sandboxStatus.remaining}</span>
         </button>
         <button type="button" className="search-trigger" aria-label="全局搜索" onClick={onOpenSearch}>
           <MagnifyingGlass size={18} aria-hidden="true" />
           <span>搜索客户、设备、请求或工单</span>
           <kbd>⌘ K</kbd>
         </button>
+        <IconButton label="打开主演示清单" className="topbar__journey-mobile" onClick={onOpenJourney}>
+          <ListChecks size={20} />
+        </IconButton>
         <IconButton label="通知中心" onClick={onOpenNotifications}>
           <Bell size={20} />
           <span className="unread-dot" />
@@ -427,33 +504,172 @@ export function NotificationPanel({ open, onClose, onSelect }) {
   );
 }
 
-export function DemoJourney({ open, mode = "quick", currentScreen, onClose, onSelect }) {
+export function SandboxReminder({ status, onClose, onOpen }) {
+  if (!status || status.key === "active") return null;
+  return (
+    <section className={`sandbox-reminder sandbox-reminder--${status.tone}`} role="status" aria-live="polite">
+      <Clock size={21} weight="duotone" aria-hidden="true" />
+      <span><strong>{status.title}</strong><small>{status.detail}</small></span>
+      <button type="button" className="text-link" onClick={onOpen}>查看与重置</button>
+      <IconButton label="关闭到期提醒" onClick={onClose}><X size={17} /></IconButton>
+    </section>
+  );
+}
+
+export function SandboxPanel({ open, status, onClose, onPreview, onStartReset, resetOutcome, onResetOutcome, onExpire }) {
+  const { dialogRef, onKeyDown } = useDialogFocus(open, onClose);
+  if (!open) return null;
+  return (
+    <div className="drawer-scrim" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()} onKeyDown={onKeyDown}>
+      <aside ref={dialogRef} className="drawer drawer--sandbox" role="dialog" aria-modal="true" aria-labelledby="sandbox-panel-title">
+        <div className="drawer__header">
+          <div><span className="eyebrow">WL-G08 · 固定 24 小时</span><h2 id="sandbox-panel-title">沙箱状态与重置</h2></div>
+          <IconButton label="关闭沙箱状态" onClick={onClose} data-dialog-initial-focus><X size={20} /></IconButton>
+        </div>
+        <section className={`sandbox-status-card sandbox-status-card--${status.tone}`} aria-live="polite">
+          <span className="eyebrow">当前代次 · 剩余</span>
+          <strong>{status.remaining}</strong>
+          <h3>{status.title}</h3>
+          <p>{status.detail}</p>
+        </section>
+        <div className="sandbox-boundaries">
+          <div><Clock size={19} aria-hidden="true" /><span><strong>访问不续期</strong><small>到期锚点始终是沙箱创建时间。</small></span></div>
+          <div><ShieldCheck size={19} aria-hidden="true" /><span><strong>按代次清理</strong><small>数据库与私有文件由可重试后台任务清理。</small></span></div>
+        </div>
+        <fieldset className="prototype-state-switcher">
+          <legend>沙箱提醒 · 原型状态切换</legend>
+          <div>{Object.values(sandboxPreviewStates).map((option) => (
+            <button key={option.key} type="button" aria-pressed={status.key === option.key} onClick={() => onPreview(option.key)}>
+              <span>{option.label}</span><small>{option.remaining}</small>
+            </button>
+          ))}</div>
+        </fieldset>
+        <section className="sandbox-reset-entry">
+          <span className="eyebrow">创建新代次</span>
+          <h3>重置当前演示沙箱</h3>
+          <p>会清空导览进度，使旧链接立即失效；失败时保留当前代次，不展示部分成功。</p>
+          <fieldset className="prototype-outcome-switcher">
+            <legend>下一次重置结果 · 原型状态</legend>
+            <button type="button" aria-pressed={resetOutcome === "success"} onClick={() => onResetOutcome("success")}>成功</button>
+            <button type="button" aria-pressed={resetOutcome === "failure"} onClick={() => onResetOutcome("failure")}>失败并保留原代次</button>
+          </fieldset>
+          <Button icon={ArrowRight} onClick={onStartReset}>开始二次确认</Button>
+        </section>
+        <button type="button" className="expired-state-link" onClick={onExpire}><Clock size={18} aria-hidden="true" /><span><strong>查看已到期 / 旧代次状态</strong><small>统一返回公开入口，不泄露旧对象是否存在。</small></span><ArrowRight size={17} aria-hidden="true" /></button>
+      </aside>
+    </div>
+  );
+}
+
+export function DemoJourney({
+  open,
+  mode = "quick",
+  currentScreen,
+  activeIndex = 0,
+  completedSteps = [],
+  blocked = false,
+  onClose,
+  onSelect,
+  onComplete,
+  onBlock,
+  onRecover,
+}) {
+  const { dialogRef, onKeyDown } = useDialogFocus(open, onClose);
+  useEffect(() => {
+    if (!open) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const nextFocus = blocked
+        ? dialogRef.current?.querySelector(".journey-blocked button")
+        : dialogRef.current?.querySelector(`[data-journey-index="${activeIndex}"]`);
+      nextFocus?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeIndex, blocked, open]);
   if (!open) return null;
   const journey = mode === "full" ? fullJourney : quickJourney;
-  const currentIndex = Math.max(0, journey.findIndex((step) => step.id === currentScreen));
+  const completed = new Set(completedSteps);
+  const completedCount = completed.size;
+  const journeyComplete = completedCount === journey.length;
   return (
-    <div className="drawer-scrim" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <aside className="drawer drawer--journey" role="dialog" aria-modal="true" aria-label="主演示清单">
-        <div className="drawer__header"><div><span className="eyebrow">{mode === "full" ? "完整演示 · 15–20 分钟" : "快速售后 · 5–7 分钟"}</span><h2>主演示清单</h2></div><IconButton label="关闭演示清单" onClick={onClose}><X size={20} /></IconButton></div>
-        <div className="journey-progress"><span style={{ width: `${((currentIndex + 1) / journey.length) * 100}%` }} /><small>{currentIndex + 1} / {journey.length} 步</small></div>
+    <div className="drawer-scrim" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()} onKeyDown={onKeyDown}>
+      <aside ref={dialogRef} className="drawer drawer--journey" role="dialog" aria-modal="true" aria-labelledby="journey-panel-title">
+        <div className="drawer__header"><div><span className="eyebrow">{mode === "full" ? "完整演示 · 15–20 分钟" : "快速售后 · 5–7 分钟"}</span><h2 id="journey-panel-title">主演示清单</h2></div><IconButton label="关闭演示清单" onClick={onClose} data-dialog-initial-focus><X size={20} /></IconButton></div>
+        <div className="journey-progress"><span style={{ width: `${(completedCount / journey.length) * 100}%` }} /><small>{completedCount} / {journey.length} 步已完成</small></div>
+        {journeyComplete ? <div className="journey-complete" role="status"><CheckCircle size={23} weight="fill" /><span><strong>completed · 主演示已完成</strong><small>所有推荐步骤均已有完成证据；普通导航和业务操作继续可用。</small></span></div> : null}
         <ol className="journey-list">
           {journey.map((step, index) => {
             const config = roleConfig[step.role];
-            const done = index < currentIndex;
-            const active = index === currentIndex;
+            const done = completed.has(index);
+            const active = !done && index === activeIndex;
+            const isBlocked = active && blocked;
+            const state = done ? "completed" : isBlocked ? "blocked" : active ? "active" : "upcoming";
+            const currentPage = [step.id, ...(step.relatedScreens ?? [])].includes(currentScreen);
             return (
-              <li key={`${step.id}-${index}`} className={`${done ? "is-done" : ""} ${active ? "is-active" : ""}`}>
-                <button type="button" onClick={() => onSelect(step)}>
+              <li key={`${step.id}-${index}`} className={`is-${state}`}>
+                <button type="button" data-journey-index={index} onClick={() => onSelect(step, index)} aria-current={active ? "step" : undefined}>
                   <span className="journey-list__index">{done ? <Check size={15} weight="bold" /> : index + 1}</span>
                   <Avatar role={step.role} size="sm" />
-                  <span><strong>{step.label}</strong><small>{config.person} / {config.label}</small><em>{step.evidence}</em></span>
+                  <span>
+                    <span className={`journey-list__state journey-list__state--${state}`}>{state}</span>
+                    <strong>{step.label}</strong>
+                    <small>{step.person ?? config.person} / {step.roleLabel ?? config.label}{currentPage ? " · 当前页面" : ""}</small>
+                    <em>{step.evidence}</em>
+                  </span>
                   <ArrowRight size={17} aria-hidden="true" />
                 </button>
+                {active && !blocked ? <div className="journey-step-actions"><Button variant="secondary" onClick={onBlock}>查看受阻状态</Button><Button icon={ArrowRight} onClick={() => onComplete(index)}>标记完成并继续</Button></div> : null}
+                {isBlocked ? <div className="journey-blocked" role="status"><ShieldWarning size={21} weight="duotone" /><span><strong>blocked · 当前步骤受阻</strong><small>{step.blockedRecovery}</small></span><Button variant="secondary" onClick={onRecover}>执行恢复动作</Button></div> : null}
               </li>
             );
           })}
         </ol>
+        <p className="journey-close-note"><ShieldCheck size={17} aria-hidden="true" />关闭导览不会锁住角色导航或普通业务操作，也不会启用虚拟时间旅行。</p>
       </aside>
+    </div>
+  );
+}
+
+export function ResetSandboxModal({ flow, onClose, onContinue, onConfirm, onRetry }) {
+  const [acknowledged, setAcknowledged] = useState(false);
+  const processing = flow?.phase === "processing";
+  const { dialogRef, onKeyDown } = useDialogFocus(Boolean(flow), processing ? undefined : onClose);
+
+  useEffect(() => setAcknowledged(false), [flow?.phase]);
+  useEffect(() => {
+    if (!flow) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const nextFocus = dialogRef.current?.querySelector("[data-dialog-initial-focus], button:not(:disabled), input:not(:disabled)") ?? dialogRef.current;
+      nextFocus?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [flow?.phase]);
+  if (!flow) return null;
+
+  return (
+    <div className="overlay" role="presentation" onMouseDown={(event) => !processing && event.target === event.currentTarget && onClose()} onKeyDown={onKeyDown}>
+      <section ref={dialogRef} className="modal reset-modal" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title" aria-busy={processing || undefined} tabIndex={-1}>
+        {flow.phase === "impact" ? <>
+          <div className="modal__header"><div><span className="eyebrow">第一次确认 · 影响范围</span><h2 id="reset-modal-title">重置当前演示沙箱</h2></div><IconButton label="关闭重置确认" onClick={onClose} data-dialog-initial-focus><X size={20} /></IconButton></div>
+          <div className="command-modal__object"><span>影响对象</span><strong>当前访客沙箱代次及其全部确定性合成资料</strong></div>
+          <div className="command-modal__consequences"><span className="eyebrow">确认后的后果</span><ul><li><CheckCircle size={18} />创建新的沙箱代次与内部标识</li><li><CheckCircle size={18} />清空当前主演示进度</li><li><CheckCircle size={18} />旧链接立即统一表现为不存在</li><li><CheckCircle size={18} />不影响其他访客的沙箱</li></ul></div>
+          <div className="command-modal__actions"><Button variant="secondary" onClick={onClose}>取消</Button><Button icon={ArrowRight} onClick={onContinue}>继续第二次确认</Button></div>
+        </> : null}
+
+        {flow.phase === "confirm" ? <>
+          <div className="modal__header"><div><span className="eyebrow">第二次确认 · 新代次</span><h2 id="reset-modal-title">确认旧链接立即失效</h2></div><IconButton label="关闭重置确认" onClick={onClose} data-dialog-initial-focus><X size={20} /></IconButton></div>
+          <p className="modal__intro">重置不是清空当前页面，而是原子创建新代次。事务失败时当前代次保持可用，不会显示部分成功。</p>
+          <label className="reset-acknowledgement"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} /><span><strong>我理解当前代次的链接和导览进度会失效</strong><small>新代次仍使用同一确定性数据基线，日期以新的创建时间平移。</small></span></label>
+          <div className="command-modal__actions"><Button variant="secondary" onClick={onClose}>保留当前代次</Button><Button disabled={!acknowledged} icon={ArrowRight} onClick={onConfirm}>创建新沙箱代次</Button></div>
+        </> : null}
+
+        {processing ? <div className="reset-processing" role="status" aria-live="assertive"><SpinnerGap size={34} className="spin" aria-hidden="true" /><span className="eyebrow">processing · 正在重置</span><h2 id="reset-modal-title">正在原子创建新代次</h2><p>完成前不会切换代次，也不会把部分数据显示为成功。请保持此页面打开。</p></div> : null}
+
+        {flow.phase === "failure" ? <>
+          <div className="modal__header"><div><span className="eyebrow">failure · 事务未提交</span><h2 id="reset-modal-title">重置失败，原代次仍可用</h2></div><IconButton label="关闭重置失败提示" onClick={onClose} data-dialog-initial-focus><X size={20} /></IconButton></div>
+          <div className="reset-failure" role="alert"><ShieldWarning size={24} weight="duotone" /><span><strong>未创建新代次，也没有清理当前数据</strong><small>关联编号 WL-RST-08F2 · 可安全重试；不会影响其他访客沙箱。</small></span></div>
+          <div className="command-modal__actions"><Button variant="secondary" onClick={onClose}>继续使用原代次</Button><Button icon={ArrowRight} onClick={onRetry}>安全重试</Button></div>
+        </> : null}
+      </section>
     </div>
   );
 }

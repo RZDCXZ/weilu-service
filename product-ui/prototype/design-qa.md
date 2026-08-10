@@ -129,3 +129,43 @@
 - [P3] 若进入生产工程阶段，可将图表与设计目录按路由动态加载，降低当前单包体积；这不影响本次原型的设计质量或交互验收。
 
 final result: passed
+
+---
+
+## Ticket 03 · 确定性沙箱生命周期
+
+- QA 日期：2026-08-10
+- 共同步骤源：`../demo-journeys.json`
+- 原型：`http://127.0.0.1:4174/`
+- 真实实现：`http://127.0.0.1:3010/demo`
+
+### 覆盖状态
+
+- WL-G01 / WL-G02：完整与快速入口使用同一确定性合成数据说明，分别进入 15 步 `WL-SAL03` 与 14 步 `WL-CUS04`；初始化包含 processing、ready、failure 和安全重试。
+- WL-G04：导览抽屉呈现人物、角色、动作、对象、证据、受阻恢复和完成；关闭后导航与业务操作不变。
+- WL-G08：原型状态面板可显式切换常规、60 分钟和 10 分钟提醒；重置覆盖影响说明、二次确认、processing、failure、原代次保留和 success；失效页统一表达到期与旧代次。
+- 原型中的状态切换器仅用于设计验收。真实实现的时间、代次、失败和清理状态全部来自 PostgreSQL 与同源 API。
+
+### 并排对照
+
+| 状态 | CSS 视口 | 最终证据 |
+| --- | ---: | --- |
+| 完整 15 步导览 | 1440 × 1024 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-03/comparison-full-journey-2496x888.jpg` |
+| 60 分钟提醒 | 390 × 844 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-03/comparison-hour-warning-750x812.jpg` |
+| 重置失败与重试 | 390 × 844 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-03/comparison-reset-failure-780x844.jpg` |
+| 到期 / 旧代次 | 360 × 800 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-03/comparison-old-link-720x800.jpg` |
+
+### 交互与响应式
+
+- 桌面和移动端都有持续可达的导览与沙箱状态入口；390 × 844、360 × 800 无横向溢出。
+- 抽屉和重置弹窗进入时获得焦点，`Tab` / `Shift+Tab` 双向循环，`Escape` 关闭并返回触发按钮；可见交互目标至少 44 px。
+- 重置关键字完整输入前主行动禁用；失败状态使用告警语义并保留原代次和重试路径。
+- `npm run test:sites`：7/7 通过；`npm run build`：通过。
+
+### Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- [P3] 原型为让评审直接进入稀有状态而保留状态切换器；生产界面不暴露这些控制。
+- [P3] 生产导览使用更窄的高密度状态标记，原型保留角色头像；关键信息层级、动作顺序和完成语义一致。
+
+final result: passed

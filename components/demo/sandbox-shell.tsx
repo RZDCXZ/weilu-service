@@ -7,6 +7,7 @@ import {
   CaretDown,
   CheckCircle,
   ClipboardText,
+  Clock,
   FileText,
   Gauge,
   House,
@@ -20,17 +21,26 @@ import {
 } from "@phosphor-icons/react";
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
+import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type {
-  ApiError,
-  DemoAuthorizationObjectListResponse,
-  DemoAuthorizationObjectResponse,
-  DemoIdentityResponse,
-  SandboxResponse,
+import {
+  demoJourneys,
+  normalizeApiError,
+  readApiResponse,
+  type ApiError,
+  type DemoAuthorizationObjectListResponse,
+  type DemoAuthorizationObjectResponse,
+  type DemoIdentityResponse,
+  type SandboxResponse,
 } from "@/lib/demo-api";
+import {
+  getSandboxLifecycle,
+  type SandboxLifecycle,
+} from "@/lib/sandbox-lifecycle";
 import { cn } from "@/lib/utils";
 import chenChuan from "@/product-ui/prototype/public/assets/avatars/chen-chuan.jpg";
 import hePing from "@/product-ui/prototype/public/assets/avatars/he-ping.jpg";
@@ -139,21 +149,128 @@ const factChain = [
   "客户验收",
 ];
 
-function useRemaining(expiresAt?: string) {
+function useSandboxLifecycle(expiresAt?: string): SandboxLifecycle {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!expiresAt) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const interval = window.setInterval(tick, 30_000);
+    const expiresAtMs = new Date(expiresAt).getTime();
+    const thresholdTimers = [60 * 60_000, 10 * 60_000, 0].flatMap(
+      (threshold) => {
+        const delay = expiresAtMs - Date.now() - threshold;
+        return delay > 0 ? [window.setTimeout(tick, delay)] : [];
+      },
+    );
+    return () => {
+      window.clearInterval(interval);
+      thresholdTimers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [expiresAt]);
 
-  return useMemo(() => {
-    if (!expiresAt) return "--:--";
-    const remaining = Math.max(0, new Date(expiresAt).getTime() - now);
-    const hours = Math.floor(remaining / 3_600_000);
-    const minutes = Math.floor((remaining % 3_600_000) / 60_000);
-    return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-  }, [expiresAt, now]);
+  return expiresAt
+    ? getSandboxLifecycle(expiresAt, now)
+    : {
+        phase: "normal",
+        remainingMs: Number.POSITIVE_INFINITY,
+        display: "--:--",
+      };
+}
+
+type JourneyAction = "dismiss" | "resume" | "select" | "complete";
+
+function journeyProgress(sandbox: SandboxResponse) {
+  return (
+    sandbox.journey ?? {
+      revision: 0,
+      currentStep: 0,
+      completedSteps: [],
+      dismissed: false,
+      status: "active" as const,
+    }
+  );
+}
+
+function restoreVisibleTriggerFocus(
+  preferred: HTMLElement | null,
+  selector: string,
+) {
+  window.requestAnimationFrame(() => {
+    const fallback = Array.from(
+      document.querySelectorAll<HTMLElement>(selector),
+    ).find((candidate) => candidate.getClientRects().length > 0);
+    const target =
+      preferred && preferred.getClientRects().length > 0 ? preferred : fallback;
+    target?.focus();
+  });
+}
+
+async function requestIdentitySwitch(
+  sandbox: SandboxResponse,
+  identityKey: string,
+) {
+  const response = await fetch("/api/identities/switch", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityKey,
+      identityRevision: sandbox.identityRevision,
+    }),
+  });
+  return readApiResponse<SandboxResponse>(
+    response,
+    "identity_switch_failed",
+    "暂时无法切换演示身份",
+  );
+}
+
+async function requestJourneyUpdate(
+  sandbox: SandboxResponse,
+  action: JourneyAction,
+  stepIndex?: number,
+) {
+  const progress = journeyProgress(sandbox);
+  const body =
+    action === "select" || action === "complete"
+      ? { action, revision: progress.revision, stepIndex }
+      : { action, revision: progress.revision };
+  const response = await fetch("/api/journey", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify(body),
+  });
+  return readApiResponse<SandboxResponse>(
+    response,
+    "journey_update_failed",
+    "暂时无法更新主演示进度",
+  );
+}
+
+async function requestAuthorizedObjects(sandbox: SandboxResponse) {
+  const response = await fetch("/api/objects", { cache: "no-store" });
+  const authorized = await readApiResponse<DemoAuthorizationObjectListResponse>(
+    response,
+    "authorization_read_failed",
+    "暂时无法读取新身份的数据范围",
+  );
+  if (
+    authorized.identity.identityKey !== sandbox.currentIdentity.identityKey ||
+    authorized.identity.identityRevision !== sandbox.identityRevision
+  ) {
+    throw {
+      error: "identity_changed",
+      message: "读取期间身份已经变化，请刷新后继续",
+    } satisfies ApiError;
+  }
+  return authorized.objects;
 }
 
 function FullHistoryEntry() {
@@ -710,37 +827,63 @@ function ShellError({ error }: { error: ApiError }) {
   return (
     <main className="expired-page">
       <div className="portfolio-banner portfolio-banner--compact">
-        <strong>公开作品集 RC · 合成数据 · 非生产用途</strong>
+        <span className="portfolio-banner__facts">
+          <ShieldCheck size={15} weight="duotone" aria-hidden="true" />
+          <strong>公开作品集 RC · 合成数据</strong>
+        </span>
+        <span className="portfolio-banner__expiry">
+          {expired ? (
+            <>
+              剩余 <strong>00:00</strong>
+            </>
+          ) : (
+            "非生产用途"
+          )}
+        </span>
       </div>
-      <section>
+      <section role={expired ? "status" : undefined}>
         {expired ? (
-          <ShieldCheck size={46} weight="duotone" aria-hidden="true" />
+          <Clock size={46} weight="duotone" aria-hidden="true" />
         ) : (
           <Warning size={46} weight="duotone" aria-hidden="true" />
         )}
         <span className="eyebrow">
-          {expired ? "演示沙箱不可用" : "可恢复请求状态"}
+          {expired ? "expired · 已到期 / 旧代次" : "可恢复请求状态"}
         </span>
         <h1>
           {expired
-            ? "当前代次不存在或已失效。"
+            ? "演示沙箱不存在或已失效。"
             : identityChanged
               ? "身份已经变化。"
               : "暂时无法读取演示沙箱。"}
         </h1>
         <p>
-          {error.message}
-          {expired ? "。这里不会泄露旧对象是否曾经存在。" : null}
+          {expired
+            ? "沙箱从创建起固定存活 24 小时，访问不会续期；重置后的旧链接也统一返回此状态，不泄露旧对象是否曾经存在。"
+            : error.message}
         </p>
+        {expired ? (
+          <div className="expired-page__boundary">
+            <ShieldCheck size={18} weight="duotone" aria-hidden="true" />
+            <span>
+              数据库与私有文件按沙箱代次由可重入、幂等后台任务清理；页面读取不是到期事实的唯一触发器。
+            </span>
+          </div>
+        ) : null}
         {error.correlationId ? (
           <small className="expired-page__correlation">
             关联编号：{error.correlationId}
           </small>
         ) : null}
         {expired ? (
-          <Link className="button-link" href="/demo">
-            创建新沙箱
-          </Link>
+          <div className="expired-page__actions">
+            <Link className="button-link button-link--secondary" href="/">
+              返回公开入口
+            </Link>
+            <Link className="button-link" href="/demo">
+              创建新沙箱
+            </Link>
+          </div>
         ) : (
           <Button onClick={() => window.location.reload()}>
             {identityChanged ? "刷新最新身份" : "安全重试"}
@@ -763,38 +906,44 @@ export function SandboxShell({
   const [switcherOpen, setSwitcherOpen] = useState(initialScreen === "WL-G05");
   const [switchError, setSwitchError] = useState<ApiError>();
   const [switchingIdentity, setSwitchingIdentity] = useState<string>();
+  const [journeyOpen, setJourneyOpen] = useState(initialScreen === "WL-G04");
+  const [journeyError, setJourneyError] = useState<ApiError>();
+  const [journeyPending, setJourneyPending] = useState<JourneyAction>();
+  const [resetOpen, setResetOpen] = useState(initialScreen === "WL-G08");
   const switcherReturnFocus = useRef<HTMLElement | null>(null);
+  const journeyReturnFocus = useRef<HTMLElement | null>(null);
+  const resetReturnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
     void Promise.all([
       fetch("/api/sandboxes/current", {
         cache: "no-store",
-        signal: controller.signal,
       }),
       fetch("/api/objects", {
         cache: "no-store",
-        signal: controller.signal,
       }),
     ])
       .then(async ([sandboxResponse, objectsResponse]) => {
-        const sandboxPayload = (await sandboxResponse.json()) as
-          SandboxResponse | ApiError;
-        if (!sandboxResponse.ok) throw sandboxPayload;
-        if (
-          (sandboxPayload as SandboxResponse).sandboxId !== expectedSandboxId
-        ) {
+        const [currentSandbox, authorizedObjects] = await Promise.all([
+          readApiResponse<SandboxResponse>(
+            sandboxResponse,
+            "sandbox_read_failed",
+            "暂时无法读取演示沙箱",
+          ),
+          readApiResponse<DemoAuthorizationObjectListResponse>(
+            objectsResponse,
+            "authorization_read_failed",
+            "暂时无法读取当前身份的数据范围",
+          ),
+        ]);
+        if (cancelled) return;
+        if (currentSandbox.sandboxId !== expectedSandboxId) {
           throw {
             error: "sandbox_not_found",
             message: "演示沙箱不存在或已失效",
           } satisfies ApiError;
         }
-        const objectsPayload = (await objectsResponse.json()) as
-          DemoAuthorizationObjectListResponse | ApiError;
-        if (!objectsResponse.ok) throw objectsPayload;
-        const currentSandbox = sandboxPayload as SandboxResponse;
-        const authorizedObjects =
-          objectsPayload as DemoAuthorizationObjectListResponse;
         if (
           authorizedObjects.identity.identityKey !==
             currentSandbox.currentIdentity.identityKey ||
@@ -811,25 +960,29 @@ export function SandboxShell({
           sandbox: currentSandbox,
           objects: authorizedObjects.objects,
         });
+        if (!["WL-G05", "WL-G08"].includes(initialScreen ?? "")) {
+          setJourneyOpen(
+            (isOpen) => isOpen || currentSandbox.journey?.dismissed !== true,
+          );
+        }
       })
-      .catch((error: ApiError | DOMException) => {
-        if (error instanceof DOMException && error.name === "AbortError")
-          return;
+      .catch((error: unknown) => {
+        if (cancelled) return;
         setState({
           status: "error",
-          error:
-            "error" in error
-              ? error
-              : {
-                  error: "sandbox_read_failed",
-                  message: "暂时无法读取演示沙箱",
-                },
+          error: normalizeApiError(
+            error,
+            "sandbox_read_failed",
+            "暂时无法读取演示沙箱",
+          ),
         });
       });
-    return () => controller.abort();
-  }, [expectedSandboxId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [expectedSandboxId, initialScreen]);
 
-  const remaining = useRemaining(
+  const lifecycle = useSandboxLifecycle(
     state.status === "ready" ? state.sandbox.expiresAt : undefined,
   );
 
@@ -845,6 +998,16 @@ export function SandboxShell({
   if (state.status === "error") return <ShellError error={state.error} />;
 
   const { sandbox, objects } = state;
+  if (lifecycle.phase === "expired") {
+    return (
+      <ShellError
+        error={{
+          error: "sandbox_not_found",
+          message: "当前沙箱代次已经到期，请从公开入口创建新沙箱",
+        }}
+      />
+    );
+  }
   const identity = sandbox.currentIdentity;
   const contextObject =
     objects.find((object) => object.objectKey === "SR-20260809-003") ??
@@ -852,15 +1015,24 @@ export function SandboxShell({
   const avatar = identityAssets[identity.identityKey] ?? zhouLan;
   const navigation =
     navigationByIdentity[identity.identityKey] ?? salesNavigation;
+  const journeyDefinition = demoJourneys[sandbox.mode];
+  const journey = journeyProgress(sandbox);
+  const completedJourneySteps = new Set(journey.completedSteps).size;
   const selectedNavigationScreen = navigation.some(
     ([, , screenId]) => screenId === selectedScreen,
+  );
+  const selectedJourneyScreen = journeyDefinition.steps.some(
+    (step) =>
+      step.identity === identity.identityKey &&
+      (step.screen === selectedScreen ||
+        step.relatedScreens.includes(selectedScreen ?? "")),
   );
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
     selectedScreen === "WL-G09"
       ? selectedScreen
-      : selectedNavigationScreen && selectedScreen
+      : (selectedNavigationScreen || selectedJourneyScreen) && selectedScreen
         ? selectedScreen
         : selectedScreen === identity.landingScreen
           ? selectedScreen
@@ -916,34 +1088,197 @@ export function SandboxShell({
     setSwitchingIdentity(nextIdentity.identityKey);
     setSwitchError(undefined);
     try {
-      const response = await fetch("/api/identities/switch", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-weilu-csrf-token": sandbox.csrfToken,
-        },
-        body: JSON.stringify({
-          identityKey: nextIdentity.identityKey,
-          identityRevision: sandbox.identityRevision,
-        }),
-      });
-      const payload = (await response.json()) as SandboxResponse | ApiError;
-      if (!response.ok) throw payload;
-      const switched = payload as SandboxResponse;
+      const switched = await requestIdentitySwitch(
+        sandbox,
+        nextIdentity.identityKey,
+      );
       window.location.replace(
         `/sandbox/${switched.sandboxId}?screen=${switched.currentIdentity.landingScreen}`,
       );
-    } catch (error) {
+    } catch (error: unknown) {
       setSwitchError(
-        error && typeof error === "object" && "error" in error
-          ? (error as ApiError)
-          : {
-              error: "identity_switch_failed",
-              message: "暂时无法切换演示身份",
-            },
+        normalizeApiError(
+          error,
+          "identity_switch_failed",
+          "暂时无法切换演示身份",
+        ),
       );
       setSwitchingIdentity(undefined);
     }
+  };
+
+  const restoreJourneyFocus = () => {
+    restoreVisibleTriggerFocus(
+      journeyReturnFocus.current,
+      "[data-journey-trigger]",
+    );
+  };
+
+  const openJourney = (trigger?: HTMLElement) => {
+    journeyReturnFocus.current = trigger ?? null;
+    setJourneyError(undefined);
+    setJourneyOpen(true);
+    if (journey.dismissed) {
+      setJourneyPending("resume");
+      void requestJourneyUpdate(sandbox, "resume")
+        .then((resumed) => {
+          setState({ status: "ready", sandbox: resumed, objects });
+        })
+        .catch((error: unknown) => {
+          setJourneyError(
+            normalizeApiError(
+              error,
+              "journey_resume_failed",
+              "暂时无法恢复主演示进度",
+            ),
+          );
+        })
+        .finally(() => setJourneyPending(undefined));
+    }
+  };
+
+  const closeJourney = () => {
+    if (journeyPending) return;
+    setJourneyOpen(false);
+    setJourneyError(undefined);
+    restoreJourneyFocus();
+    setJourneyPending("dismiss");
+    void requestJourneyUpdate(sandbox, "dismiss")
+      .then((dismissed) => {
+        setState({ status: "ready", sandbox: dismissed, objects });
+      })
+      .catch((error: unknown) => {
+        setJourneyError(
+          normalizeApiError(
+            error,
+            "journey_dismiss_failed",
+            "暂时无法关闭主演示清单",
+          ),
+        );
+        setJourneyOpen(true);
+      })
+      .finally(() => setJourneyPending(undefined));
+  };
+
+  const resumeJourney = () => {
+    if (journeyPending) return;
+    setJourneyPending("resume");
+    setJourneyError(undefined);
+    void requestJourneyUpdate(sandbox, "resume")
+      .then((resumed) => {
+        setState({ status: "ready", sandbox: resumed, objects });
+      })
+      .catch((error: unknown) => {
+        setJourneyError(
+          normalizeApiError(
+            error,
+            "journey_resume_failed",
+            "暂时无法读取最新主演示进度",
+          ),
+        );
+      })
+      .finally(() => setJourneyPending(undefined));
+  };
+
+  const moveToJourneyScreen = (
+    nextSandbox: SandboxResponse,
+    nextObjects: DemoAuthorizationObjectResponse[],
+    screen: string,
+  ) => {
+    setState({ status: "ready", sandbox: nextSandbox, objects: nextObjects });
+    setSelectedScreen(screen);
+    setJourneyOpen(false);
+    window.history.pushState(
+      {},
+      "",
+      `/sandbox/${nextSandbox.sandboxId}?screen=${screen}`,
+    );
+    window.scrollTo({ top: 0, behavior: "auto" });
+    restoreJourneyFocus();
+  };
+
+  const selectJourneyStep = async (stepIndex: number) => {
+    const step = journeyDefinition.steps[stepIndex];
+    if (!step || journeyPending) return;
+    setJourneyPending("select");
+    setJourneyError(undefined);
+    let workingSandbox = sandbox;
+    try {
+      let nextObjects = objects;
+      if (step.identity !== identity.identityKey) {
+        const targetIdentity = sandbox.availableIdentities.find(
+          (candidate) => candidate.identityKey === step.identity,
+        );
+        if (!targetIdentity) {
+          throw {
+            error: "journey_identity_unavailable",
+            message: `当前沙箱没有 ${step.person} 的${step.role}身份`,
+          } satisfies ApiError;
+        }
+        workingSandbox = await requestIdentitySwitch(
+          sandbox,
+          targetIdentity.identityKey,
+        );
+      }
+      const selected = await requestJourneyUpdate(
+        workingSandbox,
+        "select",
+        stepIndex,
+      );
+      if (workingSandbox.currentIdentity.identityKey !== identity.identityKey) {
+        nextObjects = await requestAuthorizedObjects(selected);
+      }
+      moveToJourneyScreen(selected, nextObjects, step.screen);
+    } catch (error: unknown) {
+      if (workingSandbox.currentIdentity.identityKey !== identity.identityKey) {
+        window.location.replace(
+          `/sandbox/${workingSandbox.sandboxId}?screen=${step.screen}`,
+        );
+        return;
+      }
+      setJourneyError(
+        normalizeApiError(
+          error,
+          "journey_select_failed",
+          "暂时无法打开所选主演示步骤",
+        ),
+      );
+    } finally {
+      setJourneyPending(undefined);
+    }
+  };
+
+  const completeJourneyStep = (stepIndex: number) => {
+    if (journeyPending) return;
+    setJourneyPending("complete");
+    setJourneyError(undefined);
+    void requestJourneyUpdate(sandbox, "complete", stepIndex)
+      .then((completed) => {
+        setState({ status: "ready", sandbox: completed, objects });
+      })
+      .catch((error: unknown) => {
+        setJourneyError(
+          normalizeApiError(
+            error,
+            "journey_complete_failed",
+            "暂时无法记录本步完成状态",
+          ),
+        );
+      })
+      .finally(() => setJourneyPending(undefined));
+  };
+
+  const closeReset = () => {
+    setResetOpen(false);
+    restoreVisibleTriggerFocus(
+      resetReturnFocus.current,
+      "[data-sandbox-status-trigger]",
+    );
+  };
+
+  const openReset = (trigger?: HTMLElement) => {
+    resetReturnFocus.current = trigger ?? null;
+    setResetOpen(true);
   };
 
   return (
@@ -989,12 +1324,18 @@ export function SandboxShell({
           </button>
         </nav>
         <div className="sidebar__footer">
-          <button className="journey-shortcut" type="button">
+          <button
+            className="journey-shortcut"
+            type="button"
+            data-journey-trigger
+            aria-haspopup="dialog"
+            onClick={(event) => openJourney(event.currentTarget)}
+          >
             <ClipboardText size={20} weight="duotone" aria-hidden="true" />
             <span>
               <strong>主演示清单</strong>
               <small>
-                {sandbox.mode === "full" ? "1 / 15 步" : "1 / 10 步"}
+                {completedJourneySteps} / {journeyDefinition.steps.length} 步
               </small>
             </span>
             <ArrowRight size={16} aria-hidden="true" />
@@ -1036,20 +1377,43 @@ export function SandboxShell({
               <small>没有可见业务对象</small>
             </div>
           )}
-          <div className="topbar__mobile-brand">
+          <button
+            className="topbar__mobile-brand"
+            type="button"
+            data-sandbox-status-trigger
+            aria-haspopup="dialog"
+            aria-label={`公开作品集 RC，合成数据，沙箱状态剩余 ${lifecycle.display}，打开重置选项`}
+            onClick={(event) => openReset(event.currentTarget)}
+          >
             <strong>
               {identity.displayName} · {identity.role}
             </strong>
-            <small>公开作品集 RC · 合成数据</small>
-          </div>
+            <small>RC · 合成数据 · 剩余 {lifecycle.display}</small>
+          </button>
           <div className="topbar__actions">
             <button
-              className="topbar__portfolio"
+              className="icon-button topbar__journey"
               type="button"
-              onClick={() => navigateScreen("WL-G09")}
+              data-journey-trigger
+              aria-haspopup="dialog"
+              aria-label={`打开主演示清单，已完成 ${completedJourneySteps} / ${journeyDefinition.steps.length} 步`}
+              onClick={(event) => openJourney(event.currentTarget)}
+            >
+              <ClipboardText size={20} weight="duotone" aria-hidden="true" />
+            </button>
+            <button
+              className={cn(
+                "topbar__portfolio",
+                lifecycle.phase === "hour" && "is-warning",
+                lifecycle.phase === "ten" && "is-danger",
+              )}
+              type="button"
+              data-sandbox-status-trigger
+              aria-haspopup="dialog"
+              onClick={(event) => openReset(event.currentTarget)}
             >
               <ShieldCheck size={15} weight="duotone" aria-hidden="true" />
-              公开作品集 RC · 合成数据 · {remaining}
+              公开作品集 RC · 合成数据 · {lifecycle.display}
             </button>
             <button
               className="search-trigger"
@@ -1080,6 +1444,40 @@ export function SandboxShell({
             </button>
           </div>
         </header>
+
+        {lifecycle.phase === "hour" || lifecycle.phase === "ten" ? (
+          <div
+            className={cn(
+              "sandbox-expiry-notice",
+              lifecycle.phase === "ten" && "is-urgent",
+            )}
+          >
+            <span className="sr-only" role="status">
+              {lifecycle.phase === "ten"
+                ? "沙箱将在十分钟内到期"
+                : "沙箱将在一小时内到期"}
+            </span>
+            <Warning size={20} weight="duotone" aria-hidden="true" />
+            <span>
+              <strong>
+                {lifecycle.phase === "ten"
+                  ? "沙箱即将到期"
+                  : "沙箱将在一小时内到期"}
+              </strong>
+              <small>
+                剩余 {lifecycle.display}；到期后当前代次和旧链接将统一失效。
+              </small>
+            </span>
+            <button
+              type="button"
+              data-sandbox-status-trigger
+              aria-haspopup="dialog"
+              onClick={(event) => openReset(event.currentTarget)}
+            >
+              查看与重置
+            </button>
+          </div>
+        ) : null}
 
         <section className="app-main">
           {activeScreen === "WL-G09" ? (
@@ -1124,6 +1522,22 @@ export function SandboxShell({
           onClose={closeSwitcher}
           onSelect={(nextIdentity) => void switchIdentity(nextIdentity)}
         />
+      ) : null}
+      {journeyOpen && !switcherOpen && !resetOpen ? (
+        <DemoJourneyPanel
+          definition={journeyDefinition}
+          progress={journey}
+          currentIdentity={identity}
+          error={journeyError}
+          pendingAction={journeyPending}
+          onClose={closeJourney}
+          onResume={resumeJourney}
+          onSelect={(stepIndex) => void selectJourneyStep(stepIndex)}
+          onComplete={completeJourneyStep}
+        />
+      ) : null}
+      {resetOpen && !switcherOpen ? (
+        <SandboxResetDialog sandbox={sandbox} onClose={closeReset} />
       ) : null}
     </main>
   );

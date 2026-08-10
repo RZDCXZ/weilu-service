@@ -5,7 +5,11 @@ import type {
   DemoCommandResult,
   DemoMode,
   ProvisionSandboxInput,
+  ResetSandboxInput,
   SandboxSnapshot,
+  SandboxJourney,
+  SandboxSeedSnapshot,
+  UpdateJourneyInput,
   WritePermit,
 } from "@/src/server/sandbox/types";
 
@@ -24,16 +28,44 @@ type RawSandboxRow = {
   default_screen: string;
   identity_revision: number | string;
   available_identities: SandboxSnapshot["availableIdentities"] | string;
+  seed_snapshot: SandboxSeedSnapshot | string;
+  journey_snapshot: SandboxJourney | string;
 };
 
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v3(
+    from app.provision_demo_sandbox_v4(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
       ${input.mode}
+    )
+  `;
+}
+
+export function resetSandboxStatement(input: ResetSandboxInput) {
+  return sql`
+    select *
+    from app.reset_demo_sandbox(
+      ${input.sourceSandboxId}::uuid,
+      ${input.sourceSessionTokenHash},
+      ${input.requestId}::uuid,
+      ${input.targetSandboxId}::uuid,
+      ${input.targetSessionTokenHash}
+    )
+  `;
+}
+
+export function updateJourneyStatement(input: UpdateJourneyInput) {
+  return sql`
+    select *
+    from app.update_demo_journey(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.action},
+      ${input.revision},
+      ${input.stepIndex ?? null}::integer
     )
   `;
 }
@@ -121,7 +153,7 @@ export function currentSandboxStatement(input: {
 }) {
   return sql`
     select *
-    from app.read_current_sandbox_v2(
+    from app.read_current_sandbox_v3(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash}
     )
@@ -136,7 +168,7 @@ export function switchIdentityStatement(input: {
 }) {
   return sql`
     select *
-    from app.switch_demo_identity(
+    from app.switch_demo_identity_v2(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash},
       ${input.identityKey},
@@ -246,6 +278,14 @@ export function snapshotFromRow(row: RawSandboxRow): SandboxSnapshot {
           row.available_identities,
         ) as SandboxSnapshot["availableIdentities"])
       : row.available_identities;
+  const rawSeed =
+    typeof row.seed_snapshot === "string"
+      ? (JSON.parse(row.seed_snapshot) as SandboxSeedSnapshot)
+      : row.seed_snapshot;
+  const journey =
+    typeof row.journey_snapshot === "string"
+      ? (JSON.parse(row.journey_snapshot) as SandboxJourney)
+      : row.journey_snapshot;
   return {
     sandboxId: row.sandbox_id,
     generation: Number(row.generation),
@@ -264,5 +304,11 @@ export function snapshotFromRow(row: RawSandboxRow): SandboxSnapshot {
       landingScreen: row.default_screen,
     },
     availableIdentities,
+    seed: {
+      ...rawSeed,
+      anchorAt: iso(rawSeed.anchorAt),
+      installationAcceptedAt: iso(rawSeed.installationAcceptedAt),
+    },
+    journey,
   };
 }

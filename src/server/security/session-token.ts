@@ -19,6 +19,23 @@ export function sandboxIdForRequest(requestId: string, secret: string) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+export function sandboxIdForReset(
+  sourceSandboxId: string,
+  requestId: string,
+  secret: string,
+) {
+  const bytes = createHmac("sha256", secret)
+    .update(`weilu:sandbox-reset:${sourceSandboxId}:${requestId}`)
+    .digest()
+    .subarray(0, 16);
+
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function createSessionToken(sandboxId: string, secret: string) {
   const payload = `${TOKEN_VERSION}.${sandboxId}`;
   return `${payload}.${signature(payload, secret)}`;

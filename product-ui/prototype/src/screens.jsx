@@ -190,23 +190,32 @@ export function ModeSelection({ selectedMode = "quick", onSelect, onBack }) {
   );
 }
 
-export function SandboxInit({ mode = "quick", onReady, onBack }) {
+export function SandboxInit({ mode = "quick", resetting = false, onReady, onBack }) {
   const [stage, setStage] = useState(0);
+  const [creationState, setCreationState] = useState("processing");
   const stages = ["签发独立沙箱", "生成确定性业务历史", "建立角色身份与对象权限", "校验演示事实链"];
   useEffect(() => {
+    if (creationState !== "processing") return undefined;
     const timer = window.setInterval(() => setStage((value) => Math.min(value + 1, stages.length)), 650);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [creationState]);
+  useEffect(() => {
+    if (stage === stages.length && creationState === "processing") setCreationState("ready");
+  }, [creationState, stage]);
+  const retry = () => {
+    setStage(0);
+    setCreationState("processing");
+  };
   return (
     <main className="init-page">
       <PortfolioBanner compact />
       <section className="init-card">
-        <span className="eyebrow">{mode === "full" ? "完整演示" : "快速售后"} · 独立沙箱</span>
-        <h1>{stage < stages.length ? "正在准备演示事实链" : "演示沙箱已就绪"}</h1>
-        <p>沙箱从创建起固定存活 24 小时，不因访问续期。所有数据均为确定性合成资料。</p>
-        <ol className="init-stages">{stages.map((label, index) => <li key={label} className={stage > index ? "is-done" : stage === index ? "is-current" : ""}><span>{stage > index ? <Check /> : index + 1}</span><strong>{label}</strong><small>{stage > index ? "完成" : stage === index ? "处理中" : "等待"}</small></li>)}</ol>
-        <div className="init-card__note"><ShieldCheck size={19} />创建失败时会保留重试入口与关联编号，不会用空壳页面伪装成功。</div>
-        <div className="init-card__actions"><Button variant="ghost" onClick={onBack}>返回选择</Button><Button disabled={stage < stages.length} icon={ArrowRight} onClick={onReady}>进入演示</Button></div>
+        <span className="eyebrow">{mode === "full" ? "完整演示" : "快速售后"} · {resetting ? "新沙箱代次" : "独立沙箱"}</span>
+        <h1>{creationState === "failure" ? "沙箱创建失败" : creationState === "ready" ? "演示沙箱已就绪" : resetting ? "正在原子创建新代次" : "正在准备演示事实链"}</h1>
+        <p>沙箱从创建起固定存活 24 小时，不因访问续期。两种模式使用同一份确定性合成数据，只改变推荐入口。</p>
+        <ol className="init-stages">{stages.map((label, index) => <li key={label} className={creationState === "failure" ? "" : stage > index ? "is-done" : stage === index ? "is-current" : ""}><span>{creationState !== "failure" && stage > index ? <Check /> : index + 1}</span><strong>{label}</strong><small>{creationState === "failure" ? "未提交" : stage > index ? "完成" : stage === index ? "处理中" : "等待"}</small></li>)}</ol>
+        {creationState === "failure" ? <div className="init-failure" role="alert"><Warning size={21} weight="duotone" /><span><strong>未签发新代次，不显示部分成功</strong><small>关联编号 WL-INIT-02F4 · {resetting ? "原代次仍保持可用。" : "可以安全重试创建。"}</small></span></div> : <div className="init-card__note"><ShieldCheck size={19} /><span>创建失败时保留重试入口与关联编号，不会用空壳页面伪装成功。</span><button type="button" onClick={() => setCreationState("failure")}>预览失败恢复</button></div>}
+        <div className="init-card__actions"><Button variant="ghost" onClick={onBack}>{resetting ? "返回模式选择" : "返回选择"}</Button>{creationState === "failure" ? <Button icon={ArrowRight} onClick={retry}>安全重试创建</Button> : <Button disabled={creationState !== "ready"} icon={ArrowRight} onClick={onReady}>进入演示</Button>}</div>
       </section>
     </main>
   );
@@ -515,5 +524,5 @@ export function ScreenRenderer({ screenId, role, actions }) {
 }
 
 export function ExpiredScreen({ onBack }) {
-  return <main className="expired-page"><PortfolioBanner compact /><section><Clock size={46} weight="duotone" /><span className="eyebrow">演示沙箱已失效</span><h1>当前代次不存在或已过期。</h1><p>沙箱从创建起固定存活 24 小时，重置后旧链接也会失效。这里不会泄露旧对象是否曾经存在。</p><div><Button variant="secondary" onClick={onBack}>返回公开入口</Button><Button icon={ArrowRight} onClick={onBack}>创建新沙箱</Button></div></section></main>;
+  return <main className="expired-page"><PortfolioBanner compact remaining="00:00" tone="danger" /><section role="status"><Clock size={46} weight="duotone" /><span className="eyebrow">expired · 已到期 / 旧代次</span><h1>演示沙箱不存在或已失效。</h1><p>沙箱从创建起固定存活 24 小时，访问不会续期；重置后的旧链接也统一返回此状态，不泄露旧对象是否曾经存在。</p><div className="expired-page__boundary"><ShieldCheck size={18} /><span>数据库与私有文件按沙箱代次由可重入、幂等后台任务清理；页面读取不是到期事实的唯一触发器。</span></div><div className="expired-page__actions"><Button variant="secondary" onClick={onBack}>返回公开入口</Button><Button icon={ArrowRight} onClick={onBack}>创建新沙箱</Button></div></section></main>;
 }

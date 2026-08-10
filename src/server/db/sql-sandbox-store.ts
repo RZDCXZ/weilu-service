@@ -8,17 +8,24 @@ import {
   listObjectsStatement,
   objectListFromResult,
   provisionSandboxStatement,
+  resetSandboxStatement,
   recordCommandDenialStatement,
   rowsFromResult,
   snapshotFromRow,
   switchIdentityStatement,
+  updateJourneyStatement,
   writePermitFromResult,
 } from "@/src/server/db/sandbox-statements";
 import {
   CommandIdempotencyMismatchError,
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
+  JourneyRevisionMismatchError,
+  JourneyStepInvalidError,
   ObjectVersionMismatchError,
+  ResetIdempotencyMismatchError,
+  SandboxNotFoundError,
+  SandboxRequestRetiredError,
   type SandboxStore,
 } from "@/src/server/sandbox/types";
 
@@ -50,6 +57,24 @@ function translateDatabaseError(error: unknown): never {
   if (errorChainIncludes(error, "WEILU_COMMAND_IDEMPOTENCY_MISMATCH")) {
     throw new CommandIdempotencyMismatchError();
   }
+  if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
+    throw new SandboxNotFoundError();
+  }
+  if (errorChainIncludes(error, "WEILU_SANDBOX_SESSION_INVALID")) {
+    throw new SandboxNotFoundError();
+  }
+  if (errorChainIncludes(error, "WEILU_SANDBOX_RETIRED")) {
+    throw new SandboxRequestRetiredError();
+  }
+  if (errorChainIncludes(error, "WEILU_RESET_IDEMPOTENCY_MISMATCH")) {
+    throw new ResetIdempotencyMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_JOURNEY_REVISION_MISMATCH")) {
+    throw new JourneyRevisionMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_INVALID_JOURNEY_STEP")) {
+    throw new JourneyStepInvalidError();
+  }
   throw error;
 }
 
@@ -61,6 +86,30 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
           await execute(provisionSandboxStatement(input)),
         );
         if (!rows[0]) throw new Error("沙箱创建事务没有返回结果");
+        return snapshotFromRow(rows[0]);
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async reset(input) {
+      try {
+        const rows = rowsFromResult(
+          await execute(resetSandboxStatement(input)),
+        );
+        if (!rows[0]) throw new Error("沙箱重置事务没有返回结果");
+        return snapshotFromRow(rows[0]);
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async updateJourney(input) {
+      try {
+        const rows = rowsFromResult(
+          await execute(updateJourneyStatement(input)),
+        );
+        if (!rows[0]) throw new Error("导览进度事务没有返回结果");
         return snapshotFromRow(rows[0]);
       } catch (error) {
         translateDatabaseError(error);
@@ -87,16 +136,24 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
     },
 
     async listObjects(input) {
-      return objectListFromResult(await execute(listObjectsStatement(input)));
+      try {
+        return objectListFromResult(await execute(listObjectsStatement(input)));
+      } catch (error) {
+        translateDatabaseError(error);
+      }
     },
 
     async getObject(input) {
-      const result = objectListFromResult(
-        await execute(listObjectsStatement(input)),
-      );
-      return (
-        result.objects.find((object) => object.id === input.objectId) ?? null
-      );
+      try {
+        const result = objectListFromResult(
+          await execute(listObjectsStatement(input)),
+        );
+        return (
+          result.objects.find((object) => object.id === input.objectId) ?? null
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
     },
 
     async executeCommand(input) {
@@ -118,9 +175,13 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
     },
 
     async consumeWritePermit(input) {
-      return writePermitFromResult(
-        await execute(consumeWritePermitStatement(input)),
-      );
+      try {
+        return writePermitFromResult(
+          await execute(consumeWritePermitStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
     },
   };
 }

@@ -194,8 +194,8 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     const list = await listResponse.json();
     const contract = list.objects.find(
-      (object: { objectKey: string }) =>
-        object.objectKey === "ICV-20260218-003",
+      (object: { objectType: string }) =>
+        object.objectType === "installation_contract",
     );
     const commandResponse = await fetch(
       `${apiServer.baseUrl}/api/objects/${contract.id}/commands/confirm-contract`,
@@ -246,7 +246,11 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     expect(
       payload.objects.map((object: { objectKey: string }) => object.objectKey),
-    ).toEqual(["ICV-20260218-003", "SR-20260809-003", "WO-20260809-003"]);
+    ).toEqual([
+      created.seed.referenceNumbers.installationContract,
+      created.seed.referenceNumbers.serviceRequest,
+      created.seed.referenceNumbers.workOrder,
+    ]);
     expect(
       payload.objects.every(
         (object: { customerName: string }) =>
@@ -285,13 +289,29 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     const ownListResponse = await fetch(`${apiServer.baseUrl}/api/objects`, {
       headers: { cookie: own.cookie },
     });
-    const otherListResponse = await fetch(`${apiServer.baseUrl}/api/objects`, {
-      headers: { cookie: other.cookie },
-    });
     const ownList = await ownListResponse.json();
-    const otherList = await otherListResponse.json();
     const visibleObjectId = ownList.objects[0].id as string;
-    const crossSandboxObjectId = otherList.objects[0].id as string;
+    const crossSandboxObjectId = randomUUID();
+    await fixture.adminPool.query(
+      `insert into app.demo_authorization_objects (
+        sandbox_id,
+        id,
+        object_key,
+        object_type,
+        title,
+        customer_key,
+        assigned_identity_key,
+        proposed_by_identity_key,
+        customer_visible,
+        sort_order
+      ) values ($1, $2, $3, 'installation_contract', '另一沙箱唯一合成合同',
+        'qingcheng-yunqili', 'sales', null, true, 99)`,
+      [
+        other.payload.sandboxId,
+        crossSandboxObjectId,
+        `ICV-CROSS-${crossSandboxObjectId}`,
+      ],
+    );
     const hiddenObject = await fixture.adminPool.query(
       `select id
        from app.demo_authorization_objects
@@ -305,8 +325,17 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     );
     expect(visibleResponse.status).toBe(200);
     await expect(visibleResponse.json()).resolves.toMatchObject({
-      object: { id: visibleObjectId, objectKey: "ICV-20260218-003" },
+      object: {
+        id: visibleObjectId,
+        objectKey: own.payload.seed.referenceNumbers.installationContract,
+      },
     });
+
+    const visibleOnlyInOtherSandbox = await fetch(
+      `${apiServer.baseUrl}/api/objects/${crossSandboxObjectId}`,
+      { headers: { cookie: other.cookie } },
+    );
+    expect(visibleOnlyInOtherSandbox.status).toBe(200);
 
     for (const hiddenId of [
       hiddenObject.rows[0].id as string,
@@ -341,8 +370,8 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     const list = await listResponse.json();
     const contract = list.objects.find(
-      (object: { objectKey: string }) =>
-        object.objectKey === "ICV-20260218-003",
+      (object: { objectType: string }) =>
+        object.objectType === "installation_contract",
     );
     const idempotencyKey = randomUUID();
     const submit = (body: Record<string, unknown>) =>
@@ -371,7 +400,7 @@ describe("演示身份与对象授权 HTTP 接口", () => {
       replayed: false,
       object: {
         id: contract.id,
-        objectKey: "ICV-20260218-003",
+        objectKey: created.seed.referenceNumbers.installationContract,
         version: 2,
       },
     });
@@ -514,8 +543,8 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     const list = await listResponse.json();
     const contract = list.objects.find(
-      (object: { objectKey: string }) =>
-        object.objectKey === "ICV-20260218-003",
+      (object: { objectType: string }) =>
+        object.objectType === "installation_contract",
     );
 
     const deniedResponse = await fetch(
@@ -577,7 +606,7 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     const seededReview = await fixture.adminPool.query(
       `select proposed_by_identity_key
        from app.demo_authorization_objects
-       where sandbox_id = $1 and object_key = 'WR-20260809-003'`,
+       where sandbox_id = $1 and object_type = 'warranty_review'`,
       [created.sandboxId],
     );
     expect(seededReview.rows).toEqual([
@@ -609,8 +638,8 @@ describe("演示身份与对象授权 HTTP 接口", () => {
       });
       const list = await response.json();
       return list.objects.find(
-        (object: { objectKey: string }) =>
-          object.objectKey === "WR-20260809-003",
+        (object: { objectType: string }) =>
+          object.objectType === "warranty_review",
       );
     };
     const submit = (
@@ -673,9 +702,9 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     expect(
       reviewerList.objects.map(
-        (object: { objectKey: string }) => object.objectKey,
+        (object: { objectType: string }) => object.objectType,
       ),
-    ).toEqual(["WR-20260809-003"]);
+    ).toEqual(["warranty_review"]);
     const reviewForReviewer = reviewerList.objects[0];
     expect(reviewForReviewer.version).toBe(decision.object.version);
     expect(
@@ -733,8 +762,8 @@ describe("演示身份与对象授权 HTTP 接口", () => {
     });
     const list = await listResponse.json();
     const contract = list.objects.find(
-      (object: { objectKey: string }) =>
-        object.objectKey === "ICV-20260218-003",
+      (object: { objectType: string }) =>
+        object.objectType === "installation_contract",
     );
     const validSwitch = await fetch(
       `${apiServer.baseUrl}/api/identities/switch`,
@@ -810,22 +839,24 @@ describe("演示身份与对象授权 HTTP 接口", () => {
       headers: { cookie: sessionCookie },
     });
     const list = await listResponse.json();
-    const objectsByKey = Object.fromEntries(
-      list.objects.map((object: { objectKey: string }) => [
-        object.objectKey,
-        object,
-      ]),
+    const objectsByType = Object.fromEntries(
+      list.objects
+        .filter(
+          (object: { objectKey: string }) =>
+            !object.objectKey.includes("HIDDEN"),
+        )
+        .map((object: { objectType: string }) => [object.objectType, object]),
     ) as Record<string, { id: string; version: number }>;
     const denials = [
-      ["ICV-20260218-003", "confirm-contract"],
-      ["WO-20260809-003", "waive-safety-qualification"],
-      ["PR-20260809-003", "set-inventory"],
-      ["WO-20260809-003", "overwrite-evidence"],
-      ["SR-20260809-003", "rewrite-sla"],
+      ["installation_contract", "confirm-contract"],
+      ["work_order", "waive-safety-qualification"],
+      ["parts_request", "set-inventory"],
+      ["work_order", "overwrite-evidence"],
+      ["service_request", "rewrite-sla"],
     ] as const;
 
-    for (const [objectKey, commandKey] of denials) {
-      const object = objectsByKey[objectKey];
+    for (const [objectType, commandKey] of denials) {
+      const object = objectsByType[objectType];
       const response = await fetch(
         `${apiServer.baseUrl}/api/objects/${object.id}/commands/${commandKey}`,
         {

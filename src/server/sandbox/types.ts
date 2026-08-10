@@ -7,6 +7,23 @@ export type ProvisionSandboxInput = {
   mode: DemoMode;
 };
 
+export type ResetSandboxInput = {
+  sourceSandboxId: string;
+  sourceSessionTokenHash: string;
+  requestId: string;
+  targetSandboxId: string;
+  targetSessionTokenHash: string;
+};
+
+export type UpdateJourneyInput = {
+  sandboxId: string;
+  sessionTokenHash: string;
+  revision: number;
+} & (
+  | { action: "dismiss" | "resume"; stepIndex?: never }
+  | { action: "select" | "complete"; stepIndex: number }
+);
+
 export type SandboxSnapshot = {
   sandboxId: string;
   generation: number;
@@ -18,6 +35,44 @@ export type SandboxSnapshot = {
   identityRevision: number;
   currentIdentity: DemoIdentity;
   availableIdentities: DemoIdentity[];
+  seed: SandboxSeedSnapshot;
+  journey: SandboxJourney;
+};
+
+export type SandboxJourney = {
+  revision: number;
+  currentStep: number;
+  completedSteps: number[];
+  dismissed: boolean;
+  status: "active" | "completed";
+};
+
+export type SandboxSeedSnapshot = {
+  version: "sandbox-v1";
+  anchorAt: string;
+  fingerprint: "weilu-sandbox-v1";
+  installationAcceptedAt: string;
+  referenceNumbers: {
+    lead: string;
+    installationContract: string;
+    serviceRequest: string;
+    workOrder: string;
+  };
+  people: {
+    sales: string;
+    customerAdmin: string;
+    engineer: string;
+  };
+  relationships: {
+    primaryCustomer: string;
+    primaryDevice: string;
+  };
+  metricInputs: {
+    qualifiedLeads: number;
+    effectiveInstallationContracts: number;
+    matureWorkOrders: number;
+    firstVisitPermanentRestorations: number;
+  };
 };
 
 export type DemoIdentity = {
@@ -58,6 +113,8 @@ export type WritePermit = {
 
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
+  reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
+  updateJourney(input: UpdateJourneyInput): Promise<SandboxSnapshot>;
   getCurrent(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -129,5 +186,40 @@ export class CommandIdempotencyMismatchError extends Error {
   constructor() {
     super("相同幂等键不能用于不同命令或载荷");
     this.name = "CommandIdempotencyMismatchError";
+  }
+}
+
+export class SandboxNotFoundError extends Error {
+  constructor() {
+    super("演示沙箱不存在或已失效");
+    this.name = "SandboxNotFoundError";
+  }
+}
+
+export class SandboxRequestRetiredError extends Error {
+  constructor() {
+    super("该沙箱创建请求已完成生命周期，不能复活已清理代次");
+    this.name = "SandboxRequestRetiredError";
+  }
+}
+
+export class ResetIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同重置请求不能产生不同的沙箱代次");
+    this.name = "ResetIdempotencyMismatchError";
+  }
+}
+
+export class JourneyRevisionMismatchError extends Error {
+  constructor() {
+    super("导览进度已经变化，请按最新进度继续");
+    this.name = "JourneyRevisionMismatchError";
+  }
+}
+
+export class JourneyStepInvalidError extends Error {
+  constructor() {
+    super("导览步骤超出当前入口范围");
+    this.name = "JourneyStepInvalidError";
   }
 }

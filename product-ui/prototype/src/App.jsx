@@ -5,13 +5,17 @@ import {
   DemoJourney,
   EvidenceViewer,
   NotificationPanel,
+  ResetSandboxModal,
   RoleSwitcher,
+  SandboxPanel,
+  SandboxReminder,
   SearchOverlay,
   Sidebar,
   Toast,
   Topbar,
+  sandboxPreviewStates,
 } from "./components.jsx";
-import { roleConfig, screensById } from "./data.js";
+import { fullJourney, quickJourney, roleConfig, screensById } from "./data.js";
 import { DesignCatalog, ExpiredScreen, ModeSelection, PublicLanding, SandboxInit, ScreenRenderer } from "./screens.jsx";
 
 function readRoute() {
@@ -44,6 +48,12 @@ export function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [journeyOpen, setJourneyOpen] = useState(false);
   const [journeyMode, setJourneyMode] = useState("quick");
+  const [journeyState, setJourneyState] = useState({ activeIndex: 0, completed: [], blocked: false });
+  const [sandboxPanelOpen, setSandboxPanelOpen] = useState(false);
+  const [sandboxPreview, setSandboxPreview] = useState("active");
+  const [sandboxReminderDismissed, setSandboxReminderDismissed] = useState(false);
+  const [resetOutcome, setResetOutcome] = useState("success");
+  const [resetFlow, setResetFlow] = useState(null);
   const [evidence, setEvidence] = useState(null);
   const [toast, setToast] = useState("");
 
@@ -58,9 +68,11 @@ export function App() {
         setSearchOpen(false);
         setNotificationsOpen(false);
         setJourneyOpen(false);
+        setSandboxPanelOpen(false);
         setRoleSwitcherOpen(false);
         setEvidence(null);
         setCommand(null);
+        setResetFlow((current) => current?.phase === "processing" ? current : null);
       }
     };
     window.addEventListener("hashchange", handleHash);
@@ -76,6 +88,22 @@ export function App() {
     const timer = window.setTimeout(() => setToast(""), 4200);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (resetFlow?.phase !== "processing") return undefined;
+    const timer = window.setTimeout(() => {
+      if (resetFlow.outcome === "failure") {
+        setResetFlow((current) => current ? { ...current, phase: "failure" } : null);
+        return;
+      }
+      setResetFlow(null);
+      setSandboxPreview("active");
+      setSandboxReminderDismissed(false);
+      setJourneyState({ activeIndex: 0, completed: [], blocked: false });
+      go(`/init/${journeyMode}?reset=1`);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [journeyMode, resetFlow]);
 
   const pathParts = route.path.split("/").filter(Boolean);
   const routeName = pathParts[0] ?? "home";
@@ -106,13 +134,35 @@ export function App() {
     openRoleSwitcher: () => setRoleSwitcherOpen(true),
   }), [role]);
 
+  const currentJourney = journeyMode === "full" ? fullJourney : quickJourney;
+  const sandboxStatus = sandboxPreviewStates[sandboxPreview] ?? sandboxPreviewStates.active;
+
+  const beginJourney = (mode) => {
+    const journey = mode === "full" ? fullJourney : quickJourney;
+    const entry = journey[0];
+    setJourneyMode(mode);
+    setJourneyState({ activeIndex: 0, completed: [], blocked: false });
+    setJourneyOpen(true);
+    navigateScreen(entry.id, entry.role);
+  };
+
+  const completeJourneyStep = (index) => {
+    const completed = new Set(journeyState.completed);
+    completed.add(index);
+    const nextIndex = currentJourney.findIndex((_, candidate) => candidate > index && !completed.has(candidate));
+    const fallbackIndex = currentJourney.findIndex((_, candidate) => !completed.has(candidate));
+    const activeIndex = nextIndex >= 0 ? nextIndex : fallbackIndex >= 0 ? fallbackIndex : index;
+    setJourneyState({ activeIndex, completed: [...completed].sort((a, b) => a - b), blocked: false });
+    const nextStep = currentJourney[activeIndex];
+    if (nextStep && activeIndex !== index) {
+      setRole(nextStep.role);
+      navigateScreen(nextStep.id, nextStep.role);
+    }
+  };
+
   const confirmCommand = (currentCommand) => {
     setCommand(null);
     setToast(`${currentCommand.title} · 2026-08-09 10:15 · 此前重试将返回同一结果`);
-    if (currentCommand.title === "重置当前演示沙箱") {
-      go("/");
-      return;
-    }
     if (currentCommand.nextRole) setRole(currentCommand.nextRole);
     if (currentCommand.next) {
       window.setTimeout(() => navigateScreen(currentCommand.next, currentCommand.nextRole), 180);
@@ -130,10 +180,7 @@ export function App() {
 
   if (routeName === "init") {
     const mode = pathParts[1] ?? "quick";
-    return <SandboxInit mode={mode} onBack={() => go(`/mode/${mode}`)} onReady={() => {
-      setJourneyMode(mode);
-      navigateScreen(mode === "full" ? "WL-SAL03" : "WL-CUS04", mode === "full" ? "sales" : "customerAdmin");
-    }} />;
+    return <SandboxInit mode={mode} resetting={route.params.get("reset") === "1"} onBack={() => go(`/mode/${mode}`)} onReady={() => beginJourney(mode)} />;
   }
 
   if (routeName === "catalog") {
@@ -155,6 +202,7 @@ export function App() {
         onNavigate={navigateScreen}
         onOpenSwitcher={() => setRoleSwitcherOpen(true)}
         onOpenJourney={() => setJourneyOpen(true)}
+        journeyProgress={`${journeyState.completed.length} / ${currentJourney.length} 步`}
       />
       <div className="app-column">
         <Topbar
@@ -163,8 +211,11 @@ export function App() {
           onOpenNotifications={() => setNotificationsOpen(true)}
           onOpenSwitcher={() => setRoleSwitcherOpen(true)}
           onOpenCatalog={() => go("/catalog")}
-          onReset={() => setCommand({ title: "重置当前演示沙箱", confirmLabel: "创建新沙箱代次", effects: ["清空当前导览进度", "旧链接立即失效", "当前数据被新一代确定性沙箱替代"] })}
+          onOpenJourney={() => setJourneyOpen(true)}
+          onReset={() => setSandboxPanelOpen(true)}
+          sandboxStatus={sandboxStatus}
         />
+        {!sandboxReminderDismissed ? <SandboxReminder status={sandboxStatus} onClose={() => setSandboxReminderDismissed(true)} onOpen={() => setSandboxPanelOpen(true)} /> : null}
         <main className="app-main">
           <ScreenRenderer screenId={currentScreen.id} role={role} actions={actions} />
         </main>
@@ -190,7 +241,41 @@ export function App() {
         onSelect={(id) => { setSearchOpen(false); navigateScreen(id); }}
       />
       <NotificationPanel open={notificationsOpen} onClose={() => setNotificationsOpen(false)} onSelect={(id) => { setNotificationsOpen(false); navigateScreen(id); }} />
-      <DemoJourney open={journeyOpen} mode={journeyMode} currentScreen={currentScreen.id} onClose={() => setJourneyOpen(false)} onSelect={(step) => { setJourneyOpen(false); setRole(step.role); navigateScreen(step.id, step.role); }} />
+      <SandboxPanel
+        open={sandboxPanelOpen}
+        status={sandboxStatus}
+        onClose={() => setSandboxPanelOpen(false)}
+        onPreview={(nextPreview) => { setSandboxPreview(nextPreview); setSandboxReminderDismissed(false); }}
+        resetOutcome={resetOutcome}
+        onResetOutcome={setResetOutcome}
+        onStartReset={() => { setSandboxPanelOpen(false); setResetFlow({ phase: "impact", outcome: resetOutcome }); }}
+        onExpire={() => { setSandboxPanelOpen(false); go("/expired"); }}
+      />
+      <DemoJourney
+        open={journeyOpen}
+        mode={journeyMode}
+        currentScreen={currentScreen.id}
+        activeIndex={journeyState.activeIndex}
+        completedSteps={journeyState.completed}
+        blocked={journeyState.blocked}
+        onClose={() => setJourneyOpen(false)}
+        onSelect={(step, index) => {
+          if (!journeyState.completed.includes(index)) setJourneyState((current) => ({ ...current, activeIndex: index, blocked: false }));
+          setJourneyOpen(false);
+          setRole(step.role);
+          navigateScreen(step.id, step.role);
+        }}
+        onComplete={completeJourneyStep}
+        onBlock={() => setJourneyState((current) => ({ ...current, blocked: true }))}
+        onRecover={() => { setJourneyState((current) => ({ ...current, blocked: false })); setToast("导览步骤已恢复，可继续当前推荐动作。"); }}
+      />
+      <ResetSandboxModal
+        flow={resetFlow}
+        onClose={() => setResetFlow(null)}
+        onContinue={() => setResetFlow((current) => current ? { ...current, phase: "confirm" } : null)}
+        onConfirm={() => setResetFlow((current) => current ? { ...current, phase: "processing" } : null)}
+        onRetry={() => setResetFlow((current) => current ? { ...current, phase: "confirm" } : null)}
+      />
       <CommandModal command={command} onClose={() => setCommand(null)} onConfirm={confirmCommand} />
       <EvidenceViewer asset={evidence} onClose={() => setEvidence(null)} />
       <Toast message={toast} onClose={() => setToast("")} />

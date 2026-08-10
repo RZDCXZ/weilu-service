@@ -1,0 +1,48 @@
+import { sql } from "drizzle-orm";
+
+import type { SandboxCleanupStore } from "@/src/server/sandbox/cleanup";
+
+type EnqueueExpiredInput = Parameters<SandboxCleanupStore["enqueueExpired"]>[0];
+type ClaimInput = Parameters<SandboxCleanupStore["claim"]>[0];
+type FailInput = Parameters<SandboxCleanupStore["fail"]>[0];
+type CompleteInput = Parameters<SandboxCleanupStore["complete"]>[0];
+
+export function enqueueExpiredSandboxesStatement(input: EnqueueExpiredInput) {
+  return sql`
+    select app.enqueue_expired_sandbox_cleanups(
+      ${input.asOf}::timestamptz
+    ) as enqueued_count
+  `;
+}
+
+export function claimSandboxCleanupStatement(input: ClaimInput) {
+  return sql`
+    select *
+    from app.claim_sandbox_cleanup(
+      ${input.asOf}::timestamptz,
+      ${input.leaseToken}::uuid,
+      ${input.leaseDurationMs}::integer
+    )
+  `;
+}
+
+export function failSandboxCleanupStatement(input: FailInput) {
+  return sql`
+    select app.fail_sandbox_cleanup(
+      ${input.sandboxId}::uuid,
+      ${input.leaseToken}::uuid,
+      ${input.error},
+      ${input.failedAt}::timestamptz
+    )
+  `;
+}
+
+export function completeSandboxCleanupStatement(input: CompleteInput) {
+  return sql`
+    select app.complete_sandbox_cleanup(
+      ${input.sandboxId}::uuid,
+      ${input.leaseToken}::uuid,
+      ${input.completedAt}::timestamptz
+    )
+  `;
+}

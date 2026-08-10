@@ -7,13 +7,17 @@ import {
 } from "testcontainers";
 import { Pool } from "pg";
 
+import { createPgSandboxCleanupStore } from "@/src/server/db/pg-sandbox-cleanup-store";
 import { createPgSandboxStore } from "@/src/server/db/pg-sandbox-store";
+import type { SandboxCleanupStore } from "@/src/server/sandbox/cleanup";
 import type { SandboxStore } from "@/src/server/sandbox/types";
 
 export type PostgresFixture = {
   adminPool: Pool;
   appPool: Pool;
+  cleanupPool: Pool;
   sandboxStore: SandboxStore;
+  cleanupStore: SandboxCleanupStore;
   stop(): Promise<void>;
 };
 
@@ -50,16 +54,25 @@ export async function startPostgresFixture(): Promise<PostgresFixture> {
     await adminPool.query(migration);
   }
   await adminPool.query("alter role weilu_app login password 'weilu_app_test'");
+  await adminPool.query(
+    "alter role weilu_cleanup login password 'weilu_cleanup_test'",
+  );
 
   const appPool = new Pool({
     connectionString: `postgresql://weilu_app:weilu_app_test@${host}:${port}/weilu_test`,
+  });
+  const cleanupPool = new Pool({
+    connectionString: `postgresql://weilu_cleanup:weilu_cleanup_test@${host}:${port}/weilu_test`,
   });
 
   return {
     adminPool,
     appPool,
+    cleanupPool,
     sandboxStore: createPgSandboxStore(appPool),
+    cleanupStore: createPgSandboxCleanupStore(cleanupPool),
     async stop() {
+      await cleanupPool.end();
       await appPool.end();
       await adminPool.end();
       await container.stop();

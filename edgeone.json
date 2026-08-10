@@ -1,4 +1,13 @@
 {
   "nodeVersion": "20.18.0",
-  "overseasRegions": ["ap-singapore"]
+  "overseasRegions": ["ap-singapore"],
+  "schedules": [
+    {
+      "name": "sandbox-generation-cleanup",
+      "cron": "15 3 * * *",
+      "path": "/api/jobs/sandbox-cleanup",
+      "method": "POST",
+      "timezone": "Asia/Shanghai"
+    }
+  ]
 }
