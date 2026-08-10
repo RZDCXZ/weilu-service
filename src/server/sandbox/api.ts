@@ -42,6 +42,7 @@ import {
   InstallationChangeIdempotencyMismatchError,
   InstallationChangeNotFoundError,
   InstallationChangeStateInvalidError,
+  InstallationChangeSurveyInvalidError,
   InstallationDeviceModelInvalidError,
   InstallationDeviceQuantityExceededError,
   InstallationDeviceSerialConflictError,
@@ -1067,6 +1068,9 @@ function installationChangeDomainError(error: unknown) {
   }
   if (error instanceof InstallationChangeStateInvalidError) {
     return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof InstallationChangeSurveyInvalidError) {
+    return jsonError(422, "survey_version_invalid", error.message);
   }
   if (error instanceof InstallationChangeAccessForbiddenError) {
     return jsonError(403, "action_forbidden", error.message);

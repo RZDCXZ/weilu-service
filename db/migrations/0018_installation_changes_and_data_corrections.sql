@@ -130,7 +130,7 @@ create table app.data_correction_events (
   primary key (sandbox_id, id),
   constraint data_correction_events_correction_fk
     foreign key (sandbox_id, correction_id)
-    references app.data_corrections (sandbox_id, id),
+    references app.data_corrections (sandbox_id, id) on delete cascade,
   constraint data_correction_events_actor_fk
     foreign key (sandbox_id, actor_key)
     references app.sandbox_role_presets (sandbox_id, identity_key)
@@ -153,7 +153,7 @@ create table app.data_correction_audit_events (
   primary key (sandbox_id, id),
   constraint data_correction_audit_correction_fk
     foreign key (sandbox_id, correction_id)
-    references app.data_corrections (sandbox_id, id)
+    references app.data_corrections (sandbox_id, id) on delete cascade
 );
 
 create table app.data_correction_command_records (
@@ -168,7 +168,7 @@ create table app.data_correction_command_records (
   primary key (sandbox_id, idempotency_key),
   constraint data_correction_commands_correction_fk
     foreign key (sandbox_id, correction_id)
-    references app.data_corrections (sandbox_id, id)
+    references app.data_corrections (sandbox_id, id) on delete cascade
 );
 
 alter table app.data_corrections enable row level security;
@@ -553,6 +553,21 @@ begin
     return;
   end if;
   if v_identity.identity_key <> 'supervisor' then
+    insert into app.data_correction_audit_events (
+      sandbox_id, correction_id, identity_key, role_snapshot, action_key,
+      outcome, reason_code, before_snapshot, correlation_number,
+      idempotency_key, occurred_at
+    ) values (
+      p_sandbox_id, p_correction_id, v_identity.identity_key,
+      v_identity.role_key, p_command_key, 'denied',
+      'WEILU_DATA_CORRECTION_ACCESS_FORBIDDEN',
+      jsonb_build_object(
+        'status', v_correction.status,
+        'stateVersion', v_correction.state_version
+      ),
+      'DCR-A-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
+      p_idempotency_key, p_now
+    );
     return query select null::jsonb, false, p_now,
       'WEILU_DATA_CORRECTION_ACCESS_FORBIDDEN'::text;
     return;
@@ -652,6 +667,7 @@ create table app.installation_changes (
   id uuid not null,
   reference text not null,
   project_id uuid not null,
+  target_project_version integer not null check (target_project_version > 0),
   state_version integer not null default 1 check (state_version > 0),
   status text not null default 'pending' check (
     status in ('pending', 'approved', 'rejected')
@@ -691,7 +707,7 @@ create table app.installation_changes (
 );
 
 create unique index installation_changes_one_pending_per_project
-  on app.installation_changes (sandbox_id, project_id)
+  on app.installation_changes (sandbox_id, project_id, target_project_version)
   where status = 'pending';
 
 create table app.installation_change_decisions (
@@ -707,7 +723,7 @@ create table app.installation_change_decisions (
   unique (sandbox_id, change_id, party),
   constraint installation_change_decisions_change_fk
     foreign key (sandbox_id, change_id)
-    references app.installation_changes (sandbox_id, id),
+    references app.installation_changes (sandbox_id, id) on delete cascade,
   constraint installation_change_decisions_identity_fk
     foreign key (sandbox_id, identity_key)
     references app.sandbox_role_presets (sandbox_id, identity_key),
@@ -728,7 +744,7 @@ create table app.installation_change_events (
   primary key (sandbox_id, id),
   constraint installation_change_events_change_fk
     foreign key (sandbox_id, change_id)
-    references app.installation_changes (sandbox_id, id),
+    references app.installation_changes (sandbox_id, id) on delete cascade,
   constraint installation_change_events_actor_fk
     foreign key (sandbox_id, actor_key)
     references app.sandbox_role_presets (sandbox_id, identity_key)
@@ -752,7 +768,7 @@ create table app.installation_change_audit_events (
   primary key (sandbox_id, id),
   constraint installation_change_audit_change_fk
     foreign key (sandbox_id, change_id)
-    references app.installation_changes (sandbox_id, id),
+    references app.installation_changes (sandbox_id, id) on delete cascade,
   constraint installation_change_audit_project_fk
     foreign key (sandbox_id, project_id)
     references app.installation_projects (sandbox_id, id)
@@ -770,7 +786,7 @@ create table app.installation_change_command_records (
   primary key (sandbox_id, idempotency_key),
   constraint installation_change_commands_change_fk
     foreign key (sandbox_id, change_id)
-    references app.installation_changes (sandbox_id, id)
+    references app.installation_changes (sandbox_id, id) on delete cascade
 );
 
 alter table app.installation_changes enable row level security;
@@ -819,6 +835,7 @@ as $$
       'customerKey', project.customer_key,
       'siteId', project.site_id
     ),
+    'targetProjectVersion', change.target_project_version,
     'stateVersion', change.state_version,
     'status', change.status,
     'originalContractVersionId', change.original_contract_version_id,
@@ -1010,6 +1027,9 @@ declare
   v_original_model text;
   v_original_quantity integer;
   v_original_location text;
+  v_current_model text;
+  v_current_quantity integer;
+  v_current_location text;
   v_requires_reinspection boolean;
   v_reference text;
   v_result jsonb;
@@ -1077,7 +1097,7 @@ begin
       join app.customer_portal_users portal_user
         on portal_user.sandbox_id = membership.sandbox_id
        and portal_user.id = membership.portal_user_id
-      where membership.sandbox_id = p_sandbox_id
+        where membership.sandbox_id = p_sandbox_id
         and membership.customer_key = v_project.customer_key
         and membership.membership_role = 'customer_admin'
         and membership.status = 'active'
@@ -1111,35 +1131,39 @@ begin
   group by item.product_model
   order by item.product_model
   limit 1;
-  v_original_model := coalesce(
+  v_current_model := coalesce(
     v_project.scope_projection #>> '{plannedDevices,0,productModel}',
     v_original_model
   );
-  v_original_quantity := coalesce(
+  v_current_quantity := coalesce(
     (v_project.scope_projection #>> '{plannedDevices,0,quantity}')::integer,
     v_original_quantity
   );
-  select coalesce(v_project.scope_projection ->> 'location', site.name)
+  select site.name
   into v_original_location
   from app.crm_customer_sites site
   where site.sandbox_id = p_sandbox_id and site.id = v_project.site_id;
+  v_current_location := coalesce(
+    v_project.scope_projection ->> 'location',
+    v_original_location
+  );
 
   if p_proposed_quantity <= 0
     or nullif(btrim(p_proposed_model), '') is null
     or nullif(btrim(p_proposed_location), '') is null
     or (
-      btrim(p_proposed_model) = v_original_model
-      and p_proposed_quantity = v_original_quantity
-      and btrim(p_proposed_location) = v_original_location
+      btrim(p_proposed_model) = v_current_model
+      and p_proposed_quantity = v_current_quantity
+      and btrim(p_proposed_location) = v_current_location
     ) then
     return query select null::jsonb, false, p_now,
       'WEILU_INSTALLATION_CHANGE_STATE_INVALID'::text;
     return;
   end if;
 
-  v_requires_reinspection := btrim(p_proposed_model) <> v_original_model
-    or p_proposed_quantity > v_original_quantity
-    or btrim(p_proposed_location) <> v_original_location;
+  v_requires_reinspection := btrim(p_proposed_model) <> v_current_model
+    or p_proposed_quantity > v_current_quantity
+    or btrim(p_proposed_location) <> v_current_location;
   select 'ICH-' || to_char(p_now at time zone 'Asia/Shanghai', 'YYYYMMDD')
     || '-' || lpad((count(*) + 1)::text, 3, '0')
   into v_reference
@@ -1147,12 +1171,14 @@ begin
   where change.sandbox_id = p_sandbox_id;
 
   insert into app.installation_changes (
-    sandbox_id, id, reference, project_id, original_contract_version_id,
+    sandbox_id, id, reference, project_id, target_project_version,
+    original_contract_version_id,
     original_survey_version_id, original_scope, proposed_scope, reason,
     affected_objects, requires_reinspection, proposed_by_identity_key,
     proposed_at
   ) values (
     p_sandbox_id, v_change_id, v_reference, p_project_id,
+    v_project.state_version,
     v_project.contract_version_id, v_contract_version.survey_version_id,
     jsonb_build_object(
       'productModel', v_original_model,
@@ -1297,6 +1323,18 @@ begin
 
   if p_command_key = 'link-survey' then
     if v_identity.identity_key <> 'supervisor' then
+      insert into app.installation_change_audit_events (
+        sandbox_id, change_id, project_id, identity_key, role_snapshot,
+        action_key, outcome, reason_code, before_snapshot,
+        correlation_number, idempotency_key, occurred_at
+      ) values (
+        p_sandbox_id, p_change_id, v_change.project_id,
+        v_identity.identity_key, v_identity.role_key, p_command_key, 'denied',
+        'WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN',
+        jsonb_build_object('status', v_change.status, 'stateVersion', v_change.state_version),
+        'ICH-A-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
+        p_idempotency_key, p_now
+      );
       return query select null::jsonb, false, p_now,
         'WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN'::text;
       return;
@@ -1312,12 +1350,24 @@ begin
         join app.customer_portal_users portal_user
           on portal_user.sandbox_id = membership.sandbox_id
          and portal_user.id = membership.portal_user_id
-        where membership.sandbox_id = p_sandbox_id
+      where membership.sandbox_id = p_sandbox_id
           and membership.customer_key = v_project.customer_key
           and membership.membership_role = 'customer_admin'
           and membership.status = 'active'
           and portal_user.identity_key = v_identity.identity_key
       ) then
+      insert into app.installation_change_audit_events (
+        sandbox_id, change_id, project_id, identity_key, role_snapshot,
+        action_key, outcome, reason_code, before_snapshot,
+        correlation_number, idempotency_key, occurred_at
+      ) values (
+        p_sandbox_id, p_change_id, v_change.project_id,
+        v_identity.identity_key, v_identity.role_key, p_command_key, 'denied',
+        'WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN',
+        jsonb_build_object('status', v_change.status, 'stateVersion', v_change.state_version),
+        'ICH-A-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
+        p_idempotency_key, p_now
+      );
       return query select null::jsonb, false, p_now,
         'WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN'::text;
       return;
@@ -1327,6 +1377,18 @@ begin
     v_decision := case when p_command_key = 'supervisor-reject'
       then 'rejected' else 'approved' end;
     if v_identity.identity_key <> 'supervisor' then
+      insert into app.installation_change_audit_events (
+        sandbox_id, change_id, project_id, identity_key, role_snapshot,
+        action_key, outcome, reason_code, before_snapshot,
+        correlation_number, idempotency_key, occurred_at
+      ) values (
+        p_sandbox_id, p_change_id, v_change.project_id,
+        v_identity.identity_key, v_identity.role_key, p_command_key, 'denied',
+        'WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN',
+        jsonb_build_object('status', v_change.status, 'stateVersion', v_change.state_version),
+        'ICH-A-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
+        p_idempotency_key, p_now
+      );
       return query select null::jsonb, false, p_now,
         'WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN'::text;
       return;
@@ -1344,6 +1406,11 @@ begin
   if v_change.status <> 'pending' then
     return query select null::jsonb, false, p_now,
       'WEILU_INSTALLATION_CHANGE_STATE_INVALID'::text;
+    return;
+  end if;
+  if v_project.state_version <> v_change.target_project_version then
+    return query select null::jsonb, false, p_now,
+      'WEILU_OBJECT_VERSION_MISMATCH'::text;
     return;
   end if;
   if p_command_key <> 'link-survey' and exists (
@@ -1372,6 +1439,7 @@ begin
       and version.id = (p_payload ->> 'surveyVersionId')::uuid
       and version.id <> v_change.original_survey_version_id
       and version.corrects_version_id = v_change.original_survey_version_id
+      and version.revision_kind = 'reinspection'
       and version.result = 'installable'
       and task.customer_key = v_project.customer_key
       and task.site_id = v_project.site_id;
@@ -1442,7 +1510,13 @@ begin
           'sourceChangeId', p_change_id
         ),
         state_version = project.state_version + 1
-    where project.sandbox_id = p_sandbox_id and project.id = v_change.project_id;
+    where project.sandbox_id = p_sandbox_id
+      and project.id = v_change.project_id
+      and project.state_version = v_change.target_project_version;
+    if not found then
+      raise exception using errcode = 'P0001',
+        message = 'WEILU_OBJECT_VERSION_MISMATCH';
+    end if;
     v_approved := true;
   end if;
   insert into app.installation_change_events (

@@ -100,6 +100,9 @@ final result: passed
 - same-state desktop：`.scratch/design-qa/ticket11-customer-change-desktop.png`（CSS 视口 1440 × 1024，光栅 1425 × 1013）
 - same-state mobile：`.scratch/design-qa/ticket11-customer-change-mobile.png`（CSS 视口 390 × 844，光栅 375 × 812）
 - responsive same-input comparison：`.scratch/design-qa/ticket11-responsive-comparison.png`（同一待双方决定安装变更，桌面与移动纵向并置）
+- final supervisor gate：`.scratch/design-qa/ticket11-reinspection-candidate-final.png`（复勘候选空态、明确恢复路径与拒绝字段错误）
+- final mobile gate：`.scratch/design-qa/ticket11-reinspection-mobile-final.png`（390 × 844，同一待复勘记录与完整决定面板）
+- direct URL permission：`.scratch/design-qa/ticket11-operator-direct-permission-final.png`（客户操作员直达 WL-CUS16 的明确权限边界）
 
 最终并排输入确认暖白画布、深墨正文、陶土当前项与主动作、细线账本分隔、低圆角和高密度事实区与批准方向一致。桌面把队列、原值/新值、决定后果和提议表单放在同一决策面；移动端保持同一记录状态、四项摘要、受控队列、原合同对照和底部一级导航，没有隐藏业务约束。
 
@@ -111,6 +114,9 @@ final result: passed
 - 浏览器主路径完成销售提议 → 主管批准资料更正，以及客户确认合同 → 提出安装数量 4→3 → 客户管理员确认 → 主管批准；最终页面仍并列显示原合同 4 台和当前范围 3 台。
 - 真实 PostgreSQL 集成测试覆盖双方任意顺序、角色不可代办、客户操作员 403、拒绝、复勘新旧版本链、陈旧版本、并发决定、资料历史保护、已交付站点限制、事务回滚，以及批准范围对后续设备登记数量的实际约束。
 - 1440 × 1024 与 390 × 844 使用同一沙箱、同一 ICH 记录和同一“待双方决定”状态；移动端主操作增加底部安全留白后不再被固定导航遮挡。
+- 复勘关联改为系统筛选的候选下拉；无合格版本时给出工程师复勘路径，读取失败时保留关联编号和“重新读取”动作，不暴露手填 UUID。
+- 短拒绝原因以内联 `role="alert"` 呈现并把焦点移回 textarea；客户操作员直达页不加载受控记录，身份切换对话框初始焦点落在关闭按钮。最终浏览器主路径 console error 0、warning 0。
+- Prettier、ESLint、TypeScript、真实 PostgreSQL/HTTP 全量测试 135/135 与 Next.js 生产构建全部通过；规格/意图和标准/合规双轴终审均为 clean。
 
 ## 修复迭代
 
@@ -120,6 +126,12 @@ final result: passed
 2. [P2] 主管既有 WL-SUP03 已承载恢复管理员邀请，直接替换会丢失既有审批能力。
    - 修复：增加“范围与资料 / 客户成员邀请”双页签，默认进入票据 11 队列，原成员恢复流程原样复用。
    - 复核：浏览器在同一主管页面可切换两类审批；后端权限和各自组件状态彼此独立。
+3. [P1] 双轴审查发现项目版本冲突会把旧变更改成“已拒绝”，同时复勘关联依赖手填内部 UUID。
+   - 修复：陈旧命令仅返回版本冲突，不改写旧变更或事件；待处理唯一约束纳入目标项目版本，允许基于新版本重新提议。复勘入口只显示同站点、明确纠正原版本且结论可安装的候选。
+   - 复核：真实 PostgreSQL/HTTP 测试证明旧记录保持 pending、安装范围不变，新项目版本可产生独立变更；主管页在无候选时保持关联动作禁用并显示下一步。
+4. [P1] 合规终审发现资料更正越权决定缺少 denied 审计，短拒绝原因没有聚焦首错，候选读取错误没有保留关联编号与恢复动作。
+   - 修复：越权决定在同事务写入 denied 审计；拒绝校验聚焦 textarea；候选错误使用 `CorrelationError` 结构并提供重新读取。
+   - 复核：定向测试验证销售越权审批返回 403 且审计可追溯；桌面语义快照标记拒绝 textarea 为 active，角色对话框首焦点与操作员直达权限均通过。
 
 final result: passed
 

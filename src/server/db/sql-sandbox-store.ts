@@ -96,6 +96,7 @@ import {
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
   InstallationContractAccessForbiddenError,
+  InstallationChangeAccessForbiddenError,
   InstallationProjectAccessForbiddenError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
@@ -208,6 +209,9 @@ function translateDatabaseError(error: unknown): never {
     errorChainIncludes(error, "WEILU_INSTALLATION_PROJECT_ACCESS_FORBIDDEN")
   ) {
     throw new InstallationProjectAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN")) {
+    throw new InstallationChangeAccessForbiddenError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();

@@ -31,6 +31,7 @@ import { InstallationContractWorkspace } from "@/components/contracts/installati
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
 import {
   ChangeGovernanceWorkspace,
+  InstallationChangePermissionWorkspace,
   SupervisorApprovalWorkspace,
 } from "@/components/governance/change-governance-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
@@ -1636,6 +1637,11 @@ export function SandboxShell({
               sandbox={sandbox}
               screenId="WL-CUS16"
               onNavigate={navigateScreen}
+            />
+          ) : activeScreen === "WL-CUS16" &&
+            identity.identityKey === "customer_operator" ? (
+            <InstallationChangePermissionWorkspace
+              onOpenRoleSwitcher={() => openSwitcher()}
             />
           ) : identity.identityKey === "sales" &&
             ["WL-SAL07", "WL-SAL08", "WL-SAL09"].includes(activeScreen) ? (

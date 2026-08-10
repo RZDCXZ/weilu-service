@@ -605,6 +605,7 @@ export type InstallationProject = {
     items: InstallationContractItem[];
   };
   plannedDevices: Array<{ productModel: string; quantity: number }>;
+  approvedLocation?: string;
   requiredSkills: string[];
   requiredQualification: string;
   accessWindow: { startsAt: string; endsAt: string };
@@ -767,6 +768,7 @@ export type InstallationChange = {
     customerKey: string;
     siteId: string;
   };
+  targetProjectVersion: number;
   stateVersion: number;
   status: "pending" | "approved" | "rejected";
   originalContractVersionId: string;
@@ -1596,6 +1598,13 @@ export class InstallationChangeIdempotencyMismatchError extends Error {
   constructor(message = "安装变更幂等键已用于不同身份或载荷") {
     super(message);
     this.name = "InstallationChangeIdempotencyMismatchError";
+  }
+}
+
+export class InstallationChangeSurveyInvalidError extends Error {
+  constructor(message = "只能关联同站点、纠正原版本且结论可安装的新复勘版本") {
+    super(message);
+    this.name = "InstallationChangeSurveyInvalidError";
   }
 }
 

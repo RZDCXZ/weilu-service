@@ -2497,7 +2497,7 @@ small {
 .governance-summary em {
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2604,7 +2604,7 @@ small {
 .governance-record-list small,
 .governance-record-list em {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
 }
 
@@ -2927,6 +2927,31 @@ small {
   width: 100%;
 }
 
+.governance-command-copy {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.governance-field-error {
+  color: var(--danger-dark);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.governance-candidate-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.governance-candidate-error button {
+  min-height: 36px;
+  flex: 0 0 auto;
+}
+
 .governance-decision-panel h2 {
   margin: 4px 0 0;
 }
@@ -2999,6 +3024,10 @@ small {
 .governance-no-project p {
   margin: 6px 0 0;
   color: var(--muted);
+}
+
+.governance-permission-panel {
+  max-width: 880px;
 }
 
 @media (max-width: 1080px) {

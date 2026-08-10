@@ -19,6 +19,7 @@ import {
   InstallationChangeIdempotencyMismatchError,
   InstallationChangeNotFoundError,
   InstallationChangeStateInvalidError,
+  InstallationChangeSurveyInvalidError,
   InstallationDeviceModelInvalidError,
   InstallationDeviceQuantityExceededError,
   InstallationDeviceSerialConflictError,
@@ -1489,6 +1490,9 @@ function throwInstallationChangeError(errorCode: string | null) {
   }
   if (errorCode === "WEILU_INSTALLATION_CHANGE_IDEMPOTENCY_MISMATCH") {
     throw new InstallationChangeIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CHANGE_SURVEY_INVALID") {
+    throw new InstallationChangeSurveyInvalidError();
   }
   if (errorCode === "WEILU_OBJECT_VERSION_MISMATCH") {
     throw new ObjectVersionMismatchError();

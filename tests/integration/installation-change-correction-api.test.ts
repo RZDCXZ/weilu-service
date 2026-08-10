@@ -342,6 +342,11 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
     expect(supervisorActsAsCustomer.status).toBe(403);
 
     await switchIdentity(session, "customer_operator");
+    const operatorQueue = await fetch(
+      `${apiServer.baseUrl}/api/installation-changes`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(operatorQueue.status).toBe(403);
     const operatorProposal = await jsonCommand(
       session,
       "/api/installation-changes",
@@ -356,6 +361,28 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
       },
     );
     expect(operatorProposal.status).toBe(403);
+
+    const deniedAudits = await fixture.adminPool.query(
+      `select identity_key, action_key, outcome, reason_code
+       from app.installation_change_audit_events
+       where sandbox_id = $1 and change_id = $2 and outcome = 'denied'
+       order by occurred_at, identity_key`,
+      [session.sandboxId, change.id],
+    );
+    expect(deniedAudits.rows).toEqual([
+      {
+        identity_key: "customer_admin",
+        action_key: "supervisor-approve",
+        outcome: "denied",
+        reason_code: "WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN",
+      },
+      {
+        identity_key: "supervisor",
+        action_key: "customer-confirm",
+        outcome: "denied",
+        reason_code: "WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN",
+      },
+    ]);
 
     await switchIdentity(session, "supervisor");
     const rejection = await jsonCommand(
@@ -439,6 +466,36 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
       plannedDevices: [{ productModel: "MC-AC7", quantity: 4 }],
     });
 
+    const ordinaryCorrection = await fixture.adminPool.query<{ id: string }>(
+      `insert into app.survey_versions (
+         sandbox_id, id, task_id, source_draft_session_id, version_number,
+         revision_kind, corrects_version_id, correction_reason, checklist,
+         result, conclusion, submitted_by_identity_key, submitted_at
+       )
+       select source.sandbox_id, gen_random_uuid(), source.task_id,
+              gen_random_uuid(), source.version_number + 1, 'correction',
+              source.id, '普通勘察纠错不能充当安装变更复勘。', source.checklist,
+              'installable', '普通纠错版本仍保持可安装结论。',
+              'engineer', transaction_timestamp()
+       from app.survey_versions source
+       where source.sandbox_id = $1 and source.id = $2
+       returning id`,
+      [session.sandboxId, originalSurveyVersionId],
+    );
+    const invalidLinkResponse = await jsonCommand(
+      session,
+      `/api/installation-changes/${change.id}/commands/link-survey`,
+      {
+        expectedVersion: change.stateVersion,
+        idempotencyKey: randomUUID(),
+        surveyVersionId: ordinaryCorrection.rows[0].id,
+      },
+    );
+    expect(invalidLinkResponse.status).toBe(422);
+    await expect(invalidLinkResponse.json()).resolves.toMatchObject({
+      error: "survey_version_invalid",
+    });
+
     const reinspection = await fixture.adminPool.query<{ id: string }>(
       `insert into app.survey_versions (
          sandbox_id, id, task_id, source_draft_session_id, version_number,
@@ -446,7 +503,7 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
          result, conclusion, submitted_by_identity_key, submitted_at
        )
        select source.sandbox_id, gen_random_uuid(), source.task_id,
-              gen_random_uuid(), source.version_number + 1, 'reinspection',
+              gen_random_uuid(), source.version_number + 2, 'reinspection',
               source.id, '安装范围变化后重新核验站点条件。', source.checklist,
               'installable', '东侧新停车区具备五台设备安装条件。',
               'engineer', transaction_timestamp()
@@ -566,6 +623,117 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
     ]);
   });
 
+  it("提议后项目版本变化会返回当前状态且不覆盖并发事实", async () => {
+    const session = await createSession();
+    const project = await createActiveProject(session);
+    let change = await proposeChange(session, project);
+
+    await switchIdentity(session, "supervisor");
+    const supervisorApproval = await jsonCommand(
+      session,
+      `/api/installation-changes/${change.id}/commands/supervisor-approve`,
+      {
+        expectedVersion: change.stateVersion,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(supervisorApproval.status).toBe(200);
+    change = (await supervisorApproval.json()).change;
+
+    await fixture.adminPool.query(
+      `update app.installation_projects
+       set state_version = state_version + 1
+       where sandbox_id = $1 and id = $2`,
+      [session.sandboxId, project.id],
+    );
+
+    await switchIdentity(session, "customer_admin");
+    const staleProjectApproval = await jsonCommand(
+      session,
+      `/api/installation-changes/${change.id}/commands/customer-confirm`,
+      {
+        expectedVersion: change.stateVersion,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(staleProjectApproval.status).toBe(409);
+    await expect(staleProjectApproval.json()).resolves.toMatchObject({
+      error: "version_conflict",
+    });
+    const unchanged = await fixture.adminPool.query(
+      `select project.state_version, project.scope_projection,
+              change.status as change_status,
+              change.finalized_at is not null as change_closed,
+              (select count(*)::integer
+               from app.installation_change_events event
+               where event.sandbox_id = change.sandbox_id
+                 and event.change_id = change.id) as event_count
+       from app.installation_projects project
+       join app.installation_changes change
+         on change.sandbox_id = project.sandbox_id
+        and change.project_id = project.id
+       where project.sandbox_id = $1 and project.id = $2`,
+      [session.sandboxId, project.id],
+    );
+    expect(unchanged.rows).toEqual([
+      {
+        state_version: project.stateVersion + 1,
+        scope_projection: null,
+        change_status: "pending",
+        change_closed: false,
+        event_count: 2,
+      },
+    ]);
+    const replacement = await jsonCommand(
+      session,
+      "/api/installation-changes",
+      {
+        projectId: project.id,
+        expectedProjectVersion: project.stateVersion + 1,
+        idempotencyKey: randomUUID(),
+        proposedModel: "MC-AC7",
+        proposedQuantity: 2,
+        proposedLocation: "青城云栖里民宿停车区",
+        reason: "项目变化后基于最新版本重新提出安装范围调整。",
+      },
+    );
+    expect(replacement.status).toBe(201);
+  });
+
+  it("已有当前范围投影时，后续变更仍记录不可变的原合同范围", async () => {
+    const session = await createSession();
+    const project = await createActiveProject(session);
+    const projectedProject = await fixture.adminPool.query<{
+      state_version: number;
+    }>(
+      `update app.installation_projects
+       set scope_projection = jsonb_build_object(
+             'plannedDevices', jsonb_build_array(jsonb_build_object(
+               'productModel', 'MC-AC7', 'quantity', 3
+             )),
+             'location', '青城云栖里民宿停车区',
+             'sourceChangeId', $3::uuid
+           ),
+           state_version = state_version + 1
+       where sandbox_id = $1 and id = $2
+       returning state_version`,
+      [session.sandboxId, project.id, randomUUID()],
+    );
+    const laterChange = await proposeChange(
+      session,
+      { id: project.id, stateVersion: projectedProject.rows[0].state_version },
+      {
+        proposedQuantity: 2,
+        reason: "再次减少一台设备，仍需保留最初合同四台的基线。",
+      },
+    );
+    expect(laterChange.originalScope).toMatchObject({
+      productModel: "MC-AC7",
+      quantity: 4,
+      location: "青城云栖里民宿停车区",
+    });
+  });
+
   it("销售提出客户主体名称更正，主管批准后只更新当前资料投影并保留历史原值", async () => {
     const session = await createSession();
     const customerResponse = await fetch(
@@ -620,6 +788,30 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
       approvedBy: null,
       affectedScope: ["当前客户资料投影", "后续新业务资料"],
     });
+
+    const salesApproval = await jsonCommand(
+      session,
+      `/api/data-corrections/${correction.id}/commands/approve`,
+      {
+        expectedVersion: correction.stateVersion,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(salesApproval.status).toBe(403);
+    const deniedAudit = await fixture.adminPool.query(
+      `select identity_key, action_key, outcome, reason_code
+       from app.data_correction_audit_events
+       where sandbox_id = $1 and correction_id = $2 and outcome = 'denied'`,
+      [session.sandboxId, correction.id],
+    );
+    expect(deniedAudit.rows).toEqual([
+      {
+        identity_key: "sales",
+        action_key: "approve",
+        outcome: "denied",
+        reason_code: "WEILU_DATA_CORRECTION_ACCESS_FORBIDDEN",
+      },
+    ]);
 
     await switchIdentity(session, "supervisor");
     const approvalResponse = await jsonCommand(
@@ -841,5 +1033,48 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
     await fixture.adminPool.query(
       "drop function app.fail_ticket11_correction_audit_for_test()",
     );
+  });
+
+  it("安装变更与资料更正父账本物理删除会级联清理子记录", async () => {
+    const session = await createSession();
+    const project = await createActiveProject(session);
+    const change = await proposeChange(session, project);
+    await fixture.adminPool.query(
+      `update app.installation_projects
+       set status = 'completed'
+       where sandbox_id = $1 and id = $2`,
+      [session.sandboxId, project.id],
+    );
+    await switchIdentity(session, "sales");
+    const customer = await fetch(
+      `${apiServer.baseUrl}/api/customers/qingcheng-yunqili`,
+      { headers: { cookie: session.cookie } },
+    ).then((response) => response.json());
+    const correctionResponse = await jsonCommand(
+      session,
+      "/api/data-corrections",
+      {
+        targetType: "customer_name",
+        customerKey: "qingcheng-yunqili",
+        siteId: null,
+        expectedProjectionVersion: customer.customer.projectionVersion,
+        idempotencyKey: randomUUID(),
+        newValue: "成都青城云栖里民宿",
+        reason: "验证沙箱物理删除能够级联清理受控资料更正账本。",
+      },
+    );
+    expect(correctionResponse.status).toBe(201);
+    const correction = (await correctionResponse.json()).correction;
+
+    const changeDeletion = await fixture.adminPool.query(
+      "delete from app.installation_changes where sandbox_id = $1 and id = $2",
+      [session.sandboxId, change.id],
+    );
+    const correctionDeletion = await fixture.adminPool.query(
+      "delete from app.data_corrections where sandbox_id = $1 and id = $2",
+      [session.sandboxId, correction.id],
+    );
+    expect(changeDeletion.rowCount).toBe(1);
+    expect(correctionDeletion.rowCount).toBe(1);
   });
 });

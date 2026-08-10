@@ -28,10 +28,12 @@ import {
   readInstallationChanges,
 } from "@/lib/governance-api";
 import { readInstallationProjects } from "@/lib/installation-project-api";
+import { readSurveyTask, readSurveyTasks } from "@/lib/survey-api";
 import type {
   DataCorrection,
   InstallationChange,
   InstallationProject,
+  SurveyVersion,
 } from "@/src/server/sandbox/types";
 
 type GovernanceScreenId = "WL-SAL12" | "WL-SUP03" | "WL-CUS16";
@@ -479,18 +481,19 @@ function InstallationChangeForm({
   onError(error?: ApiError): void;
 }) {
   const originalDevice = project.plannedDevices[0];
+  const currentLocation = project.approvedLocation ?? project.site.name;
   const [model, setModel] = useState(originalDevice?.productModel ?? "");
   const [quantity, setQuantity] = useState(originalDevice?.quantity ?? 1);
-  const [location, setLocation] = useState(project.site.name);
+  const [location, setLocation] = useState(currentLocation);
   const [reason, setReason] = useState("");
   const requiresReinspection =
     model.trim() !== originalDevice?.productModel ||
     quantity > (originalDevice?.quantity ?? 0) ||
-    location.trim() !== project.site.name;
+    location.trim() !== currentLocation;
   const changed =
     model.trim() !== originalDevice?.productModel ||
     quantity !== originalDevice?.quantity ||
-    location.trim() !== project.site.name;
+    location.trim() !== currentLocation;
   const canSubmit =
     !pending &&
     changed &&
@@ -618,6 +621,8 @@ function DecisionPanel({
   onError(error?: ApiError): void;
 }) {
   const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState<string>();
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
   const record = selectedChange ?? selectedCorrection;
   const isCustomer = screenId === "WL-CUS16";
   const alreadyDecided = selectedChange
@@ -636,7 +641,12 @@ function DecisionPanel({
   }
 
   const decide = async (approved: boolean) => {
-    if (!approved && reason.trim().length < 4) return;
+    if (!approved && reason.trim().length < 4) {
+      setReasonError("请至少填写 4 个字，说明拒绝原因。");
+      window.requestAnimationFrame(() => reasonRef.current?.focus());
+      return;
+    }
+    setReasonError(undefined);
     onPending(true);
     onError(undefined);
     try {
@@ -695,11 +705,28 @@ function DecisionPanel({
       <label>
         <span>拒绝原因</span>
         <textarea
+          ref={reasonRef}
+          aria-describedby={reasonError ? "governance-reason-error" : undefined}
+          aria-invalid={Boolean(reasonError)}
           value={reason}
           rows={2}
           placeholder="拒绝时至少填写 4 个字"
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => {
+            setReason(event.target.value);
+            if (event.target.value.trim().length >= 4) {
+              setReasonError(undefined);
+            }
+          }}
         />
+        {reasonError ? (
+          <small
+            className="governance-field-error"
+            id="governance-reason-error"
+            role="alert"
+          >
+            {reasonError}
+          </small>
+        ) : null}
       </label>
       <div className="governance-decision-actions">
         <Button
@@ -715,6 +742,171 @@ function DecisionPanel({
           {isCustomer ? "确认变更" : "批准记录"}
         </Button>
       </div>
+    </section>
+  );
+}
+
+function ReinspectionLinkPanel({
+  sandbox,
+  change,
+  pending,
+  onPending,
+  onCompleted,
+  onError,
+}: {
+  sandbox: SandboxResponse;
+  change: InstallationChange;
+  pending: boolean;
+  onPending(value: boolean): void;
+  onCompleted(): Promise<void>;
+  onError(error?: ApiError): void;
+}) {
+  const [surveyVersionId, setSurveyVersionId] = useState("");
+  const [candidates, setCandidates] = useState<SurveyVersion[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(true);
+  const [candidateError, setCandidateError] = useState<ApiError>();
+  const [candidateReloadVersion, setCandidateReloadVersion] = useState(0);
+  const canLink = !pending && Boolean(surveyVersionId);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        setLoadingCandidates(true);
+        setCandidateError(undefined);
+        try {
+          const taskList = await readSurveyTasks();
+          const relatedTasks = taskList.tasks.filter(
+            (task) =>
+              task.customer.key === change.project.customerKey &&
+              task.site.id === change.project.siteId,
+          );
+          const details = await Promise.all(
+            relatedTasks.map((task) =>
+              readSurveyTask(task.id, crypto.randomUUID()),
+            ),
+          );
+          const nextCandidates = details
+            .flatMap((detail) => detail.versions)
+            .filter(
+              (version) =>
+                version.revisionKind === "reinspection" &&
+                version.correctsVersionId ===
+                  change.surveyRelationship.originalVersion.id &&
+                version.result === "installable",
+            );
+          if (cancelled) return;
+          setCandidates(nextCandidates);
+          setSurveyVersionId(nextCandidates[0]?.id ?? "");
+          setCandidateError(undefined);
+        } catch (error) {
+          if (cancelled) return;
+          setCandidateError(
+            normalizeApiError(
+              error,
+              "survey_candidates_failed",
+              "暂时无法读取复勘候选，请稍后重试。",
+            ),
+          );
+        } finally {
+          if (!cancelled) setLoadingCandidates(false);
+        }
+      })();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    change.project.customerKey,
+    change.project.siteId,
+    change.surveyRelationship.originalVersion.id,
+    candidateReloadVersion,
+  ]);
+
+  const linkSurvey = async () => {
+    if (!canLink) return;
+    onPending(true);
+    onError(undefined);
+    try {
+      await executeInstallationChangeCommand(sandbox, {
+        changeId: change.id,
+        commandKey: "link-survey",
+        expectedVersion: change.stateVersion,
+        idempotencyKey: crypto.randomUUID(),
+        surveyVersionId: surveyVersionId.trim(),
+      });
+      setSurveyVersionId("");
+      await onCompleted();
+    } catch (error) {
+      onError(
+        normalizeApiError(
+          error,
+          "installation_change_survey_link_failed",
+          "复勘版本暂时无法关联，请核对版本关系后重试",
+        ),
+      );
+    } finally {
+      onPending(false);
+    }
+  };
+
+  return (
+    <section className="surface governance-command-panel">
+      <div className="governance-section-heading">
+        <div>
+          <span className="eyebrow">WL-SUP03 · 复勘约束</span>
+          <h2>关联新复勘版本</h2>
+        </div>
+        <ClipboardText size={23} weight="duotone" aria-hidden="true" />
+      </div>
+      <p className="governance-command-copy">
+        系统只列出同一站点、明确纠正原勘察版本且结论为“可安装”的候选。
+      </p>
+      <label>
+        <span>可关联复勘版本</span>
+        <select
+          value={surveyVersionId}
+          onChange={(event) => setSurveyVersionId(event.target.value)}
+        >
+          <option value="">
+            {loadingCandidates
+              ? "正在读取复勘候选…"
+              : candidates.length === 0
+                ? "暂无合格复勘版本"
+                : "请选择复勘版本"}
+          </option>
+          {candidates.map((version) => (
+            <option key={version.id} value={version.id}>
+              V{version.versionNumber} · {version.conclusion}
+            </option>
+          ))}
+        </select>
+        {candidateError ? (
+          <span className="governance-candidate-error" role="alert">
+            <small className="governance-field-error">
+              {candidateError.message}
+              {candidateError.correlationId
+                ? ` 关联编号：${candidateError.correlationId}`
+                : ""}
+            </small>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                setCandidateReloadVersion((version) => version + 1)
+              }
+            >
+              重新读取
+            </Button>
+          </span>
+        ) : candidates.length === 0 && !loadingCandidates ? (
+          <small>请先由工程师提交安装条件复勘，再回到本页关联。</small>
+        ) : null}
+      </label>
+      <Button disabled={!canLink} onClick={linkSurvey}>
+        {pending ? "正在关联…" : "关联复勘版本"}
+        <ArrowRight size={16} aria-hidden="true" />
+      </Button>
     </section>
   );
 }
@@ -892,6 +1084,19 @@ export function ChangeGovernanceWorkspace({
           </div>
 
           <aside className="governance-side-column">
+            {screenId === "WL-SUP03" &&
+            selectedChange?.status === "pending" &&
+            selectedChange.requiresReinspection &&
+            !selectedChange.surveyRelationship.replacementVersion ? (
+              <ReinspectionLinkPanel
+                sandbox={sandbox}
+                change={selectedChange}
+                pending={pending}
+                onPending={setPending}
+                onCompleted={load}
+                onError={setError}
+              />
+            ) : null}
             <DecisionPanel
               sandbox={sandbox}
               screenId={screenId}
@@ -934,6 +1139,37 @@ export function ChangeGovernanceWorkspace({
           </aside>
         </div>
       )}
+    </div>
+  );
+}
+
+export function InstallationChangePermissionWorkspace({
+  onOpenRoleSwitcher,
+}: {
+  onOpenRoleSwitcher(): void;
+}) {
+  return (
+    <div className="governance-workspace">
+      <header className="governance-page-header">
+        <div>
+          <span className="eyebrow">WL-CUS16 · 权限边界</span>
+          <h1>无法访问安装变更</h1>
+          <p>
+            客户操作员可参与日常协作，但不能代表客户管理员提出或确认安装范围变更。
+          </p>
+        </div>
+        <Badge tone="danger">需要客户管理员</Badge>
+      </header>
+      <section className="surface governance-no-project governance-permission-panel">
+        <LockKey size={28} weight="duotone" aria-hidden="true" />
+        <div>
+          <h2>当前身份没有此操作权限</h2>
+          <p>请切换至客户管理员；直接访问该地址也不会展示或提交受控变更。</p>
+        </div>
+        <Button variant="secondary" onClick={onOpenRoleSwitcher}>
+          切换身份
+        </Button>
+      </section>
     </div>
   );
 }
