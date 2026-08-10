@@ -1528,6 +1528,12 @@ small {
   font-size: 13px;
 }
 
+.expired-page__correlation {
+  margin: 10px 0 20px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 1180px) {
   :root {
     --sidebar: 180px;

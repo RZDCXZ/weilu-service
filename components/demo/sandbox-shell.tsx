@@ -700,19 +700,52 @@ function RoleIdentitySwitcher({
 }
 
 function ShellError({ error }: { error: ApiError }) {
+  const expired = [
+    "sandbox_not_found",
+    "sandbox_session_missing",
+    "sandbox_session_invalid",
+  ].includes(error.error);
+  const identityChanged = error.error === "identity_changed";
+
   return (
     <main className="expired-page">
       <div className="portfolio-banner portfolio-banner--compact">
         <strong>公开作品集 RC · 合成数据 · 非生产用途</strong>
       </div>
       <section>
-        <ShieldCheck size={46} weight="duotone" aria-hidden="true" />
-        <span className="eyebrow">演示沙箱不可用</span>
-        <h1>当前代次不存在或已失效。</h1>
-        <p>{error.message}。这里不会泄露旧对象是否曾经存在。</p>
-        <Link className="button-link" href="/demo">
-          创建新沙箱
-        </Link>
+        {expired ? (
+          <ShieldCheck size={46} weight="duotone" aria-hidden="true" />
+        ) : (
+          <Warning size={46} weight="duotone" aria-hidden="true" />
+        )}
+        <span className="eyebrow">
+          {expired ? "演示沙箱不可用" : "可恢复请求状态"}
+        </span>
+        <h1>
+          {expired
+            ? "当前代次不存在或已失效。"
+            : identityChanged
+              ? "身份已经变化。"
+              : "暂时无法读取演示沙箱。"}
+        </h1>
+        <p>
+          {error.message}
+          {expired ? "。这里不会泄露旧对象是否曾经存在。" : null}
+        </p>
+        {error.correlationId ? (
+          <small className="expired-page__correlation">
+            关联编号：{error.correlationId}
+          </small>
+        ) : null}
+        {expired ? (
+          <Link className="button-link" href="/demo">
+            创建新沙箱
+          </Link>
+        ) : (
+          <Button onClick={() => window.location.reload()}>
+            {identityChanged ? "刷新最新身份" : "安全重试"}
+          </Button>
+        )}
       </section>
     </main>
   );
