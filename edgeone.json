@@ -1,5 +1,5 @@
 {
-  "nodeVersion": "20.18.0",
+  "nodeVersion": "24.11.0",
   "overseasRegions": ["ap-singapore"],
   "cloudFunctions": {
     "nodejs": {
