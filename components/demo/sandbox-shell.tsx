@@ -26,6 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
+import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { SurveyWorkspace } from "@/components/surveys/survey-workspace";
 import { Badge } from "@/components/ui/badge";
@@ -100,7 +101,7 @@ const customerAdminNavigation = [
   ["客户概览", House, "WL-CUS01"],
   ["站点与设备", Gauge, "WL-CUS02"],
   ["服务请求详情", Wrench, "WL-CUS05"],
-  ["合同与验收资料", FileText, "WL-CUS13"],
+  ["安装合同确认", FileText, "WL-CUS11"],
   ["成员", Users, "WL-CUS14"],
 ] as const;
 
@@ -144,7 +145,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["客户概览", House, "WL-CUS01"],
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
-    ["合同与验收资料", FileText, "WL-CUS13"],
+    ["安装合同确认", FileText, "WL-CUS11"],
   ],
   reviewer: [
     ["质保争议复核", ShieldCheck, "WL-SUP05"],
@@ -1001,7 +1002,16 @@ export function SandboxShell({
   );
   const selectedIdentityWorkflowScreen =
     (identity.identityKey === "sales" &&
-      ["WL-SAL03", "WL-SAL04", "WL-SAL11"].includes(selectedScreen ?? "")) ||
+      [
+        "WL-SAL03",
+        "WL-SAL04",
+        "WL-SAL07",
+        "WL-SAL08",
+        "WL-SAL09",
+        "WL-SAL11",
+      ].includes(selectedScreen ?? "")) ||
+    (["customer_admin", "customer_operator"].includes(identity.identityKey) &&
+      selectedScreen === "WL-CUS11") ||
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "engineer" &&
@@ -1591,6 +1601,21 @@ export function SandboxShell({
               customerKey="qingcheng-yunqili"
               screenId="WL-SUP03"
               onOpenRoleSwitcher={() => openSwitcher()}
+            />
+          ) : identity.identityKey === "sales" &&
+            ["WL-SAL07", "WL-SAL08", "WL-SAL09"].includes(activeScreen) ? (
+            <InstallationContractWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-SAL07" | "WL-SAL08" | "WL-SAL09"}
+              onNavigate={navigateScreen}
+            />
+          ) : ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) && activeScreen === "WL-CUS11" ? (
+            <InstallationContractWorkspace
+              sandbox={sandbox}
+              screenId="WL-CUS11"
+              onNavigate={navigateScreen}
             />
           ) : identity.identityKey === "sales" &&
             [

@@ -24,6 +24,7 @@ function cleanupStore(
 ): SandboxCleanupStore {
   return {
     advancePortalInvitationExpirations: vi.fn().mockResolvedValue(0),
+    advanceInstallationContractExpirations: vi.fn().mockResolvedValue(0),
     enqueueExpired: vi.fn().mockResolvedValue(0),
     claim: vi.fn().mockResolvedValue(null),
     fail: vi.fn().mockResolvedValue(undefined),
@@ -82,6 +83,7 @@ describe("沙箱清理 worker", () => {
       .fn<() => Date>()
       .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(enqueuedAt)
+      .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(claimedAt)
       .mockReturnValueOnce(completedAt)
       .mockReturnValueOnce(nextEnqueuedAt)
@@ -106,6 +108,9 @@ describe("沙箱清理 worker", () => {
       nextEnqueuedAt,
     ]);
     expect(store.advancePortalInvitationExpirations).toHaveBeenCalledWith({
+      asOf: enqueuedAt,
+    });
+    expect(store.advanceInstallationContractExpirations).toHaveBeenCalledWith({
       asOf: enqueuedAt,
     });
     expect(claim.mock.calls.map(([input]) => input.asOf)).toEqual([

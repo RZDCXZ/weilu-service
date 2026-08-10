@@ -87,6 +87,14 @@ const lazyStore: SandboxStore = {
   deactivatePortalMembership: (input) =>
     databaseStore().deactivatePortalMembership(input),
   listSurveyTasks: (input) => databaseStore().listSurveyTasks(input),
+  listInstallationContracts: (input) =>
+    databaseStore().listInstallationContracts(input),
+  getInstallationContract: (input) =>
+    databaseStore().getInstallationContract(input),
+  saveInstallationContractDraft: (input) =>
+    databaseStore().saveInstallationContractDraft(input),
+  executeInstallationContractCommand: (input) =>
+    databaseStore().executeInstallationContractCommand(input),
   getSurveySchedulingOptions: (input) =>
     databaseStore().getSurveySchedulingOptions(input),
   scheduleSurveyTask: (input) => databaseStore().scheduleSurveyTask(input),
@@ -109,6 +117,8 @@ const lazyStore: SandboxStore = {
 const lazyCleanupStore: SandboxCleanupStore = {
   advancePortalInvitationExpirations: (input) =>
     cleanupDatabaseStore().advancePortalInvitationExpirations(input),
+  advanceInstallationContractExpirations: (input) =>
+    cleanupDatabaseStore().advanceInstallationContractExpirations(input),
   enqueueExpired: (input) => cleanupDatabaseStore().enqueueExpired(input),
   claim: (input) => cleanupDatabaseStore().claim(input),
   fail: (input) => cleanupDatabaseStore().fail(input),

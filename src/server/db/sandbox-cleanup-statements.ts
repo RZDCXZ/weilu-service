@@ -6,6 +6,9 @@ type EnqueueExpiredInput = Parameters<SandboxCleanupStore["enqueueExpired"]>[0];
 type AdvancePortalInvitationExpirationsInput = Parameters<
   SandboxCleanupStore["advancePortalInvitationExpirations"]
 >[0];
+type AdvanceInstallationContractExpirationsInput = Parameters<
+  SandboxCleanupStore["advanceInstallationContractExpirations"]
+>[0];
 type ClaimInput = Parameters<SandboxCleanupStore["claim"]>[0];
 type FailInput = Parameters<SandboxCleanupStore["fail"]>[0];
 type CompleteInput = Parameters<SandboxCleanupStore["complete"]>[0];
@@ -23,6 +26,16 @@ export function advancePortalInvitationExpirationsStatement(
 ) {
   return sql`
     select app.advance_due_customer_portal_invitations(
+      ${input.asOf}::timestamptz
+    ) as expired_count
+  `;
+}
+
+export function advanceInstallationContractExpirationsStatement(
+  input: AdvanceInstallationContractExpirationsInput,
+) {
+  return sql`
+    select app.advance_due_installation_contract_versions(
       ${input.asOf}::timestamptz
     ) as expired_count
   `;

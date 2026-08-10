@@ -489,6 +489,93 @@ export type SurveyAttachmentFile = {
   bytes: Uint8Array;
 };
 
+export type InstallationContractVersionStatus =
+  "draft" | "sent" | "withdrawn" | "rejected" | "expired" | "confirmed";
+
+export type InstallationContractItem = {
+  id: string;
+  itemType: "product" | "installation_service" | "extra_construction";
+  productModel: string | null;
+  description: string;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+};
+
+export type InstallationContractVersion = {
+  id: string;
+  contractId: string;
+  versionNumber: number;
+  stateVersion: number;
+  status: InstallationContractVersionStatus;
+  frozen: boolean;
+  validForDays: 7;
+  surveyVersion: SurveyVersion;
+  items: InstallationContractItem[];
+  currency: "CNY";
+  totalAmountMinor: number;
+  createdAt: string;
+  sentAt: string | null;
+  expiresAt: string | null;
+  customerDecision: "confirmed" | "rejected" | null;
+  decidedAt: string | null;
+  decidedBy: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+  } | null;
+};
+
+export type InstallationContractSummary = {
+  id: string;
+  reference: string;
+  status: "proposal" | "active";
+  customer: { key: string; displayName: string };
+  site: { id: string; name: string; address: string };
+  currentVersion: InstallationContractVersion;
+  activeVersionId: string | null;
+  activatedAt: string | null;
+};
+
+export type InstallationContractList = {
+  contracts: InstallationContractSummary[];
+};
+
+export type InstallationContractDetail = InstallationContractSummary & {
+  history: InstallationContractVersion[];
+  timeline: Array<{
+    id: string;
+    eventKey: string;
+    summary: string;
+    occurredAt: string;
+  }>;
+};
+
+export type InstallationContractCommandResult = {
+  contract: InstallationContractSummary;
+  version: InstallationContractVersion;
+  project?: {
+    id: string;
+    reference: string;
+    contractId: string;
+    contractVersionId: string;
+    customerKey: string;
+    siteId: string;
+    status: "pending_schedule";
+    createdAt: string;
+  };
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type InstallationContractDraftItemInput = {
+  itemType: InstallationContractItem["itemType"];
+  productModel: string | null;
+  description: string;
+  quantity: number;
+  unitPriceMinor: number;
+};
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -705,6 +792,35 @@ export interface SandboxStore {
     attachmentId: string;
     draftSessionId: string;
   }): Promise<{ attachment: SurveyAttachment }>;
+  listInstallationContracts(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+  }): Promise<InstallationContractList>;
+  getInstallationContract(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    contractId: string;
+  }): Promise<InstallationContractDetail | null>;
+  saveInstallationContractDraft(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    contractId: string;
+    expectedVersion: number;
+    surveyVersionId: string;
+    items: InstallationContractDraftItemInput[];
+    now: string;
+  }): Promise<{ version: InstallationContractVersion }>;
+  executeInstallationContractCommand(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    contractId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    commandKey: "withdraw" | "create-version" | "send" | "reject" | "confirm";
+    now: string;
+  }): Promise<InstallationContractCommandResult>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -965,6 +1081,48 @@ export class SurveyAttachmentNotFoundError extends Error {
   constructor() {
     super("附件不存在或不在当前身份可见范围内");
     this.name = "SurveyAttachmentNotFoundError";
+  }
+}
+
+export class InstallationContractAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能访问安装合同");
+    this.name = "InstallationContractAccessForbiddenError";
+  }
+}
+
+export class InstallationContractNotFoundError extends Error {
+  constructor() {
+    super("安装合同不存在或不在当前身份范围内");
+    this.name = "InstallationContractNotFoundError";
+  }
+}
+
+export class InstallationContractStateInvalidError extends Error {
+  constructor() {
+    super("当前安装合同版本状态不允许执行此命令");
+    this.name = "InstallationContractStateInvalidError";
+  }
+}
+
+export class InstallationContractIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的安装合同命令或载荷");
+    this.name = "InstallationContractIdempotencyMismatchError";
+  }
+}
+
+export class InstallationContractSurveyInvalidError extends Error {
+  constructor() {
+    super("安装合同只能引用同一客户站点的确切可安装勘察版本");
+    this.name = "InstallationContractSurveyInvalidError";
+  }
+}
+
+export class InstallationContractItemsInvalidError extends Error {
+  constructor() {
+    super("安装合同条目、数量或人民币金额无效");
+    this.name = "InstallationContractItemsInvalidError";
   }
 }
 

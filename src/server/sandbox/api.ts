@@ -27,6 +27,12 @@ import {
   CustomerAccessForbiddenError,
   CustomerAssociationInvalidError,
   IdentityRevisionMismatchError,
+  InstallationContractAccessForbiddenError,
+  InstallationContractIdempotencyMismatchError,
+  InstallationContractItemsInvalidError,
+  InstallationContractNotFoundError,
+  InstallationContractStateInvalidError,
+  InstallationContractSurveyInvalidError,
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
@@ -402,6 +408,42 @@ const removeSurveyAttachmentBody = z
   })
   .strict();
 
+const installationContractItemBody = z
+  .object({
+    itemType: z.enum(["product", "installation_service", "extra_construction"]),
+    productModel: z.string().trim().min(1).max(80).nullable(),
+    description: z.string().trim().min(1).max(240),
+    quantity: z.int().positive().max(1000),
+    unitPriceMinor: z.int().nonnegative().max(100_000_000),
+  })
+  .strict();
+
+const saveInstallationContractDraftBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    surveyVersionId: z.uuid(),
+    items: z.array(installationContractItemBody).min(1).max(40),
+  })
+  .strict();
+
+const installationContractCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const installationContractCommandKey = z.enum([
+  "save-draft",
+  "withdraw",
+  "create-version",
+  "send",
+  "reject",
+  "confirm",
+]);
+
 const SURVEY_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const SURVEY_ATTACHMENT_QUOTA_BYTES = 25 * 1024 * 1024;
 const SURVEY_ATTACHMENT_QUOTA_FILES = 20;
@@ -484,6 +526,7 @@ type SandboxApiOptions = {
   sandboxStore: SandboxStore;
   sessionSecret: string | (() => string);
   secureCookies?: boolean;
+  now?: () => Date;
   writeRateLimit?: {
     maxRequests: number;
     windowMs: number;
@@ -725,6 +768,37 @@ function surveyDomainError(error: unknown) {
   return undefined;
 }
 
+function installationContractDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ObjectVersionMismatchError) {
+    return jsonError(409, "version_conflict", error.message);
+  }
+  if (error instanceof InstallationContractIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof InstallationContractStateInvalidError) {
+    return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof InstallationContractSurveyInvalidError) {
+    return jsonError(422, "invalid_survey_reference", error.message);
+  }
+  if (error instanceof InstallationContractItemsInvalidError) {
+    return jsonError(422, "invalid_contract_items", error.message);
+  }
+  if (error instanceof InstallationContractAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof InstallationContractNotFoundError) {
+    return jsonError(404, "installation_contract_not_found", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
 export function createSandboxApi(options: SandboxApiOptions) {
   const app = new Hono().basePath("/api");
   const writeRateLimit = options.writeRateLimit ?? {
@@ -757,6 +831,31 @@ export function createSandboxApi(options: SandboxApiOptions) {
 
   const cleanupOptions = options.cleanup;
   if (cleanupOptions) {
+    app.post("/jobs/installation-contract-expirations", async (c) => {
+      try {
+        const expired =
+          await cleanupOptions.store.advanceInstallationContractExpirations({
+            asOf: options.now?.() ?? cleanupOptions.now?.() ?? new Date(),
+          });
+        c.header("Cache-Control", "no-store");
+        return c.json({ expired });
+      } catch (error) {
+        const correlationId = randomUUID();
+        console.error("installation_contract_expiration_job_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "installation_contract_expiration_job_failed",
+            message: "安装合同过期任务暂时无法执行",
+            correlationId,
+          },
+          503,
+        );
+      }
+    });
+
     app.post("/jobs/sandbox-cleanup", async (c) => {
       try {
         const cleanup = await runSandboxCleanupBatch({
@@ -2289,6 +2388,249 @@ export function createSandboxApi(options: SandboxApiOptions) {
       );
     }
   });
+
+  app.get("/installation-contracts", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listInstallationContracts({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof InstallationContractAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("installation_contract_list_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_contract_list_failed",
+          message: "暂时无法读取安装合同列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/installation-contracts/:contractId", async (c) => {
+    const parsedId = z.uuid().safeParse(c.req.param("contractId"));
+    if (!parsedId.success) {
+      return c.json(
+        { error: "invalid_request", message: "安装合同标识无效" },
+        422,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.getInstallationContract({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        contractId: parsedId.data,
+      });
+      if (!result) {
+        return c.json(
+          {
+            error: "installation_contract_not_found",
+            message: "安装合同不存在或不在当前身份范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof InstallationContractAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("installation_contract_detail_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_contract_detail_failed",
+          message: "暂时无法读取安装合同详情",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/installation-contracts/:contractId/commands/:commandKey",
+    async (c) => {
+      const parsedContractId = z.uuid().safeParse(c.req.param("contractId"));
+      const parsedCommand = installationContractCommandKey.safeParse(
+        c.req.param("commandKey"),
+      );
+      if (!parsedContractId.success || !parsedCommand.success) {
+        return c.json(
+          { error: "invalid_request", message: "安装合同或命令标识无效" },
+          422,
+        );
+      }
+      const sessionSecret = resolveSessionSecret(options.sessionSecret);
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        sessionSecret,
+        {
+          crossOrigin: "只接受同源安装合同命令",
+          csrf: "安装合同命令校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      if (parsedCommand.data === "save-draft") {
+        const parsedDraft = saveInstallationContractDraftBody.safeParse(
+          context.json,
+        );
+        if (!parsedDraft.success) {
+          return c.json(
+            { error: "invalid_request", message: "安装合同草稿资料无效" },
+            422,
+          );
+        }
+        try {
+          const limited = await applyLeadWriteRateLimit(
+            options.sandboxStore,
+            context,
+            writeRateLimit,
+          );
+          if (limited) return limited;
+          const result =
+            await options.sandboxStore.saveInstallationContractDraft({
+              sandboxId: context.sandboxId,
+              sessionTokenHash: context.sessionTokenHash,
+              contractId: parsedContractId.data,
+              now: (options.now?.() ?? new Date()).toISOString(),
+              ...parsedDraft.data,
+            });
+          c.header("Cache-Control", "private, no-store");
+          return c.json(result);
+        } catch (error) {
+          const domainResponse = installationContractDomainError(error);
+          if (domainResponse) return domainResponse;
+          const correlationId = randomUUID();
+          console.error("installation_contract_draft_save_failed", {
+            correlationId,
+            error,
+          });
+          return c.json(
+            {
+              error: "installation_contract_draft_save_failed",
+              message: "安装合同草稿暂时无法保存，当前输入仍保留在本页",
+              correlationId,
+            },
+            503,
+          );
+        }
+      }
+      const parsedBody = installationContractCommandBody.safeParse(
+        context.json,
+      );
+      if (!parsedBody.success) {
+        return c.json(
+          { error: "invalid_request", message: "安装合同命令载荷无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.executeInstallationContractCommand({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            contractId: parsedContractId.data,
+            commandKey: parsedCommand.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsedBody.data,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(
+          result,
+          parsedCommand.data === "create-version" && !result.replayed
+            ? 201
+            : 200,
+        );
+      } catch (error) {
+        const domainResponse = installationContractDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("installation_contract_command_failed", {
+          correlationId,
+          commandKey: parsedCommand.data,
+          error,
+        });
+        return c.json(
+          {
+            error: "installation_contract_command_failed",
+            message: "安装合同命令暂时无法提交",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
 
   app.get("/survey-tasks", async (c) => {
     const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);

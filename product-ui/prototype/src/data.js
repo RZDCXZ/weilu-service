@@ -199,7 +199,7 @@ export const screenGroups = [
       define("customer", "WL-CUS08", "P1", "远程解决确认", "远程步骤、反馈与非安全适用范围", "确认恢复", "confirmation"),
       define("customer", "WL-CUS09", "P0", "付费维修方案", "诊断、范围、备件、工时、报价与 72 小时截止", "确认维修方案", "confirmation"),
       define("customer", "WL-CUS10", "P0", "服务验收与重开", "永久恢复证据、服务范围、客户意见与七日重开", "接受服务结果", "confirmation"),
-      define("customer", "WL-CUS11", "P1", "客户时间线", "客户可见业务事实、版本、更正与确认", "打开关联对象", "timeline"),
+      define("customer", "WL-CUS11", "P0", "安装合同确认", "冻结版本、人民币总额、七日截止与业务确认后果", "确认安装合同", "contract"),
       define("customer", "WL-CUS12", "P0", "安装验收", "四台设备测试、整改、范围与所有权/质保后果", "确认整体验收", "confirmation"),
       define("customer", "WL-CUS13", "P1", "合同与验收资料", "安装合同、服务合同、安装验收与服务记录", "浏览器打印", "list"),
       define("customer", "WL-CUS14", "P1", "客户成员", "管理员与操作员、邀请状态和最后管理员保护", "邀请客户成员", "list"),
@@ -217,8 +217,8 @@ export const roleNavigation = {
   warehouse: ["WL-WHS01", "WL-WHS02", "WL-WHS07", "WL-WHS04", "WL-WHS08"],
   supervisor: ["WL-SUP01", "WL-SUP02", "WL-SUP03", "WL-SUP10", "WL-SUP08", "WL-SUP09", "WL-SUP12"],
   reviewer: ["WL-SUP05", "WL-SUP12"],
-  customerAdmin: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS13", "WL-CUS14"],
-  customerOperator: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS13"],
+  customerAdmin: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS11", "WL-CUS13", "WL-CUS14"],
+  customerOperator: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS11", "WL-CUS13"],
 };
 
 const prototypeRoleByIdentity = {

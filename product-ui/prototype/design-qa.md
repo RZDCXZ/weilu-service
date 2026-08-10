@@ -130,6 +130,40 @@
 
 final result: passed
 
+---
+
+## Ticket 08 · 版本化安装合同
+
+- QA 日期：2026-08-10
+- 视觉方向：方案 1「现场账本」
+- 原型：`http://127.0.0.1:4173/#/app/WL-SAL07?role=sales`
+- 真实实现：`http://127.0.0.1:3000/sandbox/{sandboxId}?screen=WL-SAL07`
+
+### 覆盖状态
+
+- WL-SAL07：合同责任列表、当前版本、人民币金额、截止和客户决定可扫描、可打开。
+- WL-SAL08：确切可安装勘察引用、设备/安装/额外施工条目、草稿总额、保存与冻结后果可操作。
+- WL-SAL09：当前冻结内容、七日截止、客户决定、勘察依据和 V1–V3 历史保持同一事实链。
+- WL-CUS11：390/360 移动确认页明确非电子签名边界、金额、期限、历史和确认/拒绝后果；客户操作员保持只读。
+
+### 并排对照
+
+| 状态 | CSS 视口 | 最终证据 |
+| --- | ---: | --- |
+| 批准方向 ↔ 真实列表 | 1440 × 1024 | `qa/ticket08-comparison-source-left-actual-list-right.jpg` |
+| 真实详情 ↔ 原型详情 | 1440 × 1024 | `qa/ticket08-comparison-detail-actual-left-prototype-right-1440x1024.jpg` |
+| 真实确认 ↔ 原型确认 | 390 × 844 | `qa/ticket08-comparison-customer-actual-left-prototype-right-390x844.jpg` |
+| 真实确认 ↔ 原型确认 | 360 × 800 | `qa/ticket08-comparison-customer-actual-left-prototype-right-360x800.jpg` |
+
+### 交互与响应式
+
+- 原型和实现均无页面级横向溢出；移动端操作目标至少 44 px，金额和决定动作在自然文档流后保持可达。
+- 确认面板初始焦点、业务后果确认、禁用主动作、焦点循环、Escape 关闭和焦点返回均通过；控制台 error 0、warning 0。
+- 原型生产构建与 Sites 7/7 测试通过；没有剩余可执行的 P0、P1 或 P2 差异。
+- [P3] 原型保留固定演示截止与引用，真实界面使用沙箱可控时钟和数据库生成引用。
+
+final result: passed
+
 ## Ticket 03 · 确定性沙箱生命周期
 
 - QA 日期：2026-08-10

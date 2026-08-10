@@ -4,6 +4,12 @@ import { sql } from "drizzle-orm";
 
 import {
   LastPortalAdministratorError,
+  InstallationContractAccessForbiddenError,
+  InstallationContractIdempotencyMismatchError,
+  InstallationContractItemsInvalidError,
+  InstallationContractNotFoundError,
+  InstallationContractStateInvalidError,
+  InstallationContractSurveyInvalidError,
   ObjectVersionMismatchError,
   PortalAccessForbiddenError,
   PortalIdempotencyMismatchError,
@@ -34,6 +40,9 @@ import type {
   CustomerList,
   DemoCommandResult,
   DemoMode,
+  InstallationContractDetail,
+  InstallationContractCommandResult,
+  InstallationContractList,
   LeadCommandResult,
   LeadConversionResult,
   LeadConversionOptions,
@@ -84,11 +93,79 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v8(
+    from app.provision_demo_sandbox_v9(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
       ${input.mode}
+    )
+  `;
+}
+
+export function listInstallationContractsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+}) {
+  return sql`
+    select payload
+    from app.list_installation_contracts(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash}
+    )
+  `;
+}
+
+export function getInstallationContractStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  contractId: string;
+}) {
+  return sql`
+    select payload
+    from app.get_installation_contract(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.contractId}::uuid
+    )
+  `;
+}
+
+export function saveInstallationContractDraftStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["saveInstallationContractDraft"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.save_installation_contract_draft(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.contractId}::uuid,
+      ${input.expectedVersion},
+      ${input.surveyVersionId}::uuid,
+      ${JSON.stringify(input.items)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function executeInstallationContractCommandStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["executeInstallationContractCommand"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.execute_installation_contract_command(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.contractId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.commandKey},
+      ${input.now}::timestamptz
     )
   `;
 }
@@ -1024,6 +1101,92 @@ export function customerListFromResult(result: unknown): CustomerList {
 }
 
 type RawSurveyPayloadRow = { payload: unknown };
+
+export function installationContractListFromResult(
+  result: unknown,
+): InstallationContractList {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("安装合同列表查询没有返回结果");
+  return jsonValue(row.payload) as InstallationContractList;
+}
+
+export function installationContractDetailFromResult(
+  result: unknown,
+): InstallationContractDetail | null {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  return row ? (jsonValue(row.payload) as InstallationContractDetail) : null;
+}
+
+type RawInstallationContractMutationRow = {
+  result_snapshot: unknown;
+  replayed?: boolean;
+  completed_at?: Date | string;
+  error_code: string | null;
+};
+
+function throwInstallationContractError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_INSTALLATION_CONTRACT_NOT_FOUND") {
+    throw new InstallationContractNotFoundError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CONTRACT_ACCESS_FORBIDDEN") {
+    throw new InstallationContractAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CONTRACT_STATE_INVALID") {
+    throw new InstallationContractStateInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CONTRACT_IDEMPOTENCY_MISMATCH") {
+    throw new InstallationContractIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CONTRACT_SURVEY_INVALID") {
+    throw new InstallationContractSurveyInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CONTRACT_ITEMS_INVALID") {
+    throw new InstallationContractItemsInvalidError();
+  }
+  if (errorCode === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  throw new Error(`未知的安装合同错误：${errorCode}`);
+}
+
+export function installationContractDraftFromResult(result: unknown): {
+  version: import("@/src/server/sandbox/types").InstallationContractVersion;
+} {
+  const row = (result as { rows?: RawInstallationContractMutationRow[] })
+    .rows?.[0];
+  if (!row) throw new InstallationContractNotFoundError();
+  throwInstallationContractError(row.error_code);
+  return {
+    version: jsonValue(
+      row.result_snapshot,
+    ) as import("@/src/server/sandbox/types").InstallationContractVersion,
+  };
+}
+
+export function installationContractCommandFromResult(
+  result: unknown,
+): InstallationContractCommandResult {
+  const row = (result as { rows?: RawInstallationContractMutationRow[] })
+    .rows?.[0];
+  if (!row) throw new InstallationContractNotFoundError();
+  throwInstallationContractError(row.error_code);
+  const snapshot = jsonValue<
+    Pick<InstallationContractCommandResult, "contract" | "version" | "project">
+  >(
+    row.result_snapshot as
+      | string
+      | Pick<
+          InstallationContractCommandResult,
+          "contract" | "version" | "project"
+        >,
+  );
+  return {
+    ...snapshot,
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at ?? new Date(0)),
+  };
+}
 
 export function surveyTaskListFromResult(result: unknown): SurveyTaskList {
   const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];

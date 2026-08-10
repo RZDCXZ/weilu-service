@@ -74,6 +74,7 @@ import {
   StateDimensions,
   Timeline,
 } from "./components.jsx";
+import { InstallationContractPrototype } from "./contract-prototype.jsx";
 
 const businessRecords = [
   { id: "SR-20260809-003", title: "青城云栖里民宿 · 第 3 台设备", type: "安全服务请求", owner: "罗宁", deadline: "响应剩余 06:42", state: "待派工", tone: "danger" },
@@ -587,6 +588,7 @@ function SurveyEngineerPrototype({ screen, actions }) {
 
 export function ScreenRenderer({ screenId, role, actions }) {
   const screen = screensById[screenId] ?? screensById["WL-DSP04"];
+  if (["WL-SAL07", "WL-SAL08", "WL-SAL09", "WL-CUS11"].includes(screen.id)) return <InstallationContractPrototype screen={screen} role={role} actions={actions} />;
   if (screen.id === "WL-DSP02") return <SurveyDispatchPrototype screen={screen} actions={actions} />;
   if (["WL-ENG03", "WL-ENG04", "WL-G10"].includes(screen.id)) return <SurveyEngineerPrototype screen={screen} actions={actions} />;
   if (screen.type === "dashboard") return <RoleDashboard screen={screen} role={role} actions={actions} />;
@@ -603,7 +605,6 @@ export function ScreenRenderer({ screenId, role, actions }) {
   if (screen.id === "WL-SUP12") return <AuditScreen screen={screen} actions={actions} />;
   if (["WL-CUS07", "WL-CUS08", "WL-CUS09", "WL-CUS10", "WL-CUS12"].includes(screen.id)) return <ConfirmationScreen screen={screen} role={role} actions={actions} />;
   if (screen.id === "WL-SAL03") return <LeadScreen screen={screen} actions={actions} />;
-  if (screen.id === "WL-SAL09") return <ContractScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP02") return <SupervisionScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-G09") return <StatesScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-G11") return <PrintScreen screen={screen} actions={actions} />;

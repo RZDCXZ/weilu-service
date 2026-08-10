@@ -14,12 +14,14 @@ import {
   customerListFromResult,
   currentSandboxStatement,
   executeCommandStatement,
+  executeInstallationContractCommandStatement,
   executeLeadCommandStatement,
   getCustomerStatement,
   getCustomerPortalAccessStatement,
   getLeadStatement,
   getLeadConversionOptionsStatement,
   getSurveySchedulingOptionsStatement,
+  getInstallationContractStatement,
   getSurveyAttachmentStatement,
   getSurveyTaskDetailStatement,
   leadCommandFromResult,
@@ -29,6 +31,7 @@ import {
   leadListFromResult,
   listLeadsStatement,
   listCustomersStatement,
+  listInstallationContractsStatement,
   listObjectsStatement,
   listSurveyTasksStatement,
   listSurveyAttachmentsStatement,
@@ -42,11 +45,16 @@ import {
   resetSandboxStatement,
   recordCommandDenialStatement,
   removeSurveyAttachmentStatement,
+  installationContractDetailFromResult,
+  installationContractCommandFromResult,
+  installationContractDraftFromResult,
+  installationContractListFromResult,
   revokePortalInvitationStatement,
   rowsFromResult,
   snapshotFromRow,
   scheduleSurveyTaskStatement,
   saveSurveyDraftStatement,
+  saveInstallationContractDraftStatement,
   surveyAttachmentFileFromResult,
   surveyAttachmentListFromResult,
   surveyAttachmentRemovalFromResult,
@@ -69,6 +77,7 @@ import {
   CustomerAssociationInvalidError,
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
+  InstallationContractAccessForbiddenError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
   LeadAccessForbiddenError,
@@ -170,6 +179,11 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_SURVEY_IDEMPOTENCY_MISMATCH")) {
     throw new SurveyIdempotencyMismatchError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_INSTALLATION_CONTRACT_ACCESS_FORBIDDEN")
+  ) {
+    throw new InstallationContractAccessForbiddenError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -403,6 +417,46 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return surveyTaskListFromResult(
           await execute(listSurveyTasksStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listInstallationContracts(input) {
+      try {
+        return installationContractListFromResult(
+          await execute(listInstallationContractsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getInstallationContract(input) {
+      try {
+        return installationContractDetailFromResult(
+          await execute(getInstallationContractStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async saveInstallationContractDraft(input) {
+      try {
+        return installationContractDraftFromResult(
+          await execute(saveInstallationContractDraftStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async executeInstallationContractCommand(input) {
+      try {
+        return installationContractCommandFromResult(
+          await execute(executeInstallationContractCommandStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);
