@@ -2412,6 +2412,691 @@ small {
   }
 }
 
+/* Ticket 09 · 安装项目与设备测试账本 */
+.installation-workspace {
+  --installation-rule: #cec3b6;
+  padding-bottom: 42px;
+}
+
+.installation-subnav {
+  display: flex;
+  gap: 4px;
+  margin: -8px 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.installation-subnav button {
+  min-height: 42px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 8px 14px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.installation-subnav button.is-active {
+  border-bottom-color: var(--clay);
+  color: var(--clay-dark);
+}
+
+.installation-subnav button:disabled {
+  opacity: 0.45;
+}
+
+.installation-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(265px, 0.55fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.installation-main {
+  display: grid;
+  min-width: 0;
+  gap: 15px;
+}
+
+.installation-facts {
+  display: grid;
+  grid-template-columns: 0.75fr 1.15fr 1fr;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--clay);
+  background: var(--surface);
+}
+
+.installation-facts > span {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto 1fr;
+  gap: 2px 9px;
+  border-right: 1px solid var(--line);
+  padding: 13px 15px;
+}
+
+.installation-facts > span:last-child {
+  border-right: 0;
+}
+
+.installation-facts svg {
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--clay-dark);
+}
+
+.installation-facts strong,
+.installation-facts small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.installation-facts strong {
+  font-size: 12px;
+}
+
+.installation-facts small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.installation-card,
+.installation-boundary {
+  padding: 20px;
+}
+
+.installation-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 15px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 15px;
+}
+
+.installation-heading h2,
+.installation-boundary h2 {
+  margin: 4px 0 0;
+  font-size: clamp(20px, 2vw, 26px);
+}
+
+.installation-boundary {
+  position: sticky;
+  top: 84px;
+  border-top: 4px solid var(--clay);
+  background: var(--ink);
+  color: #fffaf4;
+}
+
+.installation-boundary > svg {
+  color: var(--clay-light);
+}
+
+.installation-boundary .eyebrow {
+  display: block;
+  margin-top: 14px;
+  color: var(--clay-light);
+}
+
+.installation-boundary ul {
+  display: grid;
+  gap: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.installation-boundary li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid rgb(255 255 255 / 16%);
+  padding: 11px 0;
+  font-size: 11px;
+}
+
+.installation-boundary li svg {
+  flex: 0 0 auto;
+  color: #a8c9ae;
+}
+
+.installation-boundary p {
+  margin: 14px 0 0;
+  color: rgb(255 255 255 / 68%);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.installation-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+
+.installation-requirements > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.installation-requirements svg {
+  color: var(--clay-dark);
+}
+
+.installation-candidates {
+  display: grid;
+  border-top: 1px solid var(--installation-rule);
+}
+
+.installation-candidates label {
+  display: grid;
+  min-height: 68px;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  border-bottom: 1px solid var(--installation-rule);
+  padding: 10px 4px;
+}
+
+.installation-candidates label:has(input:checked) {
+  padding-inline: 10px;
+  background: var(--clay-soft);
+  box-shadow: inset 3px 0 0 var(--clay);
+}
+
+.installation-candidates label.is-blocked {
+  color: var(--muted);
+}
+
+.installation-candidates input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--clay-dark);
+}
+
+.installation-candidates label > svg {
+  color: var(--clay-dark);
+}
+
+.installation-candidates label > span,
+.installation-assignment > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.installation-candidates small,
+.installation-assignment small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.installation-assignment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-left: 4px solid var(--success);
+  padding: 13px;
+  background: var(--success-soft);
+}
+
+.installation-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+
+.installation-actions > span {
+  max-width: 54ch;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.installation-actions > div {
+  display: flex;
+  gap: 8px;
+}
+
+.installation-scope {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.installation-scope > span {
+  display: grid;
+  gap: 5px;
+  min-height: 84px;
+  border-left: 3px solid var(--clay);
+  padding: 12px;
+  background: var(--surface-2);
+}
+
+.installation-scope small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.installation-slots {
+  display: grid;
+  gap: 8px;
+}
+
+.installation-slots button {
+  display: grid;
+  min-height: 62px;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+.installation-slots button:hover {
+  border-color: var(--clay);
+  background: var(--clay-soft);
+}
+
+.installation-slots button > span {
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  border-right: 1px solid var(--line);
+  color: var(--clay-dark);
+  font-weight: 800;
+}
+
+.installation-slots button > small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.installation-slots button > svg {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+
+.installation-project-checks,
+.installation-checks {
+  display: grid;
+  gap: 8px;
+}
+
+.installation-project-checks {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.installation-project-checks fieldset,
+.installation-checks fieldset {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+
+.installation-project-checks legend {
+  width: 100%;
+  padding-bottom: 8px;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.installation-project-checks label,
+.installation-checks fieldset > label {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  font-size: 10px;
+}
+
+.installation-project-checks label:has(input:checked),
+.installation-checks fieldset > label:has(input:checked) {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.installation-project-checks label:last-child:has(input:checked),
+.installation-checks fieldset > label:last-child:has(input:checked) {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.installation-checks {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.installation-checks legend {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.installation-checks legend b {
+  color: var(--clay-dark);
+}
+
+.installation-checks legend span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.installation-checks legend small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.installation-fields,
+.installation-device-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.installation-fields label,
+.installation-reason {
+  display: grid;
+  gap: 5px;
+}
+
+.installation-fields label > span,
+.installation-reason > span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.installation-fields input,
+.installation-reason textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 9px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.installation-fields input:disabled {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+.installation-device-meta {
+  margin-bottom: 12px;
+}
+
+.installation-device-meta > span {
+  display: grid;
+  gap: 4px;
+  border-left: 3px solid var(--clay);
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.installation-device-meta small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.installation-reason {
+  margin-top: 14px;
+}
+
+.installation-reason textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+
+.installation-locked-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  border-left: 4px solid var(--success);
+  padding: 11px;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.installation-locked-result.is-failed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.installation-locked-result > span {
+  display: grid;
+  gap: 3px;
+}
+
+.installation-locked-result small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.installation-draft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  border-left: 3px solid var(--clay);
+  padding: 9px 11px;
+  background: var(--clay-soft);
+  color: var(--ink-2);
+  font-size: 10px;
+}
+
+.installation-fixed-action {
+  position: sticky;
+  z-index: 16;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  border: 1px solid var(--line-strong);
+  padding: 11px 13px;
+  background: var(--surface);
+  box-shadow: 0 9px 28px rgb(37 34 31 / 10%);
+}
+
+.installation-fixed-action > div {
+  display: grid;
+  min-width: 180px;
+  margin-right: auto;
+}
+
+.installation-fixed-action small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.installation-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  border: 1px solid #df9490;
+  padding: 10px 12px;
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+  font-size: 12px;
+}
+
+.installation-error > span {
+  display: grid;
+  gap: 2px;
+}
+
+.installation-empty {
+  display: flex;
+  min-height: 190px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  padding: 28px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.installation-empty h2,
+.installation-empty p {
+  margin: 0;
+}
+
+.installation-empty-inline {
+  margin: 0;
+  padding: 28px 8px;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .installation-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .installation-boundary--engineer {
+    position: static;
+    order: -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .installation-workspace {
+    padding-bottom: 152px;
+  }
+
+  .installation-workspace .page-header {
+    margin-bottom: 18px;
+  }
+
+  .installation-workspace .page-header h1 {
+    font-size: 28px;
+  }
+
+  .installation-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .installation-facts > span {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .installation-facts > span:last-child {
+    border-bottom: 0;
+  }
+
+  .installation-card,
+  .installation-boundary {
+    padding: 15px;
+  }
+
+  .installation-candidates label {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .installation-candidates label .badge {
+    grid-column: 3;
+    justify-self: start;
+  }
+
+  .installation-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .installation-actions > div,
+  .installation-actions button {
+    width: 100%;
+  }
+
+  .installation-scope,
+  .installation-project-checks,
+  .installation-checks,
+  .installation-fields,
+  .installation-device-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .installation-fixed-action {
+    position: fixed;
+    right: 0;
+    bottom: 66px;
+    left: 0;
+    margin: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .installation-fixed-action > div {
+    min-width: 0;
+  }
+
+  .installation-fixed-action strong {
+    font-size: 11px;
+  }
+
+  .installation-fixed-action button {
+    min-width: 104px;
+  }
+
+  .installation-locked-result {
+    grid-template-columns: auto 1fr;
+  }
+
+  .installation-locked-result button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
 /* Versioned installation contracts · WL-SAL07–09 / WL-CUS11 */
 .contract-workspace {
   font-variant-numeric: tabular-nums;

@@ -15,6 +15,7 @@ import {
   currentSandboxStatement,
   executeCommandStatement,
   executeInstallationContractCommandStatement,
+  executeInstallationProjectCommandStatement,
   executeLeadCommandStatement,
   getCustomerStatement,
   getCustomerPortalAccessStatement,
@@ -22,6 +23,8 @@ import {
   getLeadConversionOptionsStatement,
   getSurveySchedulingOptionsStatement,
   getInstallationContractStatement,
+  getInstallationProjectSchedulingOptionsStatement,
+  getInstallationProjectStatement,
   getSurveyAttachmentStatement,
   getSurveyTaskDetailStatement,
   leadCommandFromResult,
@@ -32,6 +35,7 @@ import {
   listLeadsStatement,
   listCustomersStatement,
   listInstallationContractsStatement,
+  listInstallationProjectsStatement,
   listObjectsStatement,
   listSurveyTasksStatement,
   listSurveyAttachmentsStatement,
@@ -49,6 +53,10 @@ import {
   installationContractCommandFromResult,
   installationContractDraftFromResult,
   installationContractListFromResult,
+  installationProjectCommandFromResult,
+  installationProjectFromResult,
+  installationProjectListFromResult,
+  installationProjectSchedulingOptionsFromResult,
   revokePortalInvitationStatement,
   rowsFromResult,
   snapshotFromRow,
@@ -78,6 +86,7 @@ import {
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
   InstallationContractAccessForbiddenError,
+  InstallationProjectAccessForbiddenError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
   LeadAccessForbiddenError,
@@ -184,6 +193,11 @@ function translateDatabaseError(error: unknown): never {
     errorChainIncludes(error, "WEILU_INSTALLATION_CONTRACT_ACCESS_FORBIDDEN")
   ) {
     throw new InstallationContractAccessForbiddenError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_INSTALLATION_PROJECT_ACCESS_FORBIDDEN")
+  ) {
+    throw new InstallationProjectAccessForbiddenError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -457,6 +471,48 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return installationContractCommandFromResult(
           await execute(executeInstallationContractCommandStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getInstallationProject(input) {
+      try {
+        return installationProjectFromResult(
+          await execute(getInstallationProjectStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listInstallationProjects(input) {
+      try {
+        return installationProjectListFromResult(
+          await execute(listInstallationProjectsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getInstallationProjectSchedulingOptions(input) {
+      try {
+        return installationProjectSchedulingOptionsFromResult(
+          await execute(
+            getInstallationProjectSchedulingOptionsStatement(input),
+          ),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async executeInstallationProjectCommand(input) {
+      try {
+        return installationProjectCommandFromResult(
+          await execute(executeInstallationProjectCommandStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

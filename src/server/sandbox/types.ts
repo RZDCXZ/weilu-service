@@ -576,6 +576,136 @@ export type InstallationContractDraftItemInput = {
   unitPriceMinor: number;
 };
 
+export type InstallationProjectStatus =
+  | "pending_schedule"
+  | "scheduled"
+  | "installing"
+  | "pending_customer_acceptance"
+  | "completed"
+  | "remediation"
+  | "suspended"
+  | "cancelled";
+
+export type InstallationProject = {
+  id: string;
+  reference: string;
+  status: InstallationProjectStatus;
+  stateVersion: number;
+  customer: { key: string; displayName: string };
+  site: { id: string; name: string; address: string };
+  contractId: string;
+  contractVersionId: string;
+  contractScope: {
+    versionNumber: number;
+    plannedDevices: Array<{ productModel: string; quantity: number }>;
+    items: InstallationContractItem[];
+  };
+  plannedDevices: Array<{ productModel: string; quantity: number }>;
+  requiredSkills: string[];
+  requiredQualification: string;
+  accessWindow: { startsAt: string; endsAt: string };
+  proposedSlot: { startsAt: string; endsAt: string };
+  assignedEngineer: {
+    engineerKey: string;
+    displayName: string;
+    startsAt: string;
+    endsAt: string;
+  } | null;
+  devices: InstallationDevice[];
+  projectChecks: {
+    current: InstallationProjectTestVersion;
+    versions: InstallationProjectTestVersion[];
+  } | null;
+  technicalComplete: boolean;
+  createdAt: string;
+};
+
+export type InstallationCheckResult = "passed" | "failed";
+
+export type InstallationDeviceChecks = {
+  nameplate: InstallationCheckResult;
+  wiring: InstallationCheckResult;
+  protection: InstallationCheckResult;
+  grounding: InstallationCheckResult;
+  powerOnSelfTest: InstallationCheckResult;
+  chargingStart: InstallationCheckResult;
+  chargingStop: InstallationCheckResult;
+  abnormalStop: InstallationCheckResult;
+  accessControl: InstallationCheckResult;
+};
+
+export type InstallationTestVersion = {
+  id: string;
+  versionNumber: number;
+  correctsVersionId: string | null;
+  correctionReason: string | null;
+  checks: InstallationDeviceChecks;
+  notes: string;
+  passed: boolean;
+  submittedBy: { identityKey: string; displayName: string; role: string };
+  submittedAt: string;
+  immutable: true;
+};
+
+export type InstallationDevice = {
+  id: string;
+  projectId: string;
+  manufacturerKey: string;
+  productModel: string;
+  serialNumber: string;
+  location: string;
+  nameplateReference: string;
+  status:
+    "pending_acceptance" | "active" | "inactive_pending_inspection" | "retired";
+  registeredAt: string;
+  dispositionRequired: boolean;
+  disposition: {
+    id: string;
+    note: string;
+    recordedBy: { identityKey: string; displayName: string; role: string };
+    recordedAt: string;
+    immutable: true;
+  } | null;
+  testVersions: InstallationTestVersion[];
+};
+
+export type InstallationProjectTestVersion = {
+  id: string;
+  versionNumber: number;
+  correctsVersionId: string | null;
+  correctionReason: string | null;
+  checks: {
+    siteRestoration: InstallationCheckResult;
+    labels: InstallationCheckResult;
+    userInstructions: InstallationCheckResult;
+  };
+  notes: string;
+  passed: boolean;
+  submittedBy: { identityKey: string; displayName: string; role: string };
+  submittedAt: string;
+  immutable: true;
+};
+
+export type InstallationProjectSchedulingOptions = {
+  project: InstallationProject;
+  recommendedSlot: { startsAt: string; endsAt: string };
+  candidates: Array<{
+    engineerKey: string;
+    displayName: string;
+    eligible: boolean;
+    blockingReasons: string[];
+    qualificationValidUntil: string | null;
+  }>;
+};
+
+export type InstallationProjectList = { projects: InstallationProject[] };
+
+export type InstallationProjectCommandResult = {
+  project: InstallationProject;
+  replayed: boolean;
+  completedAt: string;
+};
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -821,6 +951,31 @@ export interface SandboxStore {
     commandKey: "withdraw" | "create-version" | "send" | "reject" | "confirm";
     now: string;
   }): Promise<InstallationContractCommandResult>;
+  getInstallationProject(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    projectId: string;
+  }): Promise<InstallationProject | null>;
+  listInstallationProjects(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+  }): Promise<InstallationProjectList>;
+  getInstallationProjectSchedulingOptions(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    projectId: string;
+  }): Promise<InstallationProjectSchedulingOptions | null>;
+  executeInstallationProjectCommand(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    projectId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    commandKey: string;
+    payload: Record<string, unknown>;
+    now: string;
+  }): Promise<InstallationProjectCommandResult>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -1123,6 +1278,83 @@ export class InstallationContractItemsInvalidError extends Error {
   constructor() {
     super("安装合同条目、数量或人民币金额无效");
     this.name = "InstallationContractItemsInvalidError";
+  }
+}
+
+export class InstallationProjectAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能访问或操作安装项目");
+    this.name = "InstallationProjectAccessForbiddenError";
+  }
+}
+
+export class InstallationProjectNotFoundError extends Error {
+  constructor() {
+    super("安装项目不存在或不在当前身份范围内");
+    this.name = "InstallationProjectNotFoundError";
+  }
+}
+
+export class InstallationProjectStateInvalidError extends Error {
+  constructor() {
+    super("当前安装项目状态不允许执行此命令");
+    this.name = "InstallationProjectStateInvalidError";
+  }
+}
+
+export class InstallationProjectIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的安装项目命令或载荷");
+    this.name = "InstallationProjectIdempotencyMismatchError";
+  }
+}
+
+export class InstallationProjectScheduleInvalidError extends Error {
+  constructor() {
+    super("所选工程师、技能、资格、时段或冲突不满足安装排期要求");
+    this.name = "InstallationProjectScheduleInvalidError";
+  }
+}
+
+export class InstallationProjectCurrentEngineerRequiredError extends Error {
+  constructor() {
+    super("只有当前获派工程师可以执行现场安装命令");
+    this.name = "InstallationProjectCurrentEngineerRequiredError";
+  }
+}
+
+export class InstallationDeviceModelInvalidError extends Error {
+  constructor() {
+    super("登记型号不在已确认安装合同范围内");
+    this.name = "InstallationDeviceModelInvalidError";
+  }
+}
+
+export class InstallationDeviceQuantityExceededError extends Error {
+  constructor() {
+    super("该型号登记数量已经达到已确认安装合同数量");
+    this.name = "InstallationDeviceQuantityExceededError";
+  }
+}
+
+export class InstallationDeviceSerialConflictError extends Error {
+  constructor() {
+    super("该设备厂商序列号已经登记且不能复用");
+    this.name = "InstallationDeviceSerialConflictError";
+  }
+}
+
+export class InstallationTestInvalidError extends Error {
+  constructor() {
+    super("安装测试字段、设备或更正关系无效");
+    this.name = "InstallationTestInvalidError";
+  }
+}
+
+export class InstallationProjectTechnicalIncompleteError extends Error {
+  constructor() {
+    super("强制设备测试或项目级检查尚未全部通过，项目技术未完成");
+    this.name = "InstallationProjectTechnicalIncompleteError";
   }
 }
 

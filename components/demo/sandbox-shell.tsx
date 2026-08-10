@@ -27,6 +27,7 @@ import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
+import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { SurveyWorkspace } from "@/components/surveys/survey-workspace";
 import { Badge } from "@/components/ui/badge";
@@ -1015,7 +1016,9 @@ export function SandboxShell({
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "engineer" &&
-      ["WL-ENG03", "WL-ENG04", "WL-G10"].includes(selectedScreen ?? ""));
+      ["WL-ENG03", "WL-ENG04", "WL-ENG05", "WL-ENG06", "WL-G10"].includes(
+        selectedScreen ?? "",
+      ));
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
@@ -1041,13 +1044,15 @@ export function SandboxShell({
   const activeNavigationIndex =
     identity.identityKey === "sales" && activeScreen === "WL-SAL06"
       ? 2
-      : matchingNavigationIndex >= 0
-        ? matchingNavigationIndex
-        : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
-          ? 1
-          : activeScreen === "WL-CUS04"
-            ? 2
-            : 0;
+      : identity.identityKey === "engineer" && activeScreen === "WL-ENG06"
+        ? navigation.findIndex(([, , screenId]) => screenId === "WL-ENG05")
+        : matchingNavigationIndex >= 0
+          ? matchingNavigationIndex
+          : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
+            ? 1
+            : activeScreen === "WL-CUS04"
+              ? 2
+              : 0;
 
   const navigateScreen = (
     screen: string,
@@ -1564,9 +1569,16 @@ export function SandboxShell({
             />
           ) : activeScreen === "WL-DSP02" &&
             identity.identityKey === "dispatch" ? (
-            <SurveyWorkspace
+            <InstallationProjectWorkspace
               sandbox={sandbox}
               screenId="WL-DSP02"
+              onNavigate={navigateScreen}
+            />
+          ) : ["WL-ENG05", "WL-ENG06"].includes(activeScreen) &&
+            identity.identityKey === "engineer" ? (
+            <InstallationProjectWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-ENG05" | "WL-ENG06"}
               onNavigate={navigateScreen}
             />
           ) : ["WL-ENG03", "WL-ENG04", "WL-G10"].includes(activeScreen) &&

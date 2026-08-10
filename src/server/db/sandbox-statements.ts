@@ -10,6 +10,17 @@ import {
   InstallationContractNotFoundError,
   InstallationContractStateInvalidError,
   InstallationContractSurveyInvalidError,
+  InstallationDeviceModelInvalidError,
+  InstallationDeviceQuantityExceededError,
+  InstallationDeviceSerialConflictError,
+  InstallationProjectAccessForbiddenError,
+  InstallationProjectCurrentEngineerRequiredError,
+  InstallationProjectIdempotencyMismatchError,
+  InstallationProjectNotFoundError,
+  InstallationProjectScheduleInvalidError,
+  InstallationProjectStateInvalidError,
+  InstallationProjectTechnicalIncompleteError,
+  InstallationTestInvalidError,
   ObjectVersionMismatchError,
   PortalAccessForbiddenError,
   PortalIdempotencyMismatchError,
@@ -43,6 +54,10 @@ import type {
   InstallationContractDetail,
   InstallationContractCommandResult,
   InstallationContractList,
+  InstallationProject,
+  InstallationProjectCommandResult,
+  InstallationProjectList,
+  InstallationProjectSchedulingOptions,
   LeadCommandResult,
   LeadConversionResult,
   LeadConversionOptions,
@@ -93,7 +108,7 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v9(
+    from app.provision_demo_sandbox_v10(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
@@ -165,6 +180,70 @@ export function executeInstallationContractCommandStatement(
       ${input.expectedVersion},
       ${input.idempotencyKey}::uuid,
       ${input.commandKey},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getInstallationProjectStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  projectId: string;
+}) {
+  return sql`
+    select payload
+    from app.get_installation_project(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.projectId}::uuid
+    )
+  `;
+}
+
+export function listInstallationProjectsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+}) {
+  return sql`
+    select payload
+    from app.list_installation_projects(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash}
+    )
+  `;
+}
+
+export function getInstallationProjectSchedulingOptionsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  projectId: string;
+}) {
+  return sql`
+    select payload
+    from app.get_installation_project_scheduling_options(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.projectId}::uuid
+    )
+  `;
+}
+
+export function executeInstallationProjectCommandStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["executeInstallationProjectCommand"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.execute_installation_project_command(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.projectId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.commandKey},
+      ${JSON.stringify(input.payload)}::jsonb,
       ${input.now}::timestamptz
     )
   `;
@@ -1183,6 +1262,88 @@ export function installationContractCommandFromResult(
   );
   return {
     ...snapshot,
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at ?? new Date(0)),
+  };
+}
+
+export function installationProjectFromResult(
+  result: unknown,
+): InstallationProject | null {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  return row ? (jsonValue(row.payload) as InstallationProject) : null;
+}
+
+export function installationProjectListFromResult(
+  result: unknown,
+): InstallationProjectList {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("安装项目列表查询没有返回结果");
+  return jsonValue(row.payload) as InstallationProjectList;
+}
+
+export function installationProjectSchedulingOptionsFromResult(
+  result: unknown,
+): InstallationProjectSchedulingOptions | null {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  return row
+    ? (jsonValue(row.payload) as InstallationProjectSchedulingOptions)
+    : null;
+}
+
+function throwInstallationProjectError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_NOT_FOUND") {
+    throw new InstallationProjectNotFoundError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_ACCESS_FORBIDDEN") {
+    throw new InstallationProjectAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_STATE_INVALID") {
+    throw new InstallationProjectStateInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_IDEMPOTENCY_MISMATCH") {
+    throw new InstallationProjectIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_SCHEDULE_INVALID") {
+    throw new InstallationProjectScheduleInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_CURRENT_ENGINEER_REQUIRED") {
+    throw new InstallationProjectCurrentEngineerRequiredError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_DEVICE_MODEL_INVALID") {
+    throw new InstallationDeviceModelInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_DEVICE_QUANTITY_EXCEEDED") {
+    throw new InstallationDeviceQuantityExceededError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_DEVICE_SERIAL_CONFLICT") {
+    throw new InstallationDeviceSerialConflictError();
+  }
+  if (
+    errorCode === "WEILU_INSTALLATION_DEVICE_INVALID" ||
+    errorCode === "WEILU_INSTALLATION_TEST_INVALID"
+  ) {
+    throw new InstallationTestInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_PROJECT_TECHNICAL_INCOMPLETE") {
+    throw new InstallationProjectTechnicalIncompleteError();
+  }
+  if (errorCode === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  throw new Error(`未知的安装项目错误：${errorCode}`);
+}
+
+export function installationProjectCommandFromResult(
+  result: unknown,
+): InstallationProjectCommandResult {
+  const row = (result as { rows?: RawInstallationContractMutationRow[] })
+    .rows?.[0];
+  if (!row) throw new InstallationProjectNotFoundError();
+  throwInstallationProjectError(row.error_code);
+  return {
+    project: jsonValue(row.result_snapshot) as InstallationProject,
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at ?? new Date(0)),
   };

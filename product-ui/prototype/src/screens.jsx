@@ -75,6 +75,7 @@ import {
   Timeline,
 } from "./components.jsx";
 import { InstallationContractPrototype } from "./contract-prototype.jsx";
+import { InstallationProjectPrototype } from "./installation-prototype.jsx";
 
 const businessRecords = [
   { id: "SR-20260809-003", title: "青城云栖里民宿 · 第 3 台设备", type: "安全服务请求", owner: "罗宁", deadline: "响应剩余 06:42", state: "待派工", tone: "danger" },
@@ -589,6 +590,7 @@ function SurveyEngineerPrototype({ screen, actions }) {
 export function ScreenRenderer({ screenId, role, actions }) {
   const screen = screensById[screenId] ?? screensById["WL-DSP04"];
   if (["WL-SAL07", "WL-SAL08", "WL-SAL09", "WL-CUS11"].includes(screen.id)) return <InstallationContractPrototype screen={screen} role={role} actions={actions} />;
+  if (["WL-DSP02", "WL-ENG05", "WL-ENG06"].includes(screen.id)) return <InstallationProjectPrototype screen={screen} actions={actions} />;
   if (screen.id === "WL-DSP02") return <SurveyDispatchPrototype screen={screen} actions={actions} />;
   if (["WL-ENG03", "WL-ENG04", "WL-G10"].includes(screen.id)) return <SurveyEngineerPrototype screen={screen} actions={actions} />;
   if (screen.type === "dashboard") return <RoleDashboard screen={screen} role={role} actions={actions} />;

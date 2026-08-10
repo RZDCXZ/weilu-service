@@ -132,6 +132,42 @@ final result: passed
 
 ---
 
+## Ticket 09 · 安装项目、设备登记与测试版本
+
+- QA 日期：2026-08-10
+- 视觉方向：方案 1「现场账本」
+- 原型：`http://127.0.0.1:4173/#/app/WL-DSP02?role=dispatch`
+- 真实实现：`http://127.0.0.1:3000/sandbox/84f853a6-ba6b-5a2e-ad8b-6524b9825052?screen=WL-DSP02`
+
+### 覆盖状态
+
+- WL-DSP02：技能、资格、站点时段、任务冲突、合格候选和排期锁定完整。
+- WL-ENG05：已确认合同范围、四个计划设备槽位、项目级检查和固定主动作完整。
+- WL-ENG06：现场序列号登记、位置/铭牌、九项测试、会话草稿、提交锁定和更正版本完整。
+- 唯一序列号、合同数量/型号、非当前工程师、技术完成门禁和取消后处置均连接真实 PostgreSQL 命令。
+
+### 并排对照
+
+| 状态 | CSS 视口 | 最终证据 |
+| --- | ---: | --- |
+| 安装排期 | 1194 × 834 | `qa/ticket09-comparison-prototype-left-actual-right-1194x834.png` |
+| 移动排期 | 390 × 844 | `qa/ticket09-comparison-prototype-left-actual-right-390x844.png` |
+| 工程师任务 | 390 × 844 | `qa/ticket09-comparison-engineer-prototype-left-actual-right-390x844.png` |
+| 设备登记 | 360 × 800 | `qa/ticket09-comparison-device-prototype-left-actual-right-360x800.png` |
+| 测试空态 | 360 × 800 | `qa/ticket09-comparison-device-safe-empty-prototype-left-actual-right-360x800.png` |
+
+### 交互与响应式
+
+- 草稿保存后刷新恢复；重复序列号告警获得焦点并保留输入；设备登记后出现九项默认未确认的测试，逐项显式选择后才能提交，V1 锁定并通过 V2 更正延续事实链。
+- 草稿按设备和测试模式隔离；相同失败请求复用幂等键安全重试，编辑载荷后才生成新键。
+- 桌面双栏与移动自然文档流无页面级横向溢出；固定动作不覆盖底部导航，深色边界卡标题、图标和细线分隔均清晰可读。
+- 原型生产构建、正式实现构建、118 项全量测试和 Sites 7/7 测试通过。
+- 首轮修复移动调度信息顺序、深色卡文字令牌、最新测试版本选择与错误焦点；没有剩余可执行的 P0、P1 或 P2 差异。
+
+final result: passed
+
+---
+
 ## Ticket 08 · 版本化安装合同
 
 - QA 日期：2026-08-10

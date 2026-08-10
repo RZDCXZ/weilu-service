@@ -4552,3 +4552,512 @@ small {
   .screen-content { padding: 0; }
   .print-document { width: 100%; border: 0; padding: 0; }
 }
+
+/* Installation project · Field Ledger */
+.install-proto {
+  padding-bottom: 40px;
+}
+.install-proto-layout,
+.install-proto-task-layout,
+.install-proto-test-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.55fr);
+  align-items: start;
+  gap: 18px;
+}
+.install-proto-layout main,
+.install-proto-task-layout main,
+.install-proto-test-layout main {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+.install-proto-facts {
+  display: grid;
+  grid-template-columns: 0.8fr 1.2fr 1fr;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.install-proto-facts > span {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 9px;
+  border-right: 1px solid var(--line);
+  padding: 13px 15px;
+}
+.install-proto-facts > span:last-child {
+  border-right: 0;
+}
+.install-proto-facts svg {
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--clay);
+}
+.install-proto-facts strong,
+.install-proto-facts small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.install-proto-facts strong {
+  font-size: 11px;
+}
+.install-proto-facts small {
+  color: var(--muted);
+  font-size: 9px;
+}
+.install-proto-card,
+.install-proto-principles {
+  padding: 20px;
+}
+.install-proto-card > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 15px;
+}
+.install-proto-card h2,
+.install-proto-principles h2 {
+  margin: 4px 0 0;
+  font-size: clamp(20px, 2vw, 27px);
+}
+.install-proto-principles {
+  position: sticky;
+  top: 94px;
+  border-top: 4px solid var(--clay);
+  background: var(--ink);
+  color: #fffaf4;
+}
+.install-proto-principles > svg {
+  color: var(--clay-light);
+}
+.install-proto-principles .eyebrow {
+  display: block;
+  margin-top: 14px;
+  color: var(--clay-light);
+}
+.install-proto-principles ul {
+  display: grid;
+  gap: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.install-proto-principles li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 11px 0;
+  font-size: 11px;
+}
+.install-proto-principles li svg {
+  flex: 0 0 auto;
+  color: #a8c9ae;
+}
+.install-proto-principles p {
+  margin: 14px 0 0;
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.install-proto-requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 15px 0;
+}
+.install-proto-requirements > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 700;
+}
+.install-proto-requirements svg {
+  color: var(--clay-dark);
+}
+.install-proto-candidates {
+  display: grid;
+  gap: 8px;
+}
+.install-proto-candidates label {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  min-height: 64px;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.install-proto-candidates label:has(input:checked) {
+  border-color: var(--clay);
+  background: var(--clay-soft);
+  box-shadow: inset 3px 0 0 var(--clay);
+}
+.install-proto-candidates label.is-blocked {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.install-proto-candidates input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--clay-dark);
+}
+.install-proto-candidates > label > svg {
+  color: var(--clay-dark);
+}
+.install-proto-candidates label > span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.install-proto-candidates label small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.install-proto-card > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.install-proto-card > footer > span {
+  max-width: 52ch;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.install-proto-task-layout,
+.install-proto-test-layout {
+  margin-top: 16px;
+}
+.install-proto-scope {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  margin-top: 15px;
+}
+.install-proto-scope > span {
+  display: grid;
+  gap: 5px;
+  min-height: 84px;
+  border-left: 3px solid var(--clay);
+  padding: 12px;
+  background: var(--surface-2);
+}
+.install-proto-scope small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+.install-proto-slots {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.install-proto-slots button {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 62px;
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.install-proto-slots button:hover {
+  border-color: var(--clay);
+  background: var(--clay-soft);
+}
+.install-proto-slots button > span {
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  border-right: 1px solid var(--line);
+  color: var(--clay-dark);
+  font-weight: 800;
+}
+.install-proto-slots button > small {
+  color: var(--muted);
+  font-size: 9px;
+}
+.install-proto-slots button > svg {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+.install-proto-fixed {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  border: 1px solid var(--line-strong);
+  padding: 11px 13px;
+  background: var(--surface);
+  box-shadow: 0 9px 28px rgba(37, 34, 31, 0.1);
+}
+.install-proto-fixed > div {
+  display: grid;
+  min-width: 180px;
+  margin-right: auto;
+}
+.install-proto-fixed small {
+  color: var(--muted);
+  font-size: 9px;
+}
+.install-proto-segments {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.install-proto-segments button {
+  min-height: 42px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  padding: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+}
+.install-proto-segments button:last-child {
+  border-right: 0;
+}
+.install-proto-segments button.is-active {
+  background: var(--clay-soft);
+  color: var(--clay-dark);
+  box-shadow: inset 0 -3px 0 var(--clay);
+}
+.install-proto-draft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  border-left: 3px solid var(--clay);
+  padding: 9px 11px;
+  background: var(--clay-soft);
+  color: var(--ink-2);
+  font-size: 10px;
+}
+.install-proto-fields {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+  margin-top: 15px;
+}
+.install-proto-fields label {
+  display: grid;
+  gap: 5px;
+}
+.install-proto-fields label > span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+.install-proto-fields input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 9px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.install-proto-fields input:disabled {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  opacity: 1;
+}
+.install-proto-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 15px;
+}
+.install-proto-checks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 15px;
+}
+.install-proto-checks fieldset {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+.install-proto-checks legend {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 0 0 8px;
+}
+.install-proto-checks legend b {
+  color: var(--clay-dark);
+}
+.install-proto-checks legend span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.install-proto-checks legend small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.install-proto-checks fieldset > label {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  font-size: 9px;
+}
+.install-proto-checks fieldset > label:has(input:checked) {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
+.install-proto-checks fieldset > label:last-child:has(input:checked) {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.install-proto-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  border-left: 4px solid var(--success);
+  padding: 11px;
+  background: var(--success-soft);
+  color: var(--success);
+}
+.install-proto-result.is-failed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.install-proto-result > span {
+  display: grid;
+  gap: 3px;
+}
+.install-proto-result small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+@media (max-width: 980px) {
+  .install-proto-layout,
+  .install-proto-task-layout,
+  .install-proto-test-layout {
+    grid-template-columns: 1fr;
+  }
+  .install-proto-principles {
+    position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .install-proto {
+    padding-bottom: 150px;
+  }
+  .install-proto .page-header h1 {
+    font-size: 28px;
+  }
+  .install-proto-facts {
+    grid-template-columns: 1fr;
+  }
+  .install-proto-facts > span {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .install-proto-facts > span:last-child {
+    border-bottom: 0;
+  }
+  .install-proto-card,
+  .install-proto-principles {
+    padding: 15px;
+  }
+  .install-proto-scope,
+  .install-proto-fields,
+  .install-proto-checks {
+    grid-template-columns: 1fr;
+  }
+  .install-proto-candidates label {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .install-proto-candidates .priority-badge {
+    grid-column: 3;
+    justify-self: start;
+  }
+  .install-proto-card > footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .install-proto-card > footer .button {
+    width: 100%;
+  }
+  .install-proto-fixed {
+    position: fixed;
+    z-index: 36;
+    right: 0;
+    bottom: 66px;
+    left: 0;
+    margin: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  .install-proto-fixed > div {
+    min-width: 0;
+  }
+  .install-proto-fixed strong {
+    font-size: 11px;
+  }
+  .install-proto-fixed .button {
+    min-width: 104px;
+  }
+  .install-proto--mobile .install-proto-principles {
+    order: -1;
+  }
+  .install-proto-inline-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+  }
+  .install-proto-inline-actions .button {
+    width: 100%;
+  }
+}

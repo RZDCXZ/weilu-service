@@ -33,6 +33,17 @@ import {
   InstallationContractNotFoundError,
   InstallationContractStateInvalidError,
   InstallationContractSurveyInvalidError,
+  InstallationDeviceModelInvalidError,
+  InstallationDeviceQuantityExceededError,
+  InstallationDeviceSerialConflictError,
+  InstallationProjectAccessForbiddenError,
+  InstallationProjectCurrentEngineerRequiredError,
+  InstallationProjectIdempotencyMismatchError,
+  InstallationProjectNotFoundError,
+  InstallationProjectScheduleInvalidError,
+  InstallationProjectStateInvalidError,
+  InstallationProjectTechnicalIncompleteError,
+  InstallationTestInvalidError,
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
@@ -444,6 +455,102 @@ const installationContractCommandKey = z.enum([
   "confirm",
 ]);
 
+const installationProjectCommandKey = z.enum([
+  "schedule",
+  "start",
+  "register-device",
+  "submit-device-test",
+  "submit-project-checks",
+  "submit-for-acceptance",
+  "suspend",
+  "resume",
+  "cancel",
+  "record-disposition",
+]);
+
+const installationProjectCommandBase = {
+  identityRevision: z.int().positive(),
+  expectedVersion: z.int().positive(),
+  idempotencyKey: z.uuid(),
+};
+
+const startInstallationProjectBody = z
+  .object(installationProjectCommandBase)
+  .strict();
+
+const registerInstallationDeviceBody = z
+  .object({
+    ...installationProjectCommandBase,
+    productModel: z.string().trim().min(1).max(80),
+    serialNumber: z.string().trim().min(4).max(120),
+    location: z.string().trim().min(2).max(240),
+    nameplateReference: z.string().trim().min(2).max(240),
+  })
+  .strict();
+
+const installationDeviceChecks = z
+  .object({
+    nameplate: z.enum(["passed", "failed"]),
+    wiring: z.enum(["passed", "failed"]),
+    protection: z.enum(["passed", "failed"]),
+    grounding: z.enum(["passed", "failed"]),
+    powerOnSelfTest: z.enum(["passed", "failed"]),
+    chargingStart: z.enum(["passed", "failed"]),
+    chargingStop: z.enum(["passed", "failed"]),
+    abnormalStop: z.enum(["passed", "failed"]),
+    accessControl: z.enum(["passed", "failed"]),
+  })
+  .strict();
+
+const submitInstallationDeviceTestBody = z
+  .object({
+    ...installationProjectCommandBase,
+    deviceId: z.uuid(),
+    checks: installationDeviceChecks,
+    notes: z.string().trim().max(1200),
+    correctsVersionId: z.uuid().nullable(),
+    correctionReason: z.string().trim().min(4).max(400).nullable(),
+  })
+  .strict();
+
+const submitInstallationProjectChecksBody = z
+  .object({
+    ...installationProjectCommandBase,
+    checks: z
+      .object({
+        siteRestoration: z.enum(["passed", "failed"]),
+        labels: z.enum(["passed", "failed"]),
+        userInstructions: z.enum(["passed", "failed"]),
+      })
+      .strict(),
+    notes: z.string().trim().max(1200),
+    correctsVersionId: z.uuid().nullable(),
+    correctionReason: z.string().trim().min(4).max(400).nullable(),
+  })
+  .strict();
+
+const cancelInstallationProjectBody = z
+  .object({
+    ...installationProjectCommandBase,
+    reason: z.string().trim().min(4).max(400),
+  })
+  .strict();
+
+const suspendInstallationProjectBody = z
+  .object({
+    ...installationProjectCommandBase,
+    reason: z.string().trim().min(4).max(400),
+  })
+  .strict();
+
+const recordInstallationDeviceDispositionBody = z
+  .object({
+    ...installationProjectCommandBase,
+    deviceId: z.uuid(),
+    disposition: z.string().trim().min(4).max(800),
+  })
+  .strict();
+
 const SURVEY_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const SURVEY_ATTACHMENT_QUOTA_BYTES = 25 * 1024 * 1024;
 const SURVEY_ATTACHMENT_QUOTA_FILES = 20;
@@ -792,6 +899,52 @@ function installationContractDomainError(error: unknown) {
   }
   if (error instanceof InstallationContractNotFoundError) {
     return jsonError(404, "installation_contract_not_found", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
+function installationProjectDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ObjectVersionMismatchError) {
+    return jsonError(409, "version_conflict", error.message);
+  }
+  if (error instanceof InstallationProjectIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof InstallationProjectStateInvalidError) {
+    return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof InstallationProjectScheduleInvalidError) {
+    return jsonError(422, "engineer_ineligible", error.message);
+  }
+  if (error instanceof InstallationProjectCurrentEngineerRequiredError) {
+    return jsonError(403, "current_engineer_required", error.message);
+  }
+  if (error instanceof InstallationDeviceModelInvalidError) {
+    return jsonError(422, "invalid_product_model", error.message);
+  }
+  if (error instanceof InstallationDeviceQuantityExceededError) {
+    return jsonError(422, "contract_quantity_exceeded", error.message);
+  }
+  if (error instanceof InstallationDeviceSerialConflictError) {
+    return jsonError(409, "serial_number_conflict", error.message);
+  }
+  if (error instanceof InstallationTestInvalidError) {
+    return jsonError(422, "invalid_installation_test", error.message);
+  }
+  if (error instanceof InstallationProjectTechnicalIncompleteError) {
+    return jsonError(409, "technical_incomplete", error.message);
+  }
+  if (error instanceof InstallationProjectAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof InstallationProjectNotFoundError) {
+    return jsonError(404, "installation_project_not_found", error.message);
   }
   if (error instanceof SandboxNotFoundError) {
     return jsonError(404, "sandbox_not_found", error.message);
@@ -2624,6 +2777,282 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "installation_contract_command_failed",
             message: "安装合同命令暂时无法提交",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.get("/installation-projects", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listInstallationProjects({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = installationProjectDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("installation_project_list_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_project_list_failed",
+          message: "暂时无法读取安装项目列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/installation-projects/:projectId", async (c) => {
+    const projectId = z.uuid().safeParse(c.req.param("projectId"));
+    if (!projectId.success) {
+      return c.json(
+        { error: "invalid_request", message: "安装项目标识无效" },
+        422,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.getInstallationProject({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        projectId: projectId.data,
+      });
+      if (!result) {
+        return c.json(
+          {
+            error: "installation_project_not_found",
+            message: "安装项目不存在或不在当前身份范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = installationProjectDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("installation_project_detail_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_project_detail_failed",
+          message: "暂时无法读取安装项目",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/installation-projects/:projectId/scheduling-options", async (c) => {
+    const projectId = z.uuid().safeParse(c.req.param("projectId"));
+    if (!projectId.success) {
+      return c.json(
+        { error: "invalid_request", message: "安装项目标识无效" },
+        422,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result =
+        await options.sandboxStore.getInstallationProjectSchedulingOptions({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          projectId: projectId.data,
+        });
+      if (!result) {
+        return c.json(
+          {
+            error: "installation_project_not_found",
+            message: "安装项目不存在或不在当前身份范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = installationProjectDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("installation_project_scheduling_options_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_project_scheduling_options_failed",
+          message: "暂时无法读取安装排期约束",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/installation-projects/:projectId/commands/:commandKey",
+    async (c) => {
+      const sessionSecret = resolveSessionSecret(options.sessionSecret);
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        sessionSecret,
+        {
+          crossOrigin: "只接受同源安装项目命令",
+          csrf: "安装项目请求校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const projectId = z.uuid().safeParse(c.req.param("projectId"));
+      const commandKey = installationProjectCommandKey.safeParse(
+        c.req.param("commandKey"),
+      );
+      if (!projectId.success || !commandKey.success) {
+        return c.json(
+          { error: "invalid_request", message: "安装项目或命令标识无效" },
+          422,
+        );
+      }
+      const commandBody =
+        commandKey.data === "schedule"
+          ? scheduleSurveyBody
+          : commandKey.data === "start"
+            ? startInstallationProjectBody
+            : commandKey.data === "register-device"
+              ? registerInstallationDeviceBody
+              : commandKey.data === "submit-device-test"
+                ? submitInstallationDeviceTestBody
+                : commandKey.data === "submit-project-checks"
+                  ? submitInstallationProjectChecksBody
+                  : commandKey.data === "submit-for-acceptance"
+                    ? startInstallationProjectBody
+                    : commandKey.data === "suspend"
+                      ? suspendInstallationProjectBody
+                      : commandKey.data === "resume"
+                        ? startInstallationProjectBody
+                        : commandKey.data === "cancel"
+                          ? cancelInstallationProjectBody
+                          : recordInstallationDeviceDispositionBody;
+      const parsed = commandBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "安装项目命令载荷无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const {
+          expectedVersion,
+          idempotencyKey,
+          identityRevision,
+          ...payload
+        } = parsed.data;
+        const result =
+          await options.sandboxStore.executeInstallationProjectCommand({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            identityRevision,
+            projectId: projectId.data,
+            expectedVersion,
+            idempotencyKey,
+            commandKey: commandKey.data,
+            payload,
+            now: (options.now?.() ?? new Date()).toISOString(),
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(
+          result,
+          [
+            "register-device",
+            "submit-device-test",
+            "submit-project-checks",
+            "record-disposition",
+          ].includes(commandKey.data) && !result.replayed
+            ? 201
+            : 200,
+        );
+      } catch (error) {
+        const domainResponse = installationProjectDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("installation_project_command_failed", {
+          correlationId,
+          commandKey: commandKey.data,
+          error,
+        });
+        return c.json(
+          {
+            error: "installation_project_command_failed",
+            message: "安装项目命令暂时无法提交，请使用相同幂等键安全重试",
             correlationId,
           },
           503,
