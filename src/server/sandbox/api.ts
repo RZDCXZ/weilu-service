@@ -462,6 +462,8 @@ const installationProjectCommandKey = z.enum([
   "submit-device-test",
   "submit-project-checks",
   "submit-for-acceptance",
+  "accept",
+  "reject",
   "suspend",
   "resume",
   "cancel",
@@ -476,6 +478,19 @@ const installationProjectCommandBase = {
 
 const startInstallationProjectBody = z
   .object(installationProjectCommandBase)
+  .strict();
+
+const rejectInstallationAcceptanceBody = z
+  .object({
+    ...installationProjectCommandBase,
+    reasonCode: z.enum([
+      "delivery_deviation",
+      "cosmetic_damage",
+      "site_not_restored",
+      "material_missing",
+    ]),
+    reasonDetail: z.string().trim().min(4).max(800),
+  })
   .strict();
 
 const registerInstallationDeviceBody = z
@@ -2989,13 +3004,17 @@ export function createSandboxApi(options: SandboxApiOptions) {
                   ? submitInstallationProjectChecksBody
                   : commandKey.data === "submit-for-acceptance"
                     ? startInstallationProjectBody
-                    : commandKey.data === "suspend"
-                      ? suspendInstallationProjectBody
-                      : commandKey.data === "resume"
-                        ? startInstallationProjectBody
-                        : commandKey.data === "cancel"
-                          ? cancelInstallationProjectBody
-                          : recordInstallationDeviceDispositionBody;
+                    : commandKey.data === "accept"
+                      ? startInstallationProjectBody
+                      : commandKey.data === "reject"
+                        ? rejectInstallationAcceptanceBody
+                        : commandKey.data === "suspend"
+                          ? suspendInstallationProjectBody
+                          : commandKey.data === "resume"
+                            ? startInstallationProjectBody
+                            : commandKey.data === "cancel"
+                              ? cancelInstallationProjectBody
+                              : recordInstallationDeviceDispositionBody;
       const parsed = commandBody.safeParse(context.json);
       if (!parsed.success) {
         return c.json(

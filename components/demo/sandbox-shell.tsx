@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
+import { InstallationAcceptanceWorkspace } from "@/components/customer/installation-acceptance-workspace";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -103,6 +104,7 @@ const customerAdminNavigation = [
   ["站点与设备", Gauge, "WL-CUS02"],
   ["服务请求详情", Wrench, "WL-CUS05"],
   ["安装合同确认", FileText, "WL-CUS11"],
+  ["安装验收", CheckCircle, "WL-CUS12"],
   ["成员", Users, "WL-CUS14"],
 ] as const;
 
@@ -147,6 +149,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
     ["安装合同确认", FileText, "WL-CUS11"],
+    ["安装验收", CheckCircle, "WL-CUS12"],
   ],
   reviewer: [
     ["质保争议复核", ShieldCheck, "WL-SUP05"],
@@ -1012,7 +1015,7 @@ export function SandboxShell({
         "WL-SAL11",
       ].includes(selectedScreen ?? "")) ||
     (["customer_admin", "customer_operator"].includes(identity.identityKey) &&
-      selectedScreen === "WL-CUS11") ||
+      ["WL-CUS11", "WL-CUS12", "WL-G11"].includes(selectedScreen ?? "")) ||
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "engineer" &&
@@ -1620,6 +1623,15 @@ export function SandboxShell({
               sandbox={sandbox}
               screenId={activeScreen as "WL-SAL07" | "WL-SAL08" | "WL-SAL09"}
               onNavigate={navigateScreen}
+            />
+          ) : ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) && ["WL-CUS12", "WL-G11"].includes(activeScreen) ? (
+            <InstallationAcceptanceWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-CUS12" | "WL-G11"}
+              onNavigate={navigateScreen}
+              onOpenRoleSwitcher={() => openSwitcher()}
             />
           ) : ["customer_admin", "customer_operator"].includes(
               identity.identityKey,

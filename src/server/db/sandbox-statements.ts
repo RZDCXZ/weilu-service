@@ -108,7 +108,7 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v10(
+    from app.provision_demo_sandbox_v11(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},

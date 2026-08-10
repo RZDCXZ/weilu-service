@@ -597,6 +597,8 @@ export type InstallationProject = {
   contractVersionId: string;
   contractScope: {
     versionNumber: number;
+    currency: "CNY";
+    totalAmountMinor: number;
     plannedDevices: Array<{ productModel: string; quantity: number }>;
     items: InstallationContractItem[];
   };
@@ -616,6 +618,11 @@ export type InstallationProject = {
     current: InstallationProjectTestVersion;
     versions: InstallationProjectTestVersion[];
   } | null;
+  acceptance: {
+    current: InstallationAcceptanceDecision;
+    history: InstallationAcceptanceDecision[];
+  } | null;
+  installationWarranty: InstallationWarranty | null;
   technicalComplete: boolean;
   createdAt: string;
 };
@@ -666,7 +673,42 @@ export type InstallationDevice = {
     recordedAt: string;
     immutable: true;
   } | null;
+  ownership: {
+    customerKey: string;
+    siteId: string;
+    startedAt: string;
+  } | null;
+  warranty: InstallationWarranty | null;
   testVersions: InstallationTestVersion[];
+};
+
+export type InstallationAcceptanceRejectionReason =
+  | "delivery_deviation"
+  | "cosmetic_damage"
+  | "site_not_restored"
+  | "material_missing";
+
+export type InstallationAcceptanceDecision = {
+  id: string;
+  decisionNumber: number;
+  decision: "accepted" | "rejected";
+  rejectionReasonCode: InstallationAcceptanceRejectionReason | null;
+  rejectionDetail: string | null;
+  projectTestVersionId: string;
+  deviceTestSnapshot: Array<{
+    deviceId: string;
+    testVersionId: string;
+    testVersionNumber: number;
+  }>;
+  decidedBy: { identityKey: string; displayName: string; role: string };
+  decidedAt: string;
+  immutable: true;
+};
+
+export type InstallationWarranty = {
+  id: string;
+  startsAt: string;
+  endsAt: string;
 };
 
 export type InstallationProjectTestVersion = {

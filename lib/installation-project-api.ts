@@ -1,4 +1,5 @@
 import type {
+  InstallationAcceptanceRejectionReason,
   InstallationDeviceChecks,
   InstallationProject,
   InstallationProjectCommandResult,
@@ -149,4 +150,21 @@ export function submitInstallationForAcceptance(
   input: InstallationCommandInput,
 ) {
   return postInstallationCommand(sandbox, "submit-for-acceptance", input);
+}
+
+export function acceptInstallationProject(
+  sandbox: SandboxResponse,
+  input: InstallationCommandInput,
+) {
+  return postInstallationCommand(sandbox, "accept", input);
+}
+
+export function rejectInstallationProject(
+  sandbox: SandboxResponse,
+  input: InstallationCommandInput & {
+    reasonCode: InstallationAcceptanceRejectionReason;
+    reasonDetail: string;
+  },
+) {
+  return postInstallationCommand(sandbox, "reject", input);
 }
