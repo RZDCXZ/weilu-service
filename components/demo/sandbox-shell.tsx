@@ -2,6 +2,7 @@
 
 import {
   ArrowRight,
+  ArrowsClockwise,
   Bell,
   CaretDown,
   CheckCircle,
@@ -13,20 +14,28 @@ import {
   ShieldCheck,
   Siren,
   Users,
+  Warning,
   Wrench,
+  X,
 } from "@phosphor-icons/react";
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { ApiError, SandboxResponse } from "@/lib/demo-api";
+import type {
+  ApiError,
+  DemoIdentityResponse,
+  SandboxResponse,
+} from "@/lib/demo-api";
 import { cn } from "@/lib/utils";
 import chenChuan from "@/product-ui/prototype/public/assets/avatars/chen-chuan.jpg";
 import hePing from "@/product-ui/prototype/public/assets/avatars/he-ping.jpg";
 import linXia from "@/product-ui/prototype/public/assets/avatars/lin-xia.jpg";
 import luoNing from "@/product-ui/prototype/public/assets/avatars/luo-ning.jpg";
+import tangWei from "@/product-ui/prototype/public/assets/avatars/tang-wei.jpg";
+import guYan from "@/product-ui/prototype/public/assets/avatars/gu-yan.jpg";
 import xuZheng from "@/product-ui/prototype/public/assets/avatars/xu-zheng.jpg";
 import zhouLan from "@/product-ui/prototype/public/assets/avatars/zhou-lan.jpg";
 
@@ -42,6 +51,8 @@ const identityAssets: Record<string, StaticImageData> = {
   warehouse: hePing,
   supervisor: xuZheng,
   customer_admin: zhouLan,
+  customer_operator: tangWei,
+  reviewer: guYan,
 };
 
 const salesNavigation = [
@@ -53,13 +64,60 @@ const salesNavigation = [
   ["安装跟踪", Wrench],
 ] as const;
 
-const customerNavigation = [
-  ["概览", House],
-  ["设备", Gauge],
-  ["服务", Wrench],
-  ["合同与验收", FileText],
+const customerAdminNavigation = [
+  ["客户概览", House],
+  ["站点与设备", Gauge],
+  ["服务请求详情", Wrench],
+  ["合同与验收资料", FileText],
   ["成员", Users],
 ] as const;
+
+type NavigationItem = readonly [string, typeof House];
+
+const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
+  sales: salesNavigation,
+  dispatch: [
+    ["调度工作台", Gauge],
+    ["服务请求", ClipboardText],
+    ["工单", Wrench],
+    ["排期", FileText],
+    ["勘察与安装", ShieldCheck],
+  ],
+  engineer: [
+    ["今日", House],
+    ["待接受", ClipboardText],
+    ["勘察", FileText],
+    ["安装", Wrench],
+    ["服务", ShieldCheck],
+    ["我的备件", Gauge],
+  ],
+  warehouse: [
+    ["仓库工作台", Gauge],
+    ["备件申请", ClipboardText],
+    ["库存", ShieldCheck],
+    ["发放与退回", Wrench],
+    ["盘点", FileText],
+  ],
+  supervisor: [
+    ["主管工作台", Gauge],
+    ["服务监督", Siren],
+    ["审批", ClipboardText],
+    ["运营指标", FileText],
+    ["设备与权益", ShieldCheck],
+    ["审计", Users],
+  ],
+  customer_admin: customerAdminNavigation,
+  customer_operator: [
+    ["客户概览", House],
+    ["站点与设备", Gauge],
+    ["服务请求详情", Wrench],
+    ["合同与验收资料", FileText],
+  ],
+  reviewer: [
+    ["质保争议复核", ShieldCheck],
+    ["审计证据", FileText],
+  ],
+};
 
 const factChain = [
   "线索",
@@ -263,6 +321,286 @@ function QuickServiceEntry() {
   );
 }
 
+function IdentityLanding({
+  identity,
+  screenId,
+}: {
+  identity: DemoIdentityResponse;
+  screenId: string;
+}) {
+  return (
+    <div className="screen-content identity-landing">
+      <header className="page-header">
+        <div className="page-header__main">
+          <div className="page-header__meta">
+            <span>{screenId}</span>
+            <Badge tone="accent">
+              {screenId === identity.landingScreen
+                ? "服务端落点"
+                : "共享身份壳"}
+            </Badge>
+          </div>
+          <span className="eyebrow">
+            {identity.displayName} / {identity.role}
+          </span>
+          <h1>{identity.role}工作台</h1>
+          <p>{identity.responsibility}</p>
+        </div>
+        <Button>进入最高优先待办</Button>
+      </header>
+
+      <div className="identity-summary-grid">
+        <section className="surface ledger-panel identity-responsibility">
+          <span className="eyebrow">当前责任</span>
+          <h2>{identity.responsibility}</h2>
+          <dl className="detail-list">
+            <div>
+              <dt>当前人物</dt>
+              <dd>{identity.displayName}</dd>
+            </div>
+            <div>
+              <dt>角色</dt>
+              <dd>{identity.role}</dd>
+            </div>
+            <div>
+              <dt>对象范围</dt>
+              <dd>{identity.scope}</dd>
+            </div>
+            <div>
+              <dt>切换落点</dt>
+              <dd>{identity.landingScreen}</dd>
+            </div>
+          </dl>
+          <div className="permission-note">
+            <ShieldCheck size={18} weight="duotone" aria-hidden="true" />
+            <span>
+              <strong>服务端身份正在生效</strong>
+              <small>
+                列表、详情与命令都从当前会话重新推导对象范围；载荷中的角色或客户字段不会改变权限。
+              </small>
+            </span>
+          </div>
+        </section>
+
+        <section className="surface ledger-panel identity-next-step">
+          <span className="eyebrow">下一责任</span>
+          <h2>从本角色最高优先事项继续</h2>
+          <p>
+            共享事实链保持不变，但这里只显示当前职责允许查看和处理的对象；不可见对象统一表现为未找到。
+          </p>
+          <div className="identity-rule-list">
+            <span>
+              <CheckCircle size={18} weight="fill" aria-hidden="true" />
+              对象可见性由服务端身份与成员关系决定
+            </span>
+            <span>
+              <CheckCircle size={18} weight="fill" aria-hidden="true" />
+              可见对象上的无权动作明确返回 403
+            </span>
+            <span>
+              <CheckCircle size={18} weight="fill" aria-hidden="true" />
+              写入重新验证身份版本、CSRF 与频率窗口
+            </span>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function RequestStatesScreen({
+  identity,
+  onSwitchIdentity,
+  onReturn,
+}: {
+  identity: DemoIdentityResponse;
+  onSwitchIdentity(trigger: HTMLElement): void;
+  onReturn(): void;
+}) {
+  const states = [
+    {
+      code: "403",
+      title: "当前角色不能执行此动作",
+      body: "对象可见，但当前角色没有执行权限。允许角色由对象职责决定。",
+      action: "切换身份",
+      onAction: onSwitchIdentity,
+    },
+    {
+      code: "404",
+      title: "未找到",
+      body: "对象不存在、已过期，或不在当前身份可见范围内。",
+      action: "返回工作台",
+      onAction: onReturn,
+    },
+    {
+      code: "409",
+      title: "身份或记录已经变化",
+      body: "旧标签页不会沿用原身份写入。刷新后可根据最新事实继续。",
+      action: "刷新最新状态",
+      onAction: () => window.location.reload(),
+    },
+    {
+      code: "429",
+      title: "请求过于频繁",
+      body: "请按响应中的稍后重试时间继续。关联编号不会包含令牌或联系方式。",
+      action: "稍后重试",
+      onAction: onReturn,
+    },
+  ];
+
+  return (
+    <div className="screen-content request-states-screen">
+      <header className="page-header">
+        <div className="page-header__main">
+          <div className="page-header__meta">
+            <span>WL-G09</span>
+            <Badge tone="accent">P0</Badge>
+          </div>
+          <span className="eyebrow">
+            {identity.displayName} / {identity.role}
+          </span>
+          <h1>通用请求状态</h1>
+          <p>
+            {identity.scope} · {identity.responsibility} · 切换后落点{" "}
+            {identity.landingScreen}
+          </p>
+        </div>
+      </header>
+      <div className="request-state-gallery">
+        {states.map((state) => (
+          <section className="surface request-state-card" key={state.code}>
+            <span className="request-state-card__code">{state.code}</span>
+            <Warning size={26} weight="duotone" aria-hidden="true" />
+            <h2>{state.title}</h2>
+            <p>{state.body}</p>
+            <Button
+              variant="secondary"
+              onClick={(event) => state.onAction(event.currentTarget)}
+            >
+              {state.code === "409" ? (
+                <ArrowsClockwise size={18} aria-hidden="true" />
+              ) : null}
+              {state.action}
+            </Button>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RoleIdentitySwitcher({
+  identities,
+  currentIdentity,
+  error,
+  switchingIdentity,
+  onClose,
+  onSelect,
+}: {
+  identities: DemoIdentityResponse[];
+  currentIdentity: DemoIdentityResponse;
+  error?: ApiError;
+  switchingIdentity?: string;
+  onClose(): void;
+  onSelect(identity: DemoIdentityResponse): void;
+}) {
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="identity-overlay"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="identity-switcher"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="identity-switcher-title"
+      >
+        <div className="identity-switcher__header">
+          <div>
+            <span className="eyebrow">服务端签发身份</span>
+            <h2 id="identity-switcher-title">切换演示角色</h2>
+          </div>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="关闭角色切换"
+            onClick={onClose}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <p className="identity-switcher__intro">
+          切换后将按新身份的数据范围重新加载并进入服务端落点；对象级权限仍由服务端规则判断。
+        </p>
+        {error ? (
+          <div className="identity-switcher__error" role="alert">
+            <Warning size={20} weight="duotone" aria-hidden="true" />
+            <span>
+              <strong>{error.message}</strong>
+              {error.correlationId ? (
+                <small>关联编号：{error.correlationId}</small>
+              ) : null}
+            </span>
+          </div>
+        ) : null}
+        <div className="identity-switcher__grid">
+          {identities.map((identity) => {
+            const isCurrent =
+              currentIdentity.identityKey === identity.identityKey;
+            const avatar = identityAssets[identity.identityKey] ?? zhouLan;
+            return (
+              <button
+                type="button"
+                className={isCurrent ? "is-selected" : undefined}
+                key={identity.identityKey}
+                disabled={Boolean(switchingIdentity)}
+                onClick={() => onSelect(identity)}
+              >
+                <Image className="avatar avatar--lg" src={avatar} alt="" />
+                <span>
+                  <span className="identity-switcher__role-line">
+                    <strong>{identity.displayName}</strong>
+                    <b>{identity.role}</b>
+                  </span>
+                  <small>
+                    {identity.scope} · 落点 {identity.landingScreen}
+                  </small>
+                  <em>{identity.responsibility}</em>
+                </span>
+                {isCurrent ? (
+                  <CheckCircle size={21} weight="fill" aria-label="当前身份" />
+                ) : (
+                  <ArrowRight size={18} aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="identity-switcher__note">
+          <ShieldCheck size={18} weight="duotone" aria-hidden="true" />
+          角色切换不是权限预览开关；成功后清除旧身份页面状态，每次写入重新验证身份。
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function ShellError({ error }: { error: ApiError }) {
   return (
     <main className="expired-page">
@@ -284,10 +622,17 @@ function ShellError({ error }: { error: ApiError }) {
 
 export function SandboxShell({
   expectedSandboxId,
+  initialScreen,
 }: {
   expectedSandboxId: string;
+  initialScreen?: string;
 }) {
   const [state, setState] = useState<ShellState>({ status: "loading" });
+  const [selectedScreen, setSelectedScreen] = useState(initialScreen);
+  const [switcherOpen, setSwitcherOpen] = useState(initialScreen === "WL-G05");
+  const [switchError, setSwitchError] = useState<ApiError>();
+  const [switchingIdentity, setSwitchingIdentity] = useState<string>();
+  const switcherReturnFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -342,7 +687,83 @@ export function SandboxShell({
   const identity = sandbox.currentIdentity;
   const avatar = identityAssets[identity.identityKey] ?? zhouLan;
   const navigation =
-    sandbox.mode === "full" ? salesNavigation : customerNavigation;
+    navigationByIdentity[identity.identityKey] ?? salesNavigation;
+  const activeScreen =
+    selectedScreen === "WL-G03" ||
+    selectedScreen === "WL-G05" ||
+    selectedScreen === "WL-G09"
+      ? selectedScreen
+      : selectedScreen === identity.landingScreen
+        ? selectedScreen
+        : !selectedScreen &&
+            ((identity.identityKey === "sales" &&
+              sandbox.tourEntry === "WL-SAL03") ||
+              (identity.identityKey === "customer_admin" &&
+                sandbox.tourEntry === "WL-CUS04"))
+          ? sandbox.tourEntry
+          : identity.landingScreen;
+  const activeNavigationIndex =
+    activeScreen === "WL-SAL03" ? 1 : activeScreen === "WL-CUS04" ? 2 : 0;
+
+  const navigateScreen = (screen: string) => {
+    setSelectedScreen(screen);
+    window.history.pushState(
+      {},
+      "",
+      `/sandbox/${sandbox.sandboxId}?screen=${screen}`,
+    );
+    window.scrollTo({ top: 0, behavior: "auto" });
+  };
+
+  const closeSwitcher = () => {
+    setSwitcherOpen(false);
+    setSwitchError(undefined);
+    window.requestAnimationFrame(() => switcherReturnFocus.current?.focus());
+  };
+
+  const openSwitcher = (trigger?: HTMLElement) => {
+    switcherReturnFocus.current = trigger ?? null;
+    setSwitchError(undefined);
+    setSwitcherOpen(true);
+  };
+
+  const switchIdentity = async (nextIdentity: DemoIdentityResponse) => {
+    if (nextIdentity.identityKey === identity.identityKey) {
+      closeSwitcher();
+      return;
+    }
+    setSwitchingIdentity(nextIdentity.identityKey);
+    setSwitchError(undefined);
+    try {
+      const response = await fetch("/api/identities/switch", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-weilu-csrf-token": sandbox.csrfToken,
+        },
+        body: JSON.stringify({
+          identityKey: nextIdentity.identityKey,
+          identityRevision: sandbox.identityRevision,
+        }),
+      });
+      const payload = (await response.json()) as SandboxResponse | ApiError;
+      if (!response.ok) throw payload;
+      const switched = payload as SandboxResponse;
+      window.location.replace(
+        `/sandbox/${switched.sandboxId}?screen=${switched.currentIdentity.landingScreen}`,
+      );
+    } catch (error) {
+      setSwitchError(
+        error && typeof error === "object" && "error" in error
+          ? (error as ApiError)
+          : {
+              error: "identity_switch_failed",
+              message: "暂时无法切换演示身份",
+            },
+      );
+      setSwitchingIdentity(undefined);
+    }
+  };
 
   return (
     <main className="app-shell">
@@ -358,15 +779,33 @@ export function SandboxShell({
         <nav className="sidebar__nav" aria-label={`${identity.role}一级导航`}>
           {navigation.map(([label, Icon], index) => (
             <button
-              className={index === 1 ? "is-active" : undefined}
+              className={
+                activeScreen !== "WL-G09" && index === activeNavigationIndex
+                  ? "is-active"
+                  : undefined
+              }
               type="button"
               key={label}
-              aria-current={index === 1 ? "page" : undefined}
+              aria-current={
+                activeScreen !== "WL-G09" && index === activeNavigationIndex
+                  ? "page"
+                  : undefined
+              }
+              onClick={() => navigateScreen(identity.landingScreen)}
             >
               <Icon size={19} weight="duotone" aria-hidden="true" />
               {label}
             </button>
           ))}
+          <button
+            className={activeScreen === "WL-G09" ? "is-active" : undefined}
+            type="button"
+            aria-current={activeScreen === "WL-G09" ? "page" : undefined}
+            onClick={() => navigateScreen("WL-G09")}
+          >
+            <Warning size={19} weight="duotone" aria-hidden="true" />
+            请求状态
+          </button>
         </nav>
         <div className="sidebar__footer">
           <button className="journey-shortcut" type="button">
@@ -379,7 +818,11 @@ export function SandboxShell({
             </span>
             <ArrowRight size={16} aria-hidden="true" />
           </button>
-          <button className="identity-card" type="button">
+          <button
+            className="identity-card"
+            type="button"
+            onClick={(event) => openSwitcher(event.currentTarget)}
+          >
             <Image
               className="avatar avatar--md"
               src={avatar}
@@ -407,7 +850,11 @@ export function SandboxShell({
             <small>公开作品集 RC · 合成数据</small>
           </div>
           <div className="topbar__actions">
-            <button className="topbar__portfolio" type="button">
+            <button
+              className="topbar__portfolio"
+              type="button"
+              onClick={() => navigateScreen("WL-G09")}
+            >
               <ShieldCheck size={15} weight="duotone" aria-hidden="true" />
               公开作品集 RC · 合成数据 · {remaining}
             </button>
@@ -428,6 +875,7 @@ export function SandboxShell({
               className="topbar__identity"
               type="button"
               aria-label={`切换当前身份：${identity.displayName}，${identity.role}`}
+              onClick={(event) => openSwitcher(event.currentTarget)}
             >
               <Image className="avatar avatar--sm" src={avatar} alt="" />
               <span>
@@ -440,19 +888,32 @@ export function SandboxShell({
         </header>
 
         <section className="app-main">
-          {sandbox.mode === "full" ? (
+          {activeScreen === "WL-G09" ? (
+            <RequestStatesScreen
+              identity={identity}
+              onSwitchIdentity={(trigger) => openSwitcher(trigger)}
+              onReturn={() => navigateScreen(identity.landingScreen)}
+            />
+          ) : activeScreen === "WL-SAL03" ? (
             <FullHistoryEntry />
-          ) : (
+          ) : activeScreen === "WL-CUS04" ? (
             <QuickServiceEntry />
+          ) : (
+            <IdentityLanding identity={identity} screenId={activeScreen} />
           )}
         </section>
 
         <nav className="bottom-nav" aria-label="移动一级导航">
           {navigation.slice(0, 5).map(([label, Icon], index) => (
             <button
-              className={index === 1 ? "is-active" : undefined}
+              className={
+                activeScreen !== "WL-G09" && index === activeNavigationIndex
+                  ? "is-active"
+                  : undefined
+              }
               type="button"
               key={label}
+              onClick={() => navigateScreen(identity.landingScreen)}
             >
               <Icon size={20} weight="duotone" aria-hidden="true" />
               <span>{label}</span>
@@ -460,6 +921,16 @@ export function SandboxShell({
           ))}
         </nav>
       </div>
+      {switcherOpen ? (
+        <RoleIdentitySwitcher
+          identities={sandbox.availableIdentities}
+          currentIdentity={identity}
+          error={switchError}
+          switchingIdentity={switchingIdentity}
+          onClose={closeSwitcher}
+          onSelect={(nextIdentity) => void switchIdentity(nextIdentity)}
+        />
+      ) : null}
     </main>
   );
 }

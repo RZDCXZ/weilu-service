@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 
 import {
   GenericContainer,
@@ -38,11 +38,17 @@ export async function startPostgresFixture(): Promise<PostgresFixture> {
     connectionString: `postgresql://postgres:postgres_test@${host}:${port}/weilu_test`,
   });
 
-  const migration = await readFile(
-    new URL("../../db/migrations/0001_public_sandbox.sql", import.meta.url),
-    "utf8",
-  );
-  await adminPool.query(migration);
+  const migrationsDirectory = new URL("../../db/migrations/", import.meta.url);
+  const migrationFiles = (await readdir(migrationsDirectory))
+    .filter((file) => file.endsWith(".sql"))
+    .sort((left, right) => left.localeCompare(right));
+  for (const migrationFile of migrationFiles) {
+    const migration = await readFile(
+      new URL(migrationFile, migrationsDirectory),
+      "utf8",
+    );
+    await adminPool.query(migration);
+  }
   await adminPool.query("alter role weilu_app login password 'weilu_app_test'");
 
   const appPool = new Pool({

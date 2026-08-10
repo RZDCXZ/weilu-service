@@ -34,6 +34,12 @@ function databaseStore() {
 const lazyStore: SandboxStore = {
   provision: (input) => databaseStore().provision(input),
   getCurrent: (input) => databaseStore().getCurrent(input),
+  switchIdentity: (input) => databaseStore().switchIdentity(input),
+  listObjects: (input) => databaseStore().listObjects(input),
+  getObject: (input) => databaseStore().getObject(input),
+  executeCommand: (input) => databaseStore().executeCommand(input),
+  recordCommandDenial: (input) => databaseStore().recordCommandDenial(input),
+  consumeWritePermit: (input) => databaseStore().consumeWritePermit(input),
 };
 
 const api = createSandboxApi({

@@ -45,3 +45,20 @@ export function readSessionToken(token: string, secret: string) {
 export function hashSessionToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
+
+export function createCsrfToken(sessionToken: string, secret: string) {
+  return signature(`weilu:csrf:${hashSessionToken(sessionToken)}`, secret);
+}
+
+export function validateCsrfToken(
+  suppliedToken: string | undefined,
+  sessionToken: string,
+  secret: string,
+) {
+  if (!suppliedToken) return false;
+  const expected = Buffer.from(createCsrfToken(sessionToken, secret));
+  const supplied = Buffer.from(suppliedToken);
+  return (
+    expected.length === supplied.length && timingSafeEqual(expected, supplied)
+  );
+}
