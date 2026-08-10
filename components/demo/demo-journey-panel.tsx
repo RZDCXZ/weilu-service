@@ -13,12 +13,14 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { journeyStepAccessibleState } from "@/lib/demo-journey-state";
 import type {
   ApiError,
   DemoIdentityResponse,
   DemoJourneyDefinition,
   DemoJourneyState,
 } from "@/lib/demo-api";
+import { dialogTabDestination } from "@/lib/dialog-focus";
 import { cn } from "@/lib/utils";
 
 const focusableSelector =
@@ -86,20 +88,26 @@ export function DemoJourneyPanel({
       );
       const first = focusable[0];
       const last = focusable.at(-1);
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      const destination = dialogTabDestination(
+        focusable.length,
+        focusable.indexOf(document.activeElement as HTMLElement),
+        event.shiftKey,
+      );
+      if (!destination) return;
+      event.preventDefault();
+      (destination === "dialog"
+        ? panelRef.current
+        : destination === "first"
+          ? first
+          : last
+      )?.focus();
     };
     window.addEventListener("keydown", onKeyDown);
     const focusFrame = window.requestAnimationFrame(() => {
-      panelRef.current
-        ?.querySelector<HTMLElement>("[data-initial-focus]")
-        ?.focus();
+      const initialFocus = panelRef.current?.querySelector<HTMLElement>(
+        "[data-initial-focus]:not([disabled])",
+      );
+      (initialFocus ?? panelRef.current)?.focus();
     });
     return () => {
       document.body.style.overflow = previousOverflow;
@@ -121,8 +129,10 @@ export function DemoJourneyPanel({
         className="journey-panel"
         role="dialog"
         aria-modal="true"
+        aria-busy={isBusy || undefined}
         aria-labelledby="journey-panel-title"
         aria-describedby="journey-panel-description"
+        tabIndex={-1}
       >
         <header className="journey-panel__header">
           <div>
@@ -215,6 +225,9 @@ export function DemoJourneyPanel({
                 <div className="journey-panel__step-copy">
                   <span>
                     <b>步骤 {index + 1}</b>
+                    <span className="sr-only">
+                      {journeyStepAccessibleState(isCompleted, isCurrent)}
+                    </span>
                     <code>{step.screen}</code>
                     {step.relatedScreens.length > 0 ? (
                       <small>+ {step.relatedScreens.join(" / ")}</small>

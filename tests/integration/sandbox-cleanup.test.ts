@@ -92,6 +92,23 @@ describe("沙箱代次清理数据库边界", () => {
       },
     ]);
 
+    const replayWhileCleanupPending = await fetch(
+      `${apiServer.baseUrl}/api/sandboxes`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: apiServer.baseUrl,
+        },
+        body: JSON.stringify({ mode: "full", requestId: createRequestId }),
+      },
+    );
+    expect(replayWhileCleanupPending.status).toBe(410);
+    expect(replayWhileCleanupPending.headers.get("set-cookie")).toBeNull();
+    await expect(replayWhileCleanupPending.json()).resolves.toMatchObject({
+      error: "sandbox_request_retired",
+    });
+
     await expect(
       fixture.appPool.query(
         "select * from app.claim_sandbox_cleanup($1, $2, $3)",
@@ -563,5 +580,95 @@ describe("沙箱代次清理数据库边界", () => {
       [created.sandboxId, failedAt],
     );
     expect(retry.rows).toEqual([{ retry_seconds: 3600 }]);
+  });
+
+  it("失败与完成时间钳制到数据库时钟，拒绝调用方未来漂移", async () => {
+    const createResponse = await fetch(`${apiServer.baseUrl}/api/sandboxes`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: apiServer.baseUrl,
+      },
+      body: JSON.stringify({ mode: "full", requestId: randomUUID() }),
+    });
+    const created = await createResponse.json();
+    const cookie =
+      createResponse.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+    const resetResponse = await fetch(
+      `${apiServer.baseUrl}/api/sandboxes/reset`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+          origin: apiServer.baseUrl,
+          "x-weilu-csrf-token": created.csrfToken,
+        },
+        body: JSON.stringify({
+          confirmation: "RESET",
+          requestId: randomUUID(),
+        }),
+      },
+    );
+    expect(resetResponse.status).toBe(200);
+
+    const firstLease = randomUUID();
+    await fixture.adminPool.query(
+      `update app.sandbox_cleanup_jobs
+       set
+         state = 'leased',
+         attempt_count = 1,
+         lease_token = $2,
+         lease_expires_at = clock_timestamp() + interval '5 minutes'
+       where sandbox_id = $1`,
+      [created.sandboxId, firstLease],
+    );
+    const callerFuture = new Date(Date.now() + 7 * 24 * 60 * 60_000);
+    await fixture.cleanupStore.fail({
+      sandboxId: created.sandboxId,
+      leaseToken: firstLease,
+      failedAt: callerFuture,
+      error: "future clock",
+    });
+
+    const failed = await fixture.adminPool.query<{
+      due_is_bounded: boolean;
+      updated_is_bounded: boolean;
+    }>(
+      `select
+         due_at <= clock_timestamp() + interval '31 seconds' as due_is_bounded,
+         updated_at <= clock_timestamp() + interval '1 second' as updated_is_bounded
+       from app.sandbox_cleanup_jobs
+       where sandbox_id = $1`,
+      [created.sandboxId],
+    );
+    expect(failed.rows).toEqual([
+      { due_is_bounded: true, updated_is_bounded: true },
+    ]);
+
+    const secondLease = randomUUID();
+    await fixture.adminPool.query(
+      `update app.sandbox_cleanup_jobs
+       set
+         state = 'leased',
+         lease_token = $2,
+         lease_expires_at = clock_timestamp() + interval '5 minutes'
+       where sandbox_id = $1`,
+      [created.sandboxId, secondLease],
+    );
+    await fixture.cleanupStore.complete({
+      sandboxId: created.sandboxId,
+      leaseToken: secondLease,
+      completedAt: callerFuture,
+    });
+    const completed = await fixture.adminPool.query<{
+      completed_is_bounded: boolean;
+    }>(
+      `select completed_at <= clock_timestamp() + interval '1 second' as completed_is_bounded
+       from app.sandbox_cleanup_jobs
+       where sandbox_id = $1`,
+      [created.sandboxId],
+    );
+    expect(completed.rows).toEqual([{ completed_is_bounded: true }]);
   });
 });

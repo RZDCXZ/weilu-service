@@ -4,7 +4,7 @@
   color-scheme: light;
   --ink: #25221f;
   --ink-2: #47413b;
-  --muted: #756e66;
+  --muted: #6b645d;
   --muted-2: #9b9389;
   --canvas: #f6f1e9;
   --surface: #fffdf8;
@@ -57,10 +57,6 @@ select {
 button,
 a {
   -webkit-tap-highlight-color: transparent;
-}
-
-button {
-  color: inherit;
 }
 
 button:not(:disabled),

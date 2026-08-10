@@ -18,7 +18,8 @@
 ## Comments
 
 - 2026-08-10：实现完成。确定性种子以沙箱创建时间为锚点；完整 15 步与快速 14 步共享规范化业务数据，只改变初始落点和导览。
-- 重置在一个 PostgreSQL 事务中签发新代次、种子、旧代次失效与清理任务；支持同 requestId 回放、真实故障回滚、旧深链 404、退役 sandbox ID 墓碑和跨沙箱隔离。
+- 重置在一个 PostgreSQL 事务中签发新代次、种子、旧代次失效与清理任务；支持同 requestId 回放、真实故障回滚、旧深链 404、从清理入队起生效的退役 sandbox ID 墓碑和跨沙箱隔离。
 - 到期与重置清理由独立 `weilu_cleanup` 登录通过可租约、可重试的队列执行；EdgeOne 每日 runner 单次最多处理 50 个任务，响应不泄露内部标识。当前 RC 尚无私有附件写入，能力文档明确要求接入附件时替换真实文件清理适配器。
 - WL-G01、WL-G02、WL-G04、WL-G08 已在 1440 × 1024、390 × 844、360 × 800 下完成原型与真实实现对照；证据见 `.scratch/weilu-service-portfolio-rc/qa/ticket-03/`，根目录与原型 `design-qa.md` 均为 `final result: passed`。
-- `npm run check` 通过格式、lint、类型、56 项全量测试和 Next.js 生产构建；收尾清除唯一 lint warning 后，生命周期 12 项定向集成测试再次通过。
+- `npm run check` 通过格式、lint、类型、77 项全量测试和 Next.js 生产构建；`npm run test:e2e` 另以生产服务器、真实 PostgreSQL、Playwright 与 axe 覆盖完整/快速导览、关闭后导航、跨身份步骤、重置、旧链接和跨沙箱 404，共 4 项全部通过。
+- 终审补齐相邻迁移数据回填、退役/到期创建回放 410、重置响应不确定恢复、服务端时钟重验、WCAG AA 对比度，以及 EdgeOne 60 秒函数时限内的 50 秒清理预算；线上 EdgeOne/Neon 冒烟仍由部署 ticket 43 承接。

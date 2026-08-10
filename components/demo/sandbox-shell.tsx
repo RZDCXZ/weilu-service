@@ -38,6 +38,17 @@ import {
   type SandboxResponse,
 } from "@/lib/demo-api";
 import {
+  journeyFailureKeepsPanelOpen,
+  type JourneyAction,
+} from "@/lib/demo-journey-state";
+import { readCurrentSandboxBundle } from "@/lib/sandbox-client-api";
+import {
+  isSandboxUnavailableError,
+  needsServerExpiryVerification,
+  sandboxIdentityChanged,
+  selectSandboxContextObject,
+} from "@/lib/sandbox-client-state";
+import {
   getSandboxLifecycle,
   type SandboxLifecycle,
 } from "@/lib/sandbox-lifecycle";
@@ -59,6 +70,8 @@ type ShellState =
       objects: DemoAuthorizationObjectResponse[];
     }
   | { status: "error"; error: ApiError };
+
+type ExpiryVerification = "idle" | "checking" | "server-active" | "expired";
 
 const identityAssets: Record<string, StaticImageData> = {
   sales: linXia,
@@ -149,7 +162,10 @@ const factChain = [
   "客户验收",
 ];
 
-function useSandboxLifecycle(expiresAt?: string): SandboxLifecycle {
+function useSandboxLifecycle(
+  expiresAt?: string,
+  clockOffsetMs = 0,
+): SandboxLifecycle {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -160,7 +176,7 @@ function useSandboxLifecycle(expiresAt?: string): SandboxLifecycle {
     const expiresAtMs = new Date(expiresAt).getTime();
     const thresholdTimers = [60 * 60_000, 10 * 60_000, 0].flatMap(
       (threshold) => {
-        const delay = expiresAtMs - Date.now() - threshold;
+        const delay = expiresAtMs - (Date.now() + clockOffsetMs) - threshold;
         return delay > 0 ? [window.setTimeout(tick, delay)] : [];
       },
     );
@@ -168,18 +184,16 @@ function useSandboxLifecycle(expiresAt?: string): SandboxLifecycle {
       window.clearInterval(interval);
       thresholdTimers.forEach((timer) => window.clearTimeout(timer));
     };
-  }, [expiresAt]);
+  }, [clockOffsetMs, expiresAt]);
 
   return expiresAt
-    ? getSandboxLifecycle(expiresAt, now)
+    ? getSandboxLifecycle(expiresAt, now + clockOffsetMs)
     : {
         phase: "normal",
         remainingMs: Number.POSITIVE_INFINITY,
         display: "--:--",
       };
 }
-
-type JourneyAction = "dismiss" | "resume" | "select" | "complete";
 
 function journeyProgress(sandbox: SandboxResponse) {
   return (
@@ -190,6 +204,22 @@ function journeyProgress(sandbox: SandboxResponse) {
       dismissed: false,
       status: "active" as const,
     }
+  );
+}
+
+function sandboxSnapshotIdentityChanged(
+  current: SandboxResponse,
+  next: SandboxResponse,
+) {
+  return sandboxIdentityChanged(
+    {
+      identityKey: current.currentIdentity.identityKey,
+      identityRevision: current.identityRevision,
+    },
+    {
+      identityKey: next.currentIdentity.identityKey,
+      identityRevision: next.identityRevision,
+    },
   );
 }
 
@@ -273,7 +303,7 @@ async function requestAuthorizedObjects(sandbox: SandboxResponse) {
   return authorized.objects;
 }
 
-function FullHistoryEntry() {
+function FullHistoryEntry({ leadReference }: { leadReference: string }) {
   return (
     <div className="screen-content">
       <header className="page-header">
@@ -283,7 +313,7 @@ function FullHistoryEntry() {
             <Badge tone="accent">P0</Badge>
             <Badge tone="success">已转化</Badge>
           </div>
-          <span className="eyebrow">LEAD-20260210-007 · 林夏 / 销售</span>
+          <span className="eyebrow">{leadReference} · 林夏 / 销售</span>
           <h1>线索详情</h1>
           <p>跟进、阶段历史、负责人、重复提示与关联结果</p>
         </div>
@@ -817,11 +847,7 @@ function RoleIdentitySwitcher({
 }
 
 function ShellError({ error }: { error: ApiError }) {
-  const expired = [
-    "sandbox_not_found",
-    "sandbox_session_missing",
-    "sandbox_session_invalid",
-  ].includes(error.error);
+  const expired = isSandboxUnavailableError(error);
   const identityChanged = error.error === "identity_changed";
 
   return (
@@ -902,6 +928,10 @@ export function SandboxShell({
   initialScreen?: string;
 }) {
   const [state, setState] = useState<ShellState>({ status: "loading" });
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [expiryVerification, setExpiryVerification] =
+    useState<ExpiryVerification>("idle");
+  const [expiryCheckRevision, setExpiryCheckRevision] = useState(0);
   const [selectedScreen, setSelectedScreen] = useState(initialScreen);
   const [switcherOpen, setSwitcherOpen] = useState(initialScreen === "WL-G05");
   const [switchError, setSwitchError] = useState<ApiError>();
@@ -913,52 +943,30 @@ export function SandboxShell({
   const switcherReturnFocus = useRef<HTMLElement | null>(null);
   const journeyReturnFocus = useRef<HTMLElement | null>(null);
   const resetReturnFocus = useRef<HTMLElement | null>(null);
+  const latestStateRef = useRef(state);
+  const clockOffsetRef = useRef(clockOffsetMs);
+
+  useEffect(() => {
+    latestStateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    clockOffsetRef.current = clockOffsetMs;
+  }, [clockOffsetMs]);
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([
-      fetch("/api/sandboxes/current", {
-        cache: "no-store",
-      }),
-      fetch("/api/objects", {
-        cache: "no-store",
-      }),
-    ])
-      .then(async ([sandboxResponse, objectsResponse]) => {
-        const [currentSandbox, authorizedObjects] = await Promise.all([
-          readApiResponse<SandboxResponse>(
-            sandboxResponse,
-            "sandbox_read_failed",
-            "暂时无法读取演示沙箱",
-          ),
-          readApiResponse<DemoAuthorizationObjectListResponse>(
-            objectsResponse,
-            "authorization_read_failed",
-            "暂时无法读取当前身份的数据范围",
-          ),
-        ]);
+    const controller = new AbortController();
+    void readCurrentSandboxBundle(expectedSandboxId, {
+      signal: controller.signal,
+    })
+      .then(({ sandbox: currentSandbox, objects, clockOffsetMs: offset }) => {
         if (cancelled) return;
-        if (currentSandbox.sandboxId !== expectedSandboxId) {
-          throw {
-            error: "sandbox_not_found",
-            message: "演示沙箱不存在或已失效",
-          } satisfies ApiError;
-        }
-        if (
-          authorizedObjects.identity.identityKey !==
-            currentSandbox.currentIdentity.identityKey ||
-          authorizedObjects.identity.identityRevision !==
-            currentSandbox.identityRevision
-        ) {
-          throw {
-            error: "identity_changed",
-            message: "读取期间身份已经变化，请刷新后继续",
-          } satisfies ApiError;
-        }
+        if (offset !== undefined) setClockOffsetMs(offset);
         setState({
           status: "ready",
           sandbox: currentSandbox,
-          objects: authorizedObjects.objects,
+          objects,
         });
         if (!["WL-G05", "WL-G08"].includes(initialScreen ?? "")) {
           setJourneyOpen(
@@ -979,12 +987,82 @@ export function SandboxShell({
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [expectedSandboxId, initialScreen]);
 
   const lifecycle = useSandboxLifecycle(
     state.status === "ready" ? state.sandbox.expiresAt : undefined,
+    clockOffsetMs,
   );
+
+  useEffect(() => {
+    const latestState = latestStateRef.current;
+    if (latestState.status !== "ready") return;
+    if (!needsServerExpiryVerification(lifecycle.phase)) return;
+
+    let cancelled = false;
+    let retryTimer: number | undefined;
+    const controller = new AbortController();
+    const previousSandbox = latestState.sandbox;
+    void Promise.resolve()
+      .then(() => {
+        if (cancelled) return undefined;
+        setExpiryVerification("checking");
+        return readCurrentSandboxBundle(expectedSandboxId, {
+          signal: controller.signal,
+        });
+      })
+      .then((result) => {
+        if (!result) return;
+        if (cancelled) return;
+        const { sandbox: current, objects, clockOffsetMs: offset } = result;
+        const effectiveOffset = offset ?? clockOffsetRef.current;
+        if (offset !== undefined) setClockOffsetMs(offset);
+        setState({ status: "ready", sandbox: current, objects });
+        if (sandboxSnapshotIdentityChanged(previousSandbox, current)) {
+          setSelectedScreen(current.currentIdentity.landingScreen);
+          window.history.replaceState(
+            {},
+            "",
+            `/sandbox/${current.sandboxId}?screen=${current.currentIdentity.landingScreen}`,
+          );
+        }
+
+        const verifiedLifecycle = getSandboxLifecycle(
+          current.expiresAt,
+          Date.now() + effectiveOffset,
+        );
+        if (verifiedLifecycle.phase !== "expired") {
+          setExpiryVerification("idle");
+          return;
+        }
+
+        setExpiryVerification("server-active");
+        retryTimer = window.setTimeout(() => {
+          setExpiryCheckRevision((revision) => revision + 1);
+        }, 15_000);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const normalized = normalizeApiError(
+          error,
+          "sandbox_read_failed",
+          "暂时无法向服务端核对沙箱到期状态",
+        );
+        if (isSandboxUnavailableError(normalized)) {
+          setExpiryVerification("expired");
+          return;
+        }
+        setState({ status: "error", error: normalized });
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, [expectedSandboxId, expiryCheckRevision, lifecycle.phase]);
 
   if (state.status === "loading") {
     return (
@@ -998,7 +1076,7 @@ export function SandboxShell({
   if (state.status === "error") return <ShellError error={state.error} />;
 
   const { sandbox, objects } = state;
-  if (lifecycle.phase === "expired") {
+  if (lifecycle.phase === "expired" && expiryVerification === "expired") {
     return (
       <ShellError
         error={{
@@ -1009,9 +1087,13 @@ export function SandboxShell({
     );
   }
   const identity = sandbox.currentIdentity;
-  const contextObject =
-    objects.find((object) => object.objectKey === "SR-20260809-003") ??
-    objects[0];
+  const contextObject = selectSandboxContextObject(
+    sandbox.seed.referenceNumbers,
+    objects,
+  );
+  const expiryBeingVerified =
+    lifecycle.phase === "expired" && expiryVerification !== "expired";
+  const serverStillActive = expiryVerification === "server-active";
   const avatar = identityAssets[identity.identityKey] ?? zhouLan;
   const navigation =
     navigationByIdentity[identity.identityKey] ?? salesNavigation;
@@ -1114,26 +1196,81 @@ export function SandboxShell({
     );
   };
 
+  const objectsForSandboxSnapshot = async (nextSandbox: SandboxResponse) =>
+    sandboxSnapshotIdentityChanged(sandbox, nextSandbox)
+      ? requestAuthorizedObjects(nextSandbox)
+      : objects;
+
+  const refreshCurrentSandbox = async () => {
+    const refreshed = await readCurrentSandboxBundle(expectedSandboxId);
+    if (refreshed.clockOffsetMs !== undefined) {
+      setClockOffsetMs(refreshed.clockOffsetMs);
+    }
+    setState({
+      status: "ready",
+      sandbox: refreshed.sandbox,
+      objects: refreshed.objects,
+    });
+    if (sandboxSnapshotIdentityChanged(sandbox, refreshed.sandbox)) {
+      const landingScreen = refreshed.sandbox.currentIdentity.landingScreen;
+      setSelectedScreen(landingScreen);
+      window.history.replaceState(
+        {},
+        "",
+        `/sandbox/${refreshed.sandbox.sandboxId}?screen=${landingScreen}`,
+      );
+    }
+    return refreshed;
+  };
+
+  const recoverJourneyFailure = async (
+    error: unknown,
+    action: JourneyAction,
+    fallbackError: string,
+    fallbackMessage: string,
+  ) => {
+    let normalized = normalizeApiError(error, fallbackError, fallbackMessage);
+    if (
+      normalized.error === "journey_revision_mismatch" ||
+      normalized.error === "identity_changed"
+    ) {
+      try {
+        await refreshCurrentSandbox();
+      } catch (refreshError) {
+        normalized = normalizeApiError(
+          refreshError,
+          "journey_refresh_failed",
+          "暂时无法读取最新主演示进度",
+        );
+      }
+    }
+    setJourneyError(normalized);
+    setJourneyOpen(journeyFailureKeepsPanelOpen(action));
+  };
+
   const openJourney = (trigger?: HTMLElement) => {
+    if (journeyPending) return;
     journeyReturnFocus.current = trigger ?? null;
     setJourneyError(undefined);
     setJourneyOpen(true);
     if (journey.dismissed) {
       setJourneyPending("resume");
-      void requestJourneyUpdate(sandbox, "resume")
-        .then((resumed) => {
-          setState({ status: "ready", sandbox: resumed, objects });
-        })
-        .catch((error: unknown) => {
-          setJourneyError(
-            normalizeApiError(
-              error,
-              "journey_resume_failed",
-              "暂时无法恢复主演示进度",
-            ),
+      void (async () => {
+        try {
+          const resumed = await requestJourneyUpdate(sandbox, "resume");
+          const nextObjects = await objectsForSandboxSnapshot(resumed);
+          setState({ status: "ready", sandbox: resumed, objects: nextObjects });
+        } catch (error) {
+          await recoverJourneyFailure(
+            error,
+            "resume",
+            "journey_resume_failed",
+            "暂时无法恢复主演示进度",
           );
-        })
-        .finally(() => setJourneyPending(undefined));
+        } finally {
+          setJourneyPending(undefined);
+        }
+      })();
     }
   };
 
@@ -1143,32 +1280,32 @@ export function SandboxShell({
     setJourneyError(undefined);
     restoreJourneyFocus();
     setJourneyPending("dismiss");
-    void requestJourneyUpdate(sandbox, "dismiss")
-      .then((dismissed) => {
-        setState({ status: "ready", sandbox: dismissed, objects });
-      })
-      .catch((error: unknown) => {
-        setJourneyError(
-          normalizeApiError(
-            error,
-            "journey_dismiss_failed",
-            "暂时无法关闭主演示清单",
-          ),
+    void (async () => {
+      try {
+        const dismissed = await requestJourneyUpdate(sandbox, "dismiss");
+        const nextObjects = await objectsForSandboxSnapshot(dismissed);
+        setState({ status: "ready", sandbox: dismissed, objects: nextObjects });
+      } catch (error) {
+        await recoverJourneyFailure(
+          error,
+          "dismiss",
+          "journey_dismiss_failed",
+          "主演示清单已关闭，但暂时无法保存关闭状态",
         );
-        setJourneyOpen(true);
-      })
-      .finally(() => setJourneyPending(undefined));
+      } finally {
+        setJourneyPending(undefined);
+      }
+    })();
   };
 
   const resumeJourney = () => {
     if (journeyPending) return;
     setJourneyPending("resume");
     setJourneyError(undefined);
-    void requestJourneyUpdate(sandbox, "resume")
-      .then((resumed) => {
-        setState({ status: "ready", sandbox: resumed, objects });
-      })
-      .catch((error: unknown) => {
+    void (async () => {
+      try {
+        await refreshCurrentSandbox();
+      } catch (error) {
         setJourneyError(
           normalizeApiError(
             error,
@@ -1176,8 +1313,10 @@ export function SandboxShell({
             "暂时无法读取最新主演示进度",
           ),
         );
-      })
-      .finally(() => setJourneyPending(undefined));
+      } finally {
+        setJourneyPending(undefined);
+      }
+    })();
   };
 
   const moveToJourneyScreen = (
@@ -1225,9 +1364,7 @@ export function SandboxShell({
         "select",
         stepIndex,
       );
-      if (workingSandbox.currentIdentity.identityKey !== identity.identityKey) {
-        nextObjects = await requestAuthorizedObjects(selected);
-      }
+      nextObjects = await objectsForSandboxSnapshot(selected);
       moveToJourneyScreen(selected, nextObjects, step.screen);
     } catch (error: unknown) {
       if (workingSandbox.currentIdentity.identityKey !== identity.identityKey) {
@@ -1236,12 +1373,11 @@ export function SandboxShell({
         );
         return;
       }
-      setJourneyError(
-        normalizeApiError(
-          error,
-          "journey_select_failed",
-          "暂时无法打开所选主演示步骤",
-        ),
+      await recoverJourneyFailure(
+        error,
+        "select",
+        "journey_select_failed",
+        "暂时无法打开所选主演示步骤",
       );
     } finally {
       setJourneyPending(undefined);
@@ -1252,20 +1388,26 @@ export function SandboxShell({
     if (journeyPending) return;
     setJourneyPending("complete");
     setJourneyError(undefined);
-    void requestJourneyUpdate(sandbox, "complete", stepIndex)
-      .then((completed) => {
-        setState({ status: "ready", sandbox: completed, objects });
-      })
-      .catch((error: unknown) => {
-        setJourneyError(
-          normalizeApiError(
-            error,
-            "journey_complete_failed",
-            "暂时无法记录本步完成状态",
-          ),
+    void (async () => {
+      try {
+        const completed = await requestJourneyUpdate(
+          sandbox,
+          "complete",
+          stepIndex,
         );
-      })
-      .finally(() => setJourneyPending(undefined));
+        const nextObjects = await objectsForSandboxSnapshot(completed);
+        setState({ status: "ready", sandbox: completed, objects: nextObjects });
+      } catch (error) {
+        await recoverJourneyFailure(
+          error,
+          "complete",
+          "journey_complete_failed",
+          "暂时无法记录本步完成状态",
+        );
+      } finally {
+        setJourneyPending(undefined);
+      }
+    })();
   };
 
   const closeReset = () => {
@@ -1445,27 +1587,41 @@ export function SandboxShell({
           </div>
         </header>
 
-        {lifecycle.phase === "hour" || lifecycle.phase === "ten" ? (
+        {lifecycle.phase === "hour" ||
+        lifecycle.phase === "ten" ||
+        expiryBeingVerified ? (
           <div
             className={cn(
               "sandbox-expiry-notice",
-              lifecycle.phase === "ten" && "is-urgent",
+              (lifecycle.phase === "ten" || expiryBeingVerified) && "is-urgent",
             )}
           >
             <span className="sr-only" role="status">
-              {lifecycle.phase === "ten"
-                ? "沙箱将在十分钟内到期"
-                : "沙箱将在一小时内到期"}
+              {expiryBeingVerified
+                ? serverStillActive
+                  ? "服务端确认当前沙箱代次仍然有效"
+                  : "正在向服务端核对当前沙箱是否到期"
+                : lifecycle.phase === "ten"
+                  ? "沙箱将在十分钟内到期"
+                  : "沙箱将在一小时内到期"}
             </span>
             <Warning size={20} weight="duotone" aria-hidden="true" />
             <span>
               <strong>
-                {lifecycle.phase === "ten"
-                  ? "沙箱即将到期"
-                  : "沙箱将在一小时内到期"}
+                {expiryBeingVerified
+                  ? serverStillActive
+                    ? "服务端确认当前代次仍有效"
+                    : "正在核对沙箱到期状态"
+                  : lifecycle.phase === "ten"
+                    ? "沙箱即将到期"
+                    : "沙箱将在一小时内到期"}
               </strong>
               <small>
-                剩余 {lifecycle.display}；到期后当前代次和旧链接将统一失效。
+                {expiryBeingVerified
+                  ? serverStillActive
+                    ? "本地倒计时已到零；页面将继续依据服务端事实定期重验。"
+                    : "本地倒计时已到零；确认服务端事实前不会判定旧链接失效。"
+                  : `剩余 ${lifecycle.display}；到期后当前代次和旧链接将统一失效。`}
               </small>
             </span>
             <button
@@ -1487,7 +1643,9 @@ export function SandboxShell({
               onReturn={() => navigateScreen(identity.landingScreen)}
             />
           ) : activeScreen === "WL-SAL03" ? (
-            <FullHistoryEntry />
+            <FullHistoryEntry
+              leadReference={sandbox.seed.referenceNumbers.lead}
+            />
           ) : activeScreen === "WL-CUS04" ? (
             <QuickServiceEntry />
           ) : (

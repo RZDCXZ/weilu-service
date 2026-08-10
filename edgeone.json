@@ -1,6 +1,11 @@
 {
   "nodeVersion": "20.18.0",
   "overseasRegions": ["ap-singapore"],
+  "cloudFunctions": {
+    "nodejs": {
+      "maxDuration": 60
+    }
+  },
   "schedules": [
     {
       "name": "sandbox-generation-cleanup",

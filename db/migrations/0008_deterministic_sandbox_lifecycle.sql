@@ -172,6 +172,48 @@ begin
 end
 $$;
 
+-- Existing v3 sandboxes keep their object identifiers (and therefore every
+-- object foreign key) while their seeded reference numbers move to the same
+-- created-at-relative scheme used by new generations. Historical snapshot
+-- columns intentionally retain the value that was visible when recorded.
+update app.demo_authorization_objects object
+set object_key = case object.sort_order
+  when 1 then
+    'LEAD-' || to_char(
+      (sandbox.created_at at time zone 'Asia/Shanghai')::date - 181,
+      'YYYYMMDD'
+    ) || '-007'
+  when 2 then
+    'ICV-' || to_char(
+      (sandbox.created_at at time zone 'Asia/Shanghai')::date - 173,
+      'YYYYMMDD'
+    ) || '-003'
+  when 3 then
+    'SR-' || to_char(
+      (sandbox.created_at at time zone 'Asia/Shanghai')::date - 1,
+      'YYYYMMDD'
+    ) || '-003'
+  when 4 then
+    'WO-' || to_char(
+      (sandbox.created_at at time zone 'Asia/Shanghai')::date - 1,
+      'YYYYMMDD'
+    ) || '-003'
+  when 5 then
+    'PR-' || to_char(
+      (sandbox.created_at at time zone 'Asia/Shanghai')::date - 1,
+      'YYYYMMDD'
+    ) || '-003'
+  when 6 then
+    'WR-' || to_char(
+      (sandbox.created_at at time zone 'Asia/Shanghai')::date - 1,
+      'YYYYMMDD'
+    ) || '-003'
+  else object.object_key
+end
+from app.demo_sandboxes sandbox
+where sandbox.id = object.sandbox_id
+  and object.sort_order between 1 and 6;
+
 alter table app.demo_sandboxes
   add column lineage_id uuid,
   add column previous_sandbox_id uuid,
@@ -202,6 +244,9 @@ alter table app.demo_sandboxes
 
 create unique index demo_sandboxes_lineage_generation_unique
   on app.demo_sandboxes (lineage_id, generation);
+
+create index demo_sandboxes_expiry_cleanup_idx
+  on app.demo_sandboxes (expires_at, id);
 
 alter table app.demo_sandboxes
   add constraint demo_sandboxes_previous_generation_fk
@@ -266,7 +311,6 @@ begin
     select 1
     from app.sandbox_cleanup_jobs job
     where job.sandbox_id = new.id
-      and job.state = 'completed'
   ) then
     raise exception using
       errcode = 'P0001',
@@ -279,6 +323,39 @@ $$;
 create trigger demo_sandboxes_reject_retired_id
 before insert on app.demo_sandboxes
 for each row execute function app.reject_retired_demo_sandbox_id();
+
+create or replace function app.reject_retired_demo_sandbox_session()
+returns trigger
+language plpgsql
+security definer
+set search_path = app, pg_temp
+set row_security = off
+as $$
+begin
+  if exists (
+    select 1
+    from app.demo_sandboxes sandbox
+    where sandbox.id = new.sandbox_id
+      and (
+        sandbox.superseded_at is not null
+        or sandbox.expires_at <= transaction_timestamp()
+      )
+  ) or exists (
+    select 1
+    from app.sandbox_cleanup_jobs job
+    where job.sandbox_id = new.sandbox_id
+  ) then
+    raise exception using
+      errcode = 'P0001',
+      message = 'WEILU_SANDBOX_RETIRED';
+  end if;
+  return new;
+end
+$$;
+
+create trigger sandbox_sessions_reject_retired_id
+before insert on app.sandbox_sessions
+for each row execute function app.reject_retired_demo_sandbox_session();
 
 create policy sandbox_cleanup_jobs_enqueue_current
   on app.sandbox_cleanup_jobs
@@ -1016,6 +1093,7 @@ as $$
 declare
   v_job app.sandbox_cleanup_jobs%rowtype;
   v_retry_seconds integer;
+  v_failed_at timestamptz := least(p_failed_at, clock_timestamp());
 begin
   select job.* into v_job
   from app.sandbox_cleanup_jobs job
@@ -1043,11 +1121,11 @@ begin
   update app.sandbox_cleanup_jobs job
   set
     state = 'pending',
-    due_at = p_failed_at + make_interval(secs => v_retry_seconds),
+    due_at = v_failed_at + make_interval(secs => v_retry_seconds),
     lease_token = null,
     lease_expires_at = null,
     last_error = left(coalesce(p_error, 'unknown cleanup failure'), 1000),
-    updated_at = p_failed_at
+    updated_at = v_failed_at
   where job.sandbox_id = p_sandbox_id;
 
   return true;
@@ -1067,6 +1145,7 @@ set row_security = off
 as $$
 declare
   v_job app.sandbox_cleanup_jobs%rowtype;
+  v_completed_at timestamptz := least(p_completed_at, clock_timestamp());
 begin
   select job.* into v_job
   from app.sandbox_cleanup_jobs job
@@ -1103,8 +1182,8 @@ begin
     lease_token = null,
     lease_expires_at = null,
     last_error = null,
-    updated_at = p_completed_at,
-    completed_at = p_completed_at
+    updated_at = v_completed_at,
+    completed_at = v_completed_at
   where job.sandbox_id = p_sandbox_id;
 
   return true;
@@ -1115,6 +1194,7 @@ revoke all on function app.demo_seed_snapshot(timestamptz) from public;
 revoke all on function app.demo_seed_uuid(uuid, text) from public;
 revoke all on function app.assign_demo_sandbox_lineage() from public;
 revoke all on function app.reject_retired_demo_sandbox_id() from public;
+revoke all on function app.reject_retired_demo_sandbox_session() from public;
 revoke all on function app.initialize_demo_sandbox_journey() from public;
 revoke all on app.sandbox_journeys from public;
 revoke all on app.sandbox_reset_requests from public;

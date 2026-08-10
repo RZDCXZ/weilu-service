@@ -16,6 +16,12 @@ import {
   type ApiError,
   type SandboxResponse,
 } from "@/lib/demo-api";
+import { dialogTabDestination } from "@/lib/dialog-focus";
+import { readCurrentSandboxSnapshot } from "@/lib/sandbox-client-api";
+import {
+  decideResetRecovery,
+  decideResetReplayFailure,
+} from "@/lib/sandbox-client-state";
 
 const focusableSelector =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -32,17 +38,20 @@ export function SandboxResetDialog({
   const pendingRef = useRef(false);
   const [stage, setStage] = useState<"impact" | "confirm">("impact");
   const [confirmation, setConfirmation] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"reset" | "verify">();
   const [error, setError] = useState<ApiError>();
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
   const [requestId] = useState(() => window.crypto.randomUUID());
+  const pending = Boolean(pendingAction);
+  const closeBlocked = pending || outcomeUnknown;
 
   useEffect(() => {
     closeHandlerRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    pendingRef.current = pending;
-  }, [pending]);
+    pendingRef.current = closeBlocked;
+  }, [closeBlocked]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -61,20 +70,26 @@ export function SandboxResetDialog({
       );
       const first = focusable[0];
       const last = focusable.at(-1);
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      const destination = dialogTabDestination(
+        focusable.length,
+        focusable.indexOf(document.activeElement as HTMLElement),
+        event.shiftKey,
+      );
+      if (!destination) return;
+      event.preventDefault();
+      (destination === "dialog"
+        ? dialogRef.current
+        : destination === "first"
+          ? first
+          : last
+      )?.focus();
     };
     window.addEventListener("keydown", onKeyDown);
     const focusFrame = window.requestAnimationFrame(() => {
-      dialogRef.current
-        ?.querySelector<HTMLElement>("[data-initial-focus]")
-        ?.focus();
+      const initialFocus = dialogRef.current?.querySelector<HTMLElement>(
+        "[data-initial-focus]:not([disabled])",
+      );
+      (initialFocus ?? dialogRef.current)?.focus();
     });
     return () => {
       document.body.style.overflow = previousOverflow;
@@ -93,45 +108,137 @@ export function SandboxResetDialog({
     return () => window.cancelAnimationFrame(focusFrame);
   }, [stage]);
 
+  const redirectToReplacement = (replacement: SandboxResponse) => {
+    if (
+      typeof replacement.sandboxPath !== "string" ||
+      replacement.sandboxPath.length === 0 ||
+      replacement.sandboxId === sandbox.sandboxId
+    ) {
+      throw {
+        error: "sandbox_reset_invalid_response",
+        message: "服务没有返回有效的新代次，当前代次保持不变",
+      } satisfies ApiError;
+    }
+    window.location.replace(replacement.sandboxPath);
+  };
+
+  const submitResetRequest = async () => {
+    const response = await fetch("/api/sandboxes/reset", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-weilu-csrf-token": sandbox.csrfToken,
+      },
+      body: JSON.stringify({ requestId, confirmation: "RESET" }),
+    });
+    return readApiResponse<SandboxResponse>(
+      response,
+      "sandbox_reset_failed",
+      "暂时无法创建新的沙箱代次，当前代次仍然可用",
+    );
+  };
+
+  const markOutcomeUnknown = (reconciliationError?: ApiError) => {
+    setOutcomeUnknown(true);
+    setError({
+      error: "sandbox_reset_outcome_unknown",
+      message: "暂时无法确认重置结果，请使用同一请求核对并安全重放",
+      ...(reconciliationError?.correlationId
+        ? { correlationId: reconciliationError.correlationId }
+        : {}),
+    });
+  };
+
+  const reconcileResetOutcome = async () => {
+    try {
+      const { sandbox: current } = await readCurrentSandboxSnapshot();
+      const reconciliation = decideResetRecovery(sandbox.sandboxId, {
+        kind: "current",
+        sandbox: current,
+      });
+      if (reconciliation.kind === "replaced") {
+        window.location.replace(reconciliation.sandboxPath);
+        return "redirecting" as const;
+      }
+      setOutcomeUnknown(false);
+      return "retained" as const;
+    } catch (caught) {
+      const reconciliationError = normalizeApiError(
+        caught,
+        "sandbox_reset_reconciliation_failed",
+        "暂时无法核对当前沙箱代次",
+      );
+      const recovery = decideResetRecovery(sandbox.sandboxId, {
+        kind: "error",
+        error: reconciliationError,
+      });
+      if (recovery.kind === "replay") {
+        return recovery.kind;
+      }
+      markOutcomeUnknown(reconciliationError);
+      return "unknown" as const;
+    }
+  };
+
+  const replayResetRequest = async () => {
+    try {
+      redirectToReplacement(await submitResetRequest());
+      return "redirecting" as const;
+    } catch (caught) {
+      const replayError = normalizeApiError(
+        caught,
+        "sandbox_reset_replay_failed",
+        "同一重置请求暂时仍无法取得确定结果",
+      );
+      const replayFailure = decideResetReplayFailure(replayError);
+      if (replayFailure === "expired") {
+        window.location.reload();
+        return "redirecting" as const;
+      }
+      if (replayFailure === "failed") {
+        setOutcomeUnknown(false);
+        setError(replayError);
+        return "failed" as const;
+      }
+      markOutcomeUnknown(replayError);
+      return "unknown" as const;
+    }
+  };
+
   const resetSandbox = async () => {
     if (confirmation !== "RESET" || pending) return;
-    setPending(true);
+    setPendingAction("reset");
     setError(undefined);
+    setOutcomeUnknown(false);
     try {
-      const response = await fetch("/api/sandboxes/reset", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-weilu-csrf-token": sandbox.csrfToken,
-        },
-        body: JSON.stringify({ requestId, confirmation: "RESET" }),
-      });
-      const reset = await readApiResponse<SandboxResponse>(
-        response,
+      redirectToReplacement(await submitResetRequest());
+    } catch (caught) {
+      const resetError = normalizeApiError(
+        caught,
         "sandbox_reset_failed",
         "暂时无法创建新的沙箱代次，当前代次仍然可用",
       );
-      if (
-        typeof reset.sandboxPath !== "string" ||
-        reset.sandboxPath.length === 0 ||
-        reset.sandboxId === sandbox.sandboxId
-      ) {
-        throw {
-          error: "sandbox_reset_invalid_response",
-          message: "服务没有返回有效的新代次，当前代次保持不变",
-        } satisfies ApiError;
-      }
-      window.location.replace(reset.sandboxPath);
-    } catch (caught) {
-      setError(
-        normalizeApiError(
-          caught,
-          "sandbox_reset_failed",
-          "暂时无法创建新的沙箱代次，当前代次仍然可用",
-        ),
-      );
-      setPending(false);
+      const reconciliation = await reconcileResetOutcome();
+      if (reconciliation === "retained") setError(resetError);
+      if (reconciliation === "replay") await replayResetRequest();
+    } finally {
+      setPendingAction(undefined);
     }
+  };
+
+  const verifyResetOutcome = async () => {
+    if (pending) return;
+    setPendingAction("verify");
+    setError(undefined);
+    const reconciliation = await reconcileResetOutcome();
+    if (reconciliation === "retained") {
+      setError({
+        error: "sandbox_reset_failed",
+        message: `已确认当前第 ${sandbox.generation} 代仍可用，可使用同一请求安全重试`,
+      });
+    }
+    if (reconciliation === "replay") await replayResetRequest();
+    setPendingAction(undefined);
   };
 
   return (
@@ -139,7 +246,7 @@ export function SandboxResetDialog({
       className="reset-overlay"
       role="presentation"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !pending) onClose();
+        if (event.target === event.currentTarget && !closeBlocked) onClose();
       }}
     >
       <section
@@ -147,8 +254,10 @@ export function SandboxResetDialog({
         className="reset-dialog"
         role="dialog"
         aria-modal="true"
+        aria-busy={pending || undefined}
         aria-labelledby="reset-dialog-title"
         aria-describedby="reset-dialog-description"
+        tabIndex={-1}
       >
         <header className="reset-dialog__header">
           <div>
@@ -162,7 +271,7 @@ export function SandboxResetDialog({
             type="button"
             data-initial-focus
             aria-label="关闭沙箱重置"
-            disabled={pending}
+            disabled={closeBlocked}
             onClick={onClose}
           >
             <X size={20} aria-hidden="true" />
@@ -226,7 +335,7 @@ export function SandboxResetDialog({
                 id="reset-confirmation"
                 value={confirmation}
                 autoComplete="off"
-                disabled={pending}
+                disabled={closeBlocked}
                 spellCheck={false}
                 onChange={(event) => setConfirmation(event.target.value)}
               />
@@ -237,7 +346,11 @@ export function SandboxResetDialog({
                 <Warning size={21} weight="duotone" aria-hidden="true" />
                 <span>
                   <strong>{error.message}</strong>
-                  <small>当前第 {sandbox.generation} 代仍保持可用。</small>
+                  <small>
+                    {outcomeUnknown
+                      ? "尚未确认当前代次；核对时只会复用同一请求标识。"
+                      : `当前第 ${sandbox.generation} 代仍保持可用。`}
+                  </small>
                   {error.correlationId ? (
                     <small>关联编号：{error.correlationId}</small>
                   ) : null}
@@ -252,15 +365,23 @@ export function SandboxResetDialog({
                   aria-hidden="true"
                 />
                 <span>
-                  <strong>正在原子创建新代次</strong>
-                  <small>完成前不会替换或清空当前页面。</small>
+                  <strong>
+                    {pendingAction === "verify"
+                      ? "正在核对当前沙箱代次"
+                      : "正在原子创建新代次"}
+                  </strong>
+                  <small>
+                    {pendingAction === "verify"
+                      ? "确认服务端事实前不会再次提交重置。"
+                      : "完成前不会替换或清空当前页面。"}
+                  </small>
                 </span>
               </div>
             ) : null}
             <footer className="reset-dialog__actions">
               <Button
                 variant="secondary"
-                disabled={pending}
+                disabled={closeBlocked}
                 onClick={() => {
                   setStage("impact");
                   setConfirmation("");
@@ -270,11 +391,19 @@ export function SandboxResetDialog({
                 返回上一步
               </Button>
               <Button
-                disabled={confirmation !== "RESET" || pending}
-                onClick={() => void resetSandbox()}
+                disabled={
+                  outcomeUnknown ? pending : confirmation !== "RESET" || pending
+                }
+                onClick={() =>
+                  void (outcomeUnknown ? verifyResetOutcome() : resetSandbox())
+                }
               >
-                {pending ? (
+                {pendingAction === "verify" ? (
+                  "正在核对…"
+                ) : pendingAction === "reset" ? (
                   "正在创建…"
+                ) : outcomeUnknown ? (
+                  "核对并安全重放"
                 ) : error ? (
                   "使用同一请求重试"
                 ) : (

@@ -176,12 +176,11 @@ export function createSandboxApi(options: SandboxApiOptions) {
   const cleanupOptions = options.cleanup;
   if (cleanupOptions) {
     app.post("/jobs/sandbox-cleanup", async (c) => {
-      const now = cleanupOptions.now?.() ?? new Date();
       try {
         const cleanup = await runSandboxCleanupBatch({
           store: cleanupOptions.store,
           fileCleaner: cleanupOptions.fileCleaner,
-          now,
+          clock: cleanupOptions.now,
         });
         c.header("Cache-Control", "no-store");
         return c.json({

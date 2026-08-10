@@ -70,6 +70,92 @@ describe("沙箱清理 worker", () => {
     expect(store.complete).toHaveBeenCalledTimes(2);
   });
 
+  it("批处理的每轮登记、领取与完成都使用各自发生时的时间", async () => {
+    const enqueuedAt = new Date("2026-08-10T12:00:00.000Z");
+    const claimedAt = new Date("2026-08-10T12:00:01.000Z");
+    const completedAt = new Date("2026-08-10T12:00:02.000Z");
+    const nextEnqueuedAt = new Date("2026-08-10T12:00:03.000Z");
+    const nextClaimedAt = new Date("2026-08-10T12:00:04.000Z");
+    const clock = vi
+      .fn<() => Date>()
+      .mockReturnValueOnce(enqueuedAt)
+      .mockReturnValueOnce(claimedAt)
+      .mockReturnValueOnce(completedAt)
+      .mockReturnValueOnce(nextEnqueuedAt)
+      .mockReturnValueOnce(nextClaimedAt);
+    const enqueueExpired = vi.fn().mockResolvedValue(0);
+    const claim = vi
+      .fn()
+      .mockResolvedValueOnce(JOB)
+      .mockResolvedValueOnce(null);
+    const complete = vi.fn().mockResolvedValue(undefined);
+    const store = cleanupStore({ enqueueExpired, claim, complete });
+
+    await runSandboxCleanupBatch({
+      store,
+      fileCleaner: fileCleaner(),
+      clock,
+      maxJobs: 50,
+    });
+
+    expect(enqueueExpired.mock.calls.map(([input]) => input.asOf)).toEqual([
+      enqueuedAt,
+      nextEnqueuedAt,
+    ]);
+    expect(claim.mock.calls.map(([input]) => input.asOf)).toEqual([
+      claimedAt,
+      nextClaimedAt,
+    ]);
+    expect(complete).toHaveBeenCalledWith({
+      sandboxId: JOB.sandboxId,
+      leaseToken: JOB.leaseToken,
+      completedAt,
+    });
+  });
+
+  it("批次耗尽 wall-clock 预算后不再领取下一任务", async () => {
+    const secondJob: SandboxCleanupJob = {
+      ...JOB,
+      sandboxId: "b03773a7-bf88-4f56-a98f-39a1192e124f",
+      filePrefix: "sandboxes/b03773a7-bf88-4f56-a98f-39a1192e124f/",
+      leaseToken: "27027347-2fcd-4e20-964a-0032e1452149",
+    };
+    let elapsedMs = 0;
+    const enqueueExpired = vi.fn(async () => {
+      if (elapsedMs > 0) elapsedMs = 50_000;
+      return 0;
+    });
+    const claim = vi
+      .fn()
+      .mockResolvedValueOnce(JOB)
+      .mockResolvedValueOnce(secondJob)
+      .mockResolvedValueOnce(null);
+    const cleaner = fileCleaner(
+      vi.fn(async () => {
+        elapsedMs = 49_999;
+      }),
+    );
+    const store = cleanupStore({ enqueueExpired, claim });
+
+    await expect(
+      runSandboxCleanupBatch({
+        store,
+        fileCleaner: cleaner,
+        now: NOW,
+        maxJobs: 50,
+        monotonicNow: () => elapsedMs,
+      }),
+    ).resolves.toEqual({
+      status: "completed",
+      processed: 1,
+      retriesScheduled: 0,
+    });
+
+    expect(enqueueExpired).toHaveBeenCalledTimes(2);
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(cleaner.deleteGeneration).toHaveBeenCalledTimes(1);
+  });
+
   it("没有到期任务时保持空闲且不触碰文件和完成状态", async () => {
     const store = cleanupStore();
     const cleaner = fileCleaner();
@@ -92,6 +178,36 @@ describe("沙箱清理 worker", () => {
     expect(cleaner.deleteGeneration).not.toHaveBeenCalled();
     expect(store.fail).not.toHaveBeenCalled();
     expect(store.complete).not.toHaveBeenCalled();
+  });
+
+  it("领取与完成分别使用操作发生时的最新时间", async () => {
+    const claimedAt = new Date("2026-08-10T12:00:00.000Z");
+    const completedAt = new Date("2026-08-10T12:00:05.000Z");
+    const clock = vi
+      .fn<() => Date>()
+      .mockReturnValueOnce(claimedAt)
+      .mockReturnValueOnce(completedAt);
+    const store = cleanupStore({
+      claim: vi.fn().mockResolvedValue(JOB),
+    });
+
+    await runNextSandboxCleanup({
+      store,
+      fileCleaner: fileCleaner(),
+      clock,
+      leaseToken: LEASE_TOKEN,
+    });
+
+    expect(store.claim).toHaveBeenCalledWith({
+      asOf: claimedAt,
+      leaseToken: LEASE_TOKEN,
+      leaseDurationMs: 5 * 60_000,
+    });
+    expect(store.complete).toHaveBeenCalledWith({
+      sandboxId: JOB.sandboxId,
+      leaseToken: JOB.leaseToken,
+      completedAt,
+    });
   });
 
   it("先删除私有文件，成功后才完成并删除数据库代次", async () => {
@@ -132,6 +248,34 @@ describe("沙箱清理 worker", () => {
       completedAt: NOW,
     });
     expect(store.fail).not.toHaveBeenCalled();
+  });
+
+  it("文件删除失败时按失败发生时的最新时间安排重试", async () => {
+    const claimedAt = new Date("2026-08-10T12:00:00.000Z");
+    const failedAt = new Date("2026-08-10T12:00:07.000Z");
+    const clock = vi
+      .fn<() => Date>()
+      .mockReturnValueOnce(claimedAt)
+      .mockReturnValueOnce(failedAt);
+    const store = cleanupStore({
+      claim: vi.fn().mockResolvedValue(JOB),
+    });
+
+    await runNextSandboxCleanup({
+      store,
+      fileCleaner: fileCleaner(
+        vi.fn().mockRejectedValue(new Error("object storage unavailable")),
+      ),
+      clock,
+      leaseToken: LEASE_TOKEN,
+    });
+
+    expect(store.fail).toHaveBeenCalledWith({
+      sandboxId: JOB.sandboxId,
+      leaseToken: JOB.leaseToken,
+      failedAt,
+      error: "object storage unavailable",
+    });
   });
 
   it("文件删除失败时只登记失败，并允许下一次租约重试", async () => {

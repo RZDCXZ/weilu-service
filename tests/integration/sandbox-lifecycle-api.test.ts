@@ -446,13 +446,14 @@ describe("确定性演示沙箱生命周期 HTTP 接口", () => {
   });
 
   it("到期代次在读取与写入入口统一表现为不存在", async () => {
+    const createRequestId = randomUUID();
     const createResponse = await fetch(`${apiServer.baseUrl}/api/sandboxes`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         origin: apiServer.baseUrl,
       },
-      body: JSON.stringify({ mode: "quick", requestId: randomUUID() }),
+      body: JSON.stringify({ mode: "quick", requestId: createRequestId }),
     });
     const created = await createResponse.json();
     const sessionCookie =
@@ -482,6 +483,23 @@ describe("确定性演示沙箱生命周期 HTTP 接口", () => {
        where sandbox_id = $1`,
       [created.sandboxId],
     );
+
+    const replayExpiredCreation = await fetch(
+      `${apiServer.baseUrl}/api/sandboxes`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: apiServer.baseUrl,
+        },
+        body: JSON.stringify({ mode: "quick", requestId: createRequestId }),
+      },
+    );
+    expect(replayExpiredCreation.status).toBe(410);
+    expect(replayExpiredCreation.headers.get("set-cookie")).toBeNull();
+    await expect(replayExpiredCreation.json()).resolves.toMatchObject({
+      error: "sandbox_request_retired",
+    });
 
     const responses = await Promise.all([
       fetch(`${apiServer.baseUrl}/api/sandboxes/current`, {
@@ -565,6 +583,20 @@ describe("确定性演示沙箱生命周期 HTTP 接口", () => {
     const first = await firstResponse.json();
     const firstCookie =
       firstResponse.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+
+    const replayAfterLostResponse = await reset(
+      originalCookie,
+      created.csrfToken,
+    );
+    expect(replayAfterLostResponse.status).toBe(200);
+    expect(replayAfterLostResponse.headers.get("set-cookie")).toBeTruthy();
+    await expect(replayAfterLostResponse.json()).resolves.toMatchObject({
+      sandboxId: first.sandboxId,
+      generation: 2,
+      createdAt: first.createdAt,
+      replayed: true,
+    });
+
     const replayResponse = await reset(firstCookie, first.csrfToken);
 
     expect(replayResponse.status).toBe(200);

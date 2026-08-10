@@ -9,6 +9,8 @@ dist/
 .vite/
 .next/
 coverage/
+test-results/
+playwright-report/
 *.tsbuildinfo
 
 # Local logs

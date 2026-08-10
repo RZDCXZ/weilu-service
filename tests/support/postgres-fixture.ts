@@ -16,6 +16,8 @@ export type PostgresFixture = {
   adminPool: Pool;
   appPool: Pool;
   cleanupPool: Pool;
+  appDatabaseUrl: string;
+  cleanupDatabaseUrl: string;
   sandboxStore: SandboxStore;
   cleanupStore: SandboxCleanupStore;
   stop(): Promise<void>;
@@ -38,6 +40,8 @@ export async function startPostgresFixture(): Promise<PostgresFixture> {
 
   const host = container.getHost();
   const port = container.getMappedPort(5432);
+  const appDatabaseUrl = `postgresql://weilu_app:weilu_app_test@${host}:${port}/weilu_test`;
+  const cleanupDatabaseUrl = `postgresql://weilu_cleanup:weilu_cleanup_test@${host}:${port}/weilu_test`;
   const adminPool = new Pool({
     connectionString: `postgresql://postgres:postgres_test@${host}:${port}/weilu_test`,
   });
@@ -59,16 +63,18 @@ export async function startPostgresFixture(): Promise<PostgresFixture> {
   );
 
   const appPool = new Pool({
-    connectionString: `postgresql://weilu_app:weilu_app_test@${host}:${port}/weilu_test`,
+    connectionString: appDatabaseUrl,
   });
   const cleanupPool = new Pool({
-    connectionString: `postgresql://weilu_cleanup:weilu_cleanup_test@${host}:${port}/weilu_test`,
+    connectionString: cleanupDatabaseUrl,
   });
 
   return {
     adminPool,
     appPool,
     cleanupPool,
+    appDatabaseUrl,
+    cleanupDatabaseUrl,
     sandboxStore: createPgSandboxStore(appPool),
     cleanupStore: createPgSandboxCleanupStore(cleanupPool),
     async stop() {
