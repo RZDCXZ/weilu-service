@@ -1,0 +1,983 @@
+"use client";
+
+import {
+  ArrowRight,
+  ArrowsClockwise,
+  CheckCircle,
+  ClipboardText,
+  FileText,
+  LockKey,
+  ShieldCheck,
+  Warning,
+  X,
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { MembershipWorkspace } from "@/components/customer/membership-workspace";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { readCustomer, type CustomerDetail } from "@/lib/customer-api";
+import type { ApiError, SandboxResponse } from "@/lib/demo-api";
+import { normalizeApiError } from "@/lib/demo-api";
+import {
+  createDataCorrection,
+  createInstallationChange,
+  executeDataCorrectionCommand,
+  executeInstallationChangeCommand,
+  readDataCorrections,
+  readInstallationChanges,
+} from "@/lib/governance-api";
+import { readInstallationProjects } from "@/lib/installation-project-api";
+import type {
+  DataCorrection,
+  InstallationChange,
+  InstallationProject,
+} from "@/src/server/sandbox/types";
+
+type GovernanceScreenId = "WL-SAL12" | "WL-SUP03" | "WL-CUS16";
+type SelectedRecord =
+  { kind: "installation"; id: string } | { kind: "correction"; id: string };
+
+const statusLabels = {
+  pending: "待双方决定",
+  approved: "已批准",
+  rejected: "已拒绝",
+} as const;
+
+function statusTone(status: "pending" | "approved" | "rejected") {
+  return status === "approved"
+    ? "success"
+    : status === "rejected"
+      ? "danger"
+      : "accent";
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(value));
+}
+
+function GovernanceError({ error }: { error?: ApiError }) {
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+  if (!error) return null;
+  return (
+    <div className="governance-error" ref={errorRef} role="alert" tabIndex={-1}>
+      <Warning size={19} weight="duotone" aria-hidden="true" />
+      <span>
+        <strong>{error.message}</strong>
+        {error.correlationId ? (
+          <small>关联编号：{error.correlationId}</small>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+function ScopeComparison({ change }: { change: InstallationChange }) {
+  const rows = [
+    [
+      "设备型号",
+      change.originalScope.productModel,
+      change.proposedScope.productModel,
+    ],
+    [
+      "安装数量",
+      `${change.originalScope.quantity} 台`,
+      `${change.proposedScope.quantity} 台`,
+    ],
+    ["安装位置", change.originalScope.location, change.proposedScope.location],
+  ];
+  return (
+    <div className="governance-comparison" aria-label="原合同与拟议范围对照">
+      <div aria-hidden="true">
+        <b>字段</b>
+        <b>原合同范围</b>
+        <b>拟议当前范围</b>
+      </div>
+      {rows.map(([label, before, after]) => (
+        <div key={label}>
+          <strong>{label}</strong>
+          <span>{before}</span>
+          <span className={before === after ? undefined : "is-changed"}>
+            {after}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InstallationChangeDetail({ change }: { change: InstallationChange }) {
+  return (
+    <article className="surface governance-record-detail">
+      <header className="governance-record-header">
+        <div>
+          <span className="eyebrow">安装范围变更 · {change.reference}</span>
+          <h2>{change.project.reference}</h2>
+          <p>{change.reason}</p>
+        </div>
+        <Badge tone={statusTone(change.status)}>
+          {statusLabels[change.status]}
+        </Badge>
+      </header>
+
+      <ScopeComparison change={change} />
+
+      <div className="governance-decision-grid">
+        <span>
+          <small>客户管理员</small>
+          <strong>
+            {change.decisions.customer
+              ? change.decisions.customer.decision === "approved"
+                ? "已确认"
+                : "已拒绝"
+              : "待决定"}
+          </strong>
+          <em>{change.decisions.customer?.displayName ?? "不可由主管代办"}</em>
+        </span>
+        <span>
+          <small>主管</small>
+          <strong>
+            {change.decisions.supervisor
+              ? change.decisions.supervisor.decision === "approved"
+                ? "已批准"
+                : "已拒绝"
+              : "待决定"}
+          </strong>
+          <em>{change.decisions.supervisor?.displayName ?? "独立决定"}</em>
+        </span>
+        <span>
+          <small>复勘约束</small>
+          <strong>
+            {change.requiresReinspection ? "必须复勘" : "无需复勘"}
+          </strong>
+          <em>
+            {change.surveyRelationship.replacementVersion
+              ? `已关联 V${change.surveyRelationship.replacementVersion.versionNumber}`
+              : change.requiresReinspection
+                ? "等待新可安装版本"
+                : `沿用 V${change.surveyRelationship.originalVersion.versionNumber}`}
+          </em>
+        </span>
+      </div>
+
+      <section className="governance-trace">
+        <div>
+          <LockKey size={19} weight="duotone" aria-hidden="true" />
+          <span>
+            <strong>原合同版本保持不可变</strong>
+            <small>
+              合同版本 {change.originalContractVersionId.slice(0, 8)} ·
+              只在双方确认后更新当前安装范围投影
+            </small>
+          </span>
+        </div>
+        <ol>
+          {change.events.slice(-4).map((event) => (
+            <li key={event.id}>
+              <span>{event.summary}</span>
+              <time>{formatTime(event.occurredAt)}</time>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </article>
+  );
+}
+
+function DataCorrectionDetail({ correction }: { correction: DataCorrection }) {
+  return (
+    <article className="surface governance-record-detail">
+      <header className="governance-record-header">
+        <div>
+          <span className="eyebrow">资料更正 · {correction.reference}</span>
+          <h2>
+            {correction.targetType === "customer_name"
+              ? "客户主体名称"
+              : "已交付站点地址"}
+          </h2>
+          <p>{correction.reason}</p>
+        </div>
+        <Badge tone={statusTone(correction.status)}>
+          {statusLabels[correction.status]}
+        </Badge>
+      </header>
+
+      <div className="governance-value-change">
+        <span>
+          <small>原值</small>
+          <strong>{correction.originalValue}</strong>
+        </span>
+        <ArrowRight size={20} aria-hidden="true" />
+        <span>
+          <small>新值</small>
+          <strong>{correction.newValue}</strong>
+        </span>
+      </div>
+
+      <dl className="governance-facts">
+        <div>
+          <dt>提议人</dt>
+          <dd>{correction.proposedBy.displayName}</dd>
+        </div>
+        <div>
+          <dt>批准人</dt>
+          <dd>{correction.approvedBy?.displayName ?? "待主管决定"}</dd>
+        </div>
+        <div>
+          <dt>目标投影版本</dt>
+          <dd>V{correction.targetProjectionVersion}</dd>
+        </div>
+        <div>
+          <dt>提议时间</dt>
+          <dd>{formatTime(correction.proposedAt)}</dd>
+        </div>
+      </dl>
+
+      <section className="governance-trace">
+        <div>
+          <ShieldCheck size={19} weight="duotone" aria-hidden="true" />
+          <span>
+            <strong>影响范围受限</strong>
+            <small>{correction.affectedScope.join(" · ")}</small>
+          </span>
+        </div>
+        <p>历史合同、联系人、验收、设备与服务事实不会被这次更正覆盖。</p>
+      </section>
+    </article>
+  );
+}
+
+function RecordQueue({
+  changes,
+  corrections,
+  selected,
+  onSelect,
+}: {
+  changes: InstallationChange[];
+  corrections: DataCorrection[];
+  selected?: SelectedRecord;
+  onSelect(value: SelectedRecord): void;
+}) {
+  const records = [
+    ...changes.map((change) => ({
+      kind: "installation" as const,
+      id: change.id,
+      reference: change.reference,
+      title: `${change.project.reference} · 安装范围`,
+      status: change.status,
+      time: change.proposedAt,
+      hint: change.requiresReinspection ? "需复勘" : "原合同不变",
+    })),
+    ...corrections.map((correction) => ({
+      kind: "correction" as const,
+      id: correction.id,
+      reference: correction.reference,
+      title:
+        correction.targetType === "customer_name"
+          ? "客户主体名称更正"
+          : "已交付站点地址更正",
+      status: correction.status,
+      time: correction.proposedAt,
+      hint: "仅当前投影",
+    })),
+  ].sort((left, right) => right.time.localeCompare(left.time));
+
+  return (
+    <section className="surface governance-queue">
+      <div className="governance-section-heading">
+        <div>
+          <span className="eyebrow">待办与历史</span>
+          <h2>受控记录</h2>
+        </div>
+        <Badge tone="neutral">{records.length} 条</Badge>
+      </div>
+      {records.length === 0 ? (
+        <div className="governance-empty-records">
+          <ClipboardText size={24} weight="duotone" aria-hidden="true" />
+          <strong>当前没有变更记录</strong>
+          <small>提交后会在这里保留原值、决定与影响范围。</small>
+        </div>
+      ) : (
+        <div className="governance-record-list">
+          {records.map((record) => (
+            <button
+              className={
+                selected?.kind === record.kind && selected.id === record.id
+                  ? "is-active"
+                  : undefined
+              }
+              type="button"
+              key={`${record.kind}-${record.id}`}
+              onClick={() => onSelect({ kind: record.kind, id: record.id })}
+            >
+              <span>
+                <small>{record.reference}</small>
+                <strong>{record.title}</strong>
+                <em>{record.hint}</em>
+              </span>
+              <Badge tone={statusTone(record.status)}>
+                {statusLabels[record.status]}
+              </Badge>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function DataCorrectionForm({
+  sandbox,
+  customer,
+  pending,
+  onPending,
+  onCreated,
+  onError,
+}: {
+  sandbox: SandboxResponse;
+  customer: CustomerDetail;
+  pending: boolean;
+  onPending(value: boolean): void;
+  onCreated(): Promise<void>;
+  onError(error?: ApiError): void;
+}) {
+  const [targetType, setTargetType] = useState<
+    "customer_name" | "site_address"
+  >("customer_name");
+  const site = customer.sites[0];
+  const originalValue =
+    targetType === "customer_name"
+      ? customer.customer.displayName
+      : site?.address;
+  const projectionVersion =
+    targetType === "customer_name"
+      ? customer.customer.projectionVersion
+      : site?.projectionVersion;
+  const [newValue, setNewValue] = useState("");
+  const [reason, setReason] = useState("");
+  const canSubmit =
+    !pending &&
+    Boolean(originalValue) &&
+    newValue.trim().length >= 2 &&
+    newValue.trim() !== originalValue &&
+    reason.trim().length >= 8;
+
+  const submit = async () => {
+    if (!canSubmit || !projectionVersion) return;
+    onPending(true);
+    onError(undefined);
+    try {
+      await createDataCorrection(sandbox, {
+        targetType,
+        customerKey: customer.customer.key,
+        siteId: targetType === "site_address" ? (site?.id ?? null) : null,
+        expectedProjectionVersion: projectionVersion,
+        idempotencyKey: crypto.randomUUID(),
+        newValue: newValue.trim(),
+        reason: reason.trim(),
+      });
+      setNewValue("");
+      setReason("");
+      await onCreated();
+    } catch (error) {
+      onError(
+        normalizeApiError(
+          error,
+          "data_correction_create_failed",
+          "资料更正提议暂时无法提交",
+        ),
+      );
+    } finally {
+      onPending(false);
+    }
+  };
+
+  return (
+    <section className="surface governance-command-panel">
+      <div className="governance-section-heading">
+        <div>
+          <span className="eyebrow">WL-SAL12 · 销售提议</span>
+          <h2>提出资料更正</h2>
+        </div>
+        <FileText size={23} weight="duotone" aria-hidden="true" />
+      </div>
+      <label>
+        <span>更正对象</span>
+        <select
+          value={targetType}
+          onChange={(event) => {
+            setTargetType(event.target.value as typeof targetType);
+            setNewValue("");
+          }}
+        >
+          <option value="customer_name">客户主体名称</option>
+          <option value="site_address">已交付站点地址</option>
+        </select>
+      </label>
+      <label>
+        <span>原值 · 只读</span>
+        <input value={originalValue ?? "暂无站点"} readOnly />
+      </label>
+      <label>
+        <span>新值</span>
+        <input
+          value={newValue}
+          placeholder={
+            targetType === "customer_name"
+              ? "填写更正后的主体名称"
+              : "填写更正后的完整地址"
+          }
+          onChange={(event) => setNewValue(event.target.value)}
+        />
+      </label>
+      <label>
+        <span>更正原因</span>
+        <textarea
+          value={reason}
+          rows={3}
+          placeholder="说明资料错误来源及为何不应改写历史事实（至少 8 字）"
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </label>
+      <div className="governance-command-effect">
+        <LockKey size={18} weight="duotone" aria-hidden="true" />
+        <span>
+          <strong>主管批准前不会生效</strong>
+          <small>仅更新当前客户或站点投影；历史业务记录保持原样。</small>
+        </span>
+      </div>
+      <Button disabled={!canSubmit} onClick={submit}>
+        {pending ? "正在提交…" : "提交主管确认"}
+        <ArrowRight size={16} aria-hidden="true" />
+      </Button>
+    </section>
+  );
+}
+
+function InstallationChangeForm({
+  sandbox,
+  project,
+  pending,
+  onPending,
+  onCreated,
+  onError,
+}: {
+  sandbox: SandboxResponse;
+  project: InstallationProject;
+  pending: boolean;
+  onPending(value: boolean): void;
+  onCreated(): Promise<void>;
+  onError(error?: ApiError): void;
+}) {
+  const originalDevice = project.plannedDevices[0];
+  const [model, setModel] = useState(originalDevice?.productModel ?? "");
+  const [quantity, setQuantity] = useState(originalDevice?.quantity ?? 1);
+  const [location, setLocation] = useState(project.site.name);
+  const [reason, setReason] = useState("");
+  const requiresReinspection =
+    model.trim() !== originalDevice?.productModel ||
+    quantity > (originalDevice?.quantity ?? 0) ||
+    location.trim() !== project.site.name;
+  const changed =
+    model.trim() !== originalDevice?.productModel ||
+    quantity !== originalDevice?.quantity ||
+    location.trim() !== project.site.name;
+  const canSubmit =
+    !pending &&
+    changed &&
+    model.trim().length >= 2 &&
+    quantity > 0 &&
+    location.trim().length >= 2 &&
+    reason.trim().length >= 8;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    onPending(true);
+    onError(undefined);
+    try {
+      await createInstallationChange(sandbox, {
+        projectId: project.id,
+        expectedProjectVersion: project.stateVersion,
+        idempotencyKey: crypto.randomUUID(),
+        proposedModel: model.trim(),
+        proposedQuantity: quantity,
+        proposedLocation: location.trim(),
+        reason: reason.trim(),
+      });
+      setReason("");
+      await onCreated();
+    } catch (error) {
+      onError(
+        normalizeApiError(
+          error,
+          "installation_change_create_failed",
+          "安装变更提议暂时无法提交",
+        ),
+      );
+    } finally {
+      onPending(false);
+    }
+  };
+
+  return (
+    <section className="surface governance-command-panel">
+      <div className="governance-section-heading">
+        <div>
+          <span className="eyebrow">WL-CUS16 · 客户管理员</span>
+          <h2>提出安装范围变更</h2>
+        </div>
+        <ArrowsClockwise size={23} weight="duotone" aria-hidden="true" />
+      </div>
+      <div className="governance-form-grid">
+        <label>
+          <span>拟议型号</span>
+          <input
+            value={model}
+            onChange={(event) => setModel(event.target.value)}
+          />
+        </label>
+        <label>
+          <span>拟议数量</span>
+          <input
+            min={1}
+            type="number"
+            value={quantity}
+            onChange={(event) => setQuantity(Number(event.target.value))}
+          />
+        </label>
+      </div>
+      <label>
+        <span>拟议安装位置</span>
+        <input
+          value={location}
+          onChange={(event) => setLocation(event.target.value)}
+        />
+      </label>
+      <label>
+        <span>变更原因</span>
+        <textarea
+          value={reason}
+          rows={3}
+          placeholder="说明现场或客户条件变化（至少 8 字）"
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </label>
+      <div
+        className={
+          requiresReinspection
+            ? "governance-command-effect is-warning"
+            : "governance-command-effect"
+        }
+      >
+        {requiresReinspection ? (
+          <Warning size={18} weight="duotone" aria-hidden="true" />
+        ) : (
+          <ShieldCheck size={18} weight="duotone" aria-hidden="true" />
+        )}
+        <span>
+          <strong>
+            {requiresReinspection ? "系统将要求新复勘版本" : "当前变化无需复勘"}
+          </strong>
+          <small>客户管理员与主管必须分别确认，任何一方都不能代办。</small>
+        </span>
+      </div>
+      <Button disabled={!canSubmit} onClick={submit}>
+        {pending ? "正在提交…" : "提交安装变更"}
+        <ArrowRight size={16} aria-hidden="true" />
+      </Button>
+    </section>
+  );
+}
+
+function DecisionPanel({
+  sandbox,
+  screenId,
+  selectedChange,
+  selectedCorrection,
+  pending,
+  onPending,
+  onCompleted,
+  onError,
+}: {
+  sandbox: SandboxResponse;
+  screenId: GovernanceScreenId;
+  selectedChange?: InstallationChange;
+  selectedCorrection?: DataCorrection;
+  pending: boolean;
+  onPending(value: boolean): void;
+  onCompleted(): Promise<void>;
+  onError(error?: ApiError): void;
+}) {
+  const [reason, setReason] = useState("");
+  const record = selectedChange ?? selectedCorrection;
+  const isCustomer = screenId === "WL-CUS16";
+  const alreadyDecided = selectedChange
+    ? isCustomer
+      ? Boolean(selectedChange.decisions.customer)
+      : Boolean(selectedChange.decisions.supervisor)
+    : false;
+  if (
+    !record ||
+    record.status !== "pending" ||
+    screenId === "WL-SAL12" ||
+    (isCustomer && !selectedChange) ||
+    alreadyDecided
+  ) {
+    return null;
+  }
+
+  const decide = async (approved: boolean) => {
+    if (!approved && reason.trim().length < 4) return;
+    onPending(true);
+    onError(undefined);
+    try {
+      if (selectedChange) {
+        await executeInstallationChangeCommand(sandbox, {
+          changeId: selectedChange.id,
+          commandKey: isCustomer
+            ? approved
+              ? "customer-confirm"
+              : "customer-reject"
+            : approved
+              ? "supervisor-approve"
+              : "supervisor-reject",
+          expectedVersion: selectedChange.stateVersion,
+          idempotencyKey: crypto.randomUUID(),
+          ...(approved ? {} : { reason: reason.trim() }),
+        });
+      } else if (selectedCorrection && !isCustomer) {
+        await executeDataCorrectionCommand(sandbox, {
+          correctionId: selectedCorrection.id,
+          commandKey: approved ? "approve" : "reject",
+          expectedVersion: selectedCorrection.stateVersion,
+          idempotencyKey: crypto.randomUUID(),
+          ...(approved ? {} : { reason: reason.trim() }),
+        });
+      }
+      setReason("");
+      await onCompleted();
+    } catch (error) {
+      onError(
+        normalizeApiError(
+          error,
+          "governance_decision_failed",
+          "当前决定暂时无法提交，请读取最新记录后重试",
+        ),
+      );
+    } finally {
+      onPending(false);
+    }
+  };
+
+  return (
+    <section className="surface governance-decision-panel">
+      <span className="eyebrow">
+        {isCustomer ? "客户管理员决定" : "主管独立决定"}
+      </span>
+      <h2>{isCustomer ? "确认拟议安装范围" : "核对后批准或拒绝"}</h2>
+      <ul>
+        <li>原值、新值、理由与影响范围将随决定一并保留。</li>
+        <li>
+          {selectedChange
+            ? "批准不改写原合同；满足双方决定及复勘约束后才更新当前范围。"
+            : "批准只更新当前资料投影，不回写历史合同或交付事实。"}
+        </li>
+      </ul>
+      <label>
+        <span>拒绝原因</span>
+        <textarea
+          value={reason}
+          rows={2}
+          placeholder="拒绝时至少填写 4 个字"
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </label>
+      <div className="governance-decision-actions">
+        <Button
+          variant="secondary"
+          disabled={pending}
+          onClick={() => decide(false)}
+        >
+          <X size={16} aria-hidden="true" />
+          拒绝
+        </Button>
+        <Button disabled={pending} onClick={() => decide(true)}>
+          <CheckCircle size={16} weight="fill" aria-hidden="true" />
+          {isCustomer ? "确认变更" : "批准记录"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+export function ChangeGovernanceWorkspace({
+  sandbox,
+  screenId,
+  onNavigate,
+}: {
+  sandbox: SandboxResponse;
+  screenId: GovernanceScreenId;
+  onNavigate?(screen: string): void;
+}) {
+  const [changes, setChanges] = useState<InstallationChange[]>([]);
+  const [corrections, setCorrections] = useState<DataCorrection[]>([]);
+  const [projects, setProjects] = useState<InstallationProject[]>([]);
+  const [customer, setCustomer] = useState<CustomerDetail>();
+  const [selected, setSelected] = useState<SelectedRecord>();
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ApiError>();
+
+  const load = useCallback(async () => {
+    try {
+      const [nextChanges, nextCorrections, nextProjects, nextCustomer] =
+        await Promise.all([
+          screenId === "WL-CUS16" || screenId === "WL-SUP03"
+            ? readInstallationChanges()
+            : Promise.resolve({ changes: [] }),
+          screenId === "WL-SAL12" || screenId === "WL-SUP03"
+            ? readDataCorrections()
+            : Promise.resolve({ corrections: [] }),
+          screenId === "WL-CUS16"
+            ? readInstallationProjects()
+            : Promise.resolve({ projects: [] }),
+          screenId === "WL-SAL12"
+            ? readCustomer("qingcheng-yunqili")
+            : Promise.resolve(undefined),
+        ]);
+      setError(undefined);
+      setChanges(nextChanges.changes);
+      setCorrections(nextCorrections.corrections);
+      setProjects(nextProjects.projects);
+      setCustomer(nextCustomer);
+      const firstChange = nextChanges.changes[0];
+      const firstCorrection = nextCorrections.corrections[0];
+      setSelected(
+        firstChange
+          ? { kind: "installation", id: firstChange.id }
+          : firstCorrection
+            ? { kind: "correction", id: firstCorrection.id }
+            : undefined,
+      );
+    } catch (loadError) {
+      setError(
+        normalizeApiError(
+          loadError,
+          "governance_workspace_failed",
+          "暂时无法读取受控变更记录",
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [screenId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const selectedChange = useMemo(
+    () =>
+      selected?.kind === "installation"
+        ? changes.find((change) => change.id === selected.id)
+        : undefined,
+    [changes, selected],
+  );
+  const selectedCorrection = useMemo(
+    () =>
+      selected?.kind === "correction"
+        ? corrections.find((correction) => correction.id === selected.id)
+        : undefined,
+    [corrections, selected],
+  );
+  const pendingCount = [...changes, ...corrections].filter(
+    (record) => record.status === "pending",
+  ).length;
+  const requiresReinspectionCount = changes.filter(
+    (change) =>
+      change.status === "pending" &&
+      change.requiresReinspection &&
+      !change.surveyRelationship.replacementVersion,
+  ).length;
+  const title =
+    screenId === "WL-SAL12"
+      ? "资料更正提议"
+      : screenId === "WL-CUS16"
+        ? "安装变更确认"
+        : "变更与更正审批";
+  const project = projects[0];
+
+  if (loading) {
+    return (
+      <div className="governance-loading" role="status">
+        <ArrowsClockwise size={25} weight="duotone" aria-hidden="true" />
+        <strong>正在读取不可变记录与当前投影…</strong>
+      </div>
+    );
+  }
+
+  return (
+    <div className="governance-workspace">
+      <header className="governance-page-header">
+        <div>
+          <span className="eyebrow">{screenId} · 现场账本</span>
+          <h1>{title}</h1>
+          <p>
+            原始事实不被覆盖；提议、独立决定、复勘关系与最终影响范围持续可追溯。
+          </p>
+        </div>
+        <Badge tone="neutral">合成数据 · 当前投影</Badge>
+      </header>
+
+      <GovernanceError error={error} />
+
+      <section className="governance-summary" aria-label="变更与更正摘要">
+        <span>
+          <small>待决定</small>
+          <strong>{pendingCount}</strong>
+          <em>需由对应角色在线提交</em>
+        </span>
+        <span>
+          <small>等待复勘</small>
+          <strong>{requiresReinspectionCount}</strong>
+          <em>新版本必须结论可安装</em>
+        </span>
+        <span>
+          <small>原合同</small>
+          <strong>锁定</strong>
+          <em>历史版本永不回写</em>
+        </span>
+        <span>
+          <small>并发控制</small>
+          <strong>版本化</strong>
+          <em>陈旧决定会被安全拒绝</em>
+        </span>
+      </section>
+
+      {screenId === "WL-CUS16" && !project ? (
+        <section className="surface governance-no-project">
+          <FileText size={28} weight="duotone" aria-hidden="true" />
+          <div>
+            <h2>尚无可变更的安装项目</h2>
+            <p>请先确认安装合同；项目创建后才能对型号、数量或位置提出变更。</p>
+          </div>
+          <Button variant="secondary" onClick={() => onNavigate?.("WL-CUS11")}>
+            前往合同确认
+          </Button>
+        </section>
+      ) : (
+        <div className="governance-layout">
+          <div className="governance-main-column">
+            <RecordQueue
+              changes={changes}
+              corrections={corrections}
+              selected={selected}
+              onSelect={setSelected}
+            />
+            {selectedChange ? (
+              <InstallationChangeDetail change={selectedChange} />
+            ) : selectedCorrection ? (
+              <DataCorrectionDetail correction={selectedCorrection} />
+            ) : null}
+          </div>
+
+          <aside className="governance-side-column">
+            <DecisionPanel
+              sandbox={sandbox}
+              screenId={screenId}
+              selectedChange={selectedChange}
+              selectedCorrection={selectedCorrection}
+              pending={pending}
+              onPending={setPending}
+              onCompleted={load}
+              onError={setError}
+            />
+            {screenId === "WL-SAL12" && customer ? (
+              <DataCorrectionForm
+                sandbox={sandbox}
+                customer={customer}
+                pending={pending}
+                onPending={setPending}
+                onCreated={load}
+                onError={setError}
+              />
+            ) : null}
+            {screenId === "WL-CUS16" && project ? (
+              <InstallationChangeForm
+                sandbox={sandbox}
+                project={project}
+                pending={pending}
+                onPending={setPending}
+                onCreated={load}
+                onError={setError}
+              />
+            ) : null}
+            {screenId === "WL-SUP03" &&
+            !selectedChange &&
+            !selectedCorrection ? (
+              <section className="surface governance-command-panel">
+                <ShieldCheck size={24} weight="duotone" aria-hidden="true" />
+                <h2>当前队列已处理</h2>
+                <p>新的安装变更或资料更正提交后会出现在这里。</p>
+              </section>
+            ) : null}
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SupervisorApprovalWorkspace({
+  sandbox,
+  onOpenRoleSwitcher,
+}: {
+  sandbox: SandboxResponse;
+  onOpenRoleSwitcher(): void;
+}) {
+  const [tab, setTab] = useState<"governance" | "membership">("governance");
+  return (
+    <div className="supervisor-approval-workspace">
+      <div className="governance-tabs" role="tablist" aria-label="主管审批类别">
+        <button
+          className={tab === "governance" ? "is-active" : undefined}
+          type="button"
+          role="tab"
+          aria-selected={tab === "governance"}
+          onClick={() => setTab("governance")}
+        >
+          范围与资料
+        </button>
+        <button
+          className={tab === "membership" ? "is-active" : undefined}
+          type="button"
+          role="tab"
+          aria-selected={tab === "membership"}
+          onClick={() => setTab("membership")}
+        >
+          客户成员邀请
+        </button>
+      </div>
+      {tab === "governance" ? (
+        <ChangeGovernanceWorkspace sandbox={sandbox} screenId="WL-SUP03" />
+      ) : (
+        <MembershipWorkspace
+          sandbox={sandbox}
+          customerKey="qingcheng-yunqili"
+          screenId="WL-SUP03"
+          onOpenRoleSwitcher={onOpenRoleSwitcher}
+        />
+      )}
+    </div>
+  );
+}

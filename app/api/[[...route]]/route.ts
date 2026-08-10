@@ -103,6 +103,16 @@ const lazyStore: SandboxStore = {
     databaseStore().getInstallationProjectSchedulingOptions(input),
   executeInstallationProjectCommand: (input) =>
     databaseStore().executeInstallationProjectCommand(input),
+  createInstallationChange: (input) =>
+    databaseStore().createInstallationChange(input),
+  listInstallationChanges: (input) =>
+    databaseStore().listInstallationChanges(input),
+  executeInstallationChangeCommand: (input) =>
+    databaseStore().executeInstallationChangeCommand(input),
+  createDataCorrection: (input) => databaseStore().createDataCorrection(input),
+  listDataCorrections: (input) => databaseStore().listDataCorrections(input),
+  executeDataCorrectionCommand: (input) =>
+    databaseStore().executeDataCorrectionCommand(input),
   getSurveySchedulingOptions: (input) =>
     databaseStore().getSurveySchedulingOptions(input),
   scheduleSurveyTask: (input) => databaseStore().scheduleSurveyTask(input),

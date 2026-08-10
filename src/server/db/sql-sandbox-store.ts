@@ -6,15 +6,21 @@ import {
   consumePortalInvitationPermitStatement,
   consumeWritePermitStatement,
   convertLeadStatement,
+  createDataCorrectionStatement,
+  createInstallationChangeStatement,
   createLeadStatement,
   createPortalInvitationStatement,
   customerPortalAccessFromResult,
   deactivatePortalMembershipStatement,
   customerDetailFromResult,
   customerListFromResult,
+  dataCorrectionCommandFromResult,
+  dataCorrectionListFromResult,
   currentSandboxStatement,
   executeCommandStatement,
+  executeDataCorrectionCommandStatement,
   executeInstallationContractCommandStatement,
+  executeInstallationChangeCommandStatement,
   executeInstallationProjectCommandStatement,
   executeLeadCommandStatement,
   getCustomerStatement,
@@ -35,7 +41,9 @@ import {
   listLeadsStatement,
   listCustomersStatement,
   listInstallationContractsStatement,
+  listInstallationChangesStatement,
   listInstallationProjectsStatement,
+  listDataCorrectionsStatement,
   listObjectsStatement,
   listSurveyTasksStatement,
   listSurveyAttachmentsStatement,
@@ -53,6 +61,8 @@ import {
   installationContractCommandFromResult,
   installationContractDraftFromResult,
   installationContractListFromResult,
+  installationChangeCommandFromResult,
+  installationChangeListFromResult,
   installationProjectCommandFromResult,
   installationProjectFromResult,
   installationProjectListFromResult,
@@ -513,6 +523,66 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return installationProjectCommandFromResult(
           await execute(executeInstallationProjectCommandStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async createInstallationChange(input) {
+      try {
+        return installationChangeCommandFromResult(
+          await execute(createInstallationChangeStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listInstallationChanges(input) {
+      try {
+        return installationChangeListFromResult(
+          await execute(listInstallationChangesStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async executeInstallationChangeCommand(input) {
+      try {
+        return installationChangeCommandFromResult(
+          await execute(executeInstallationChangeCommandStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async createDataCorrection(input) {
+      try {
+        return dataCorrectionCommandFromResult(
+          await execute(createDataCorrectionStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listDataCorrections(input) {
+      try {
+        return dataCorrectionListFromResult(
+          await execute(listDataCorrectionsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async executeDataCorrectionCommand(input) {
+      try {
+        return dataCorrectionCommandFromResult(
+          await execute(executeDataCorrectionCommandStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

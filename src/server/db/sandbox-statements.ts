@@ -3,6 +3,11 @@ import { Buffer } from "node:buffer";
 import { sql } from "drizzle-orm";
 
 import {
+  DataCorrectionAccessForbiddenError,
+  DataCorrectionIdempotencyMismatchError,
+  DataCorrectionNotFoundError,
+  DataCorrectionStateInvalidError,
+  DataCorrectionTargetInvalidError,
   LastPortalAdministratorError,
   InstallationContractAccessForbiddenError,
   InstallationContractIdempotencyMismatchError,
@@ -10,6 +15,10 @@ import {
   InstallationContractNotFoundError,
   InstallationContractStateInvalidError,
   InstallationContractSurveyInvalidError,
+  InstallationChangeAccessForbiddenError,
+  InstallationChangeIdempotencyMismatchError,
+  InstallationChangeNotFoundError,
+  InstallationChangeStateInvalidError,
   InstallationDeviceModelInvalidError,
   InstallationDeviceQuantityExceededError,
   InstallationDeviceSerialConflictError,
@@ -49,11 +58,15 @@ import type {
   CustomerPortalAccess,
   CustomerDetail,
   CustomerList,
+  DataCorrectionCommandResult,
+  DataCorrectionList,
   DemoCommandResult,
   DemoMode,
   InstallationContractDetail,
   InstallationContractCommandResult,
   InstallationContractList,
+  InstallationChangeCommandResult,
+  InstallationChangeList,
   InstallationProject,
   InstallationProjectCommandResult,
   InstallationProjectList,
@@ -240,6 +253,120 @@ export function executeInstallationProjectCommandStatement(
       ${input.sessionTokenHash},
       ${input.identityRevision},
       ${input.projectId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.commandKey},
+      ${JSON.stringify(input.payload)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function createInstallationChangeStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["createInstallationChange"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.create_installation_change(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.projectId}::uuid,
+      ${input.expectedProjectVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.proposedModel},
+      ${input.proposedQuantity},
+      ${input.proposedLocation},
+      ${input.reason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function listInstallationChangesStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+}) {
+  return sql`
+    select payload
+    from app.list_installation_changes(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash}
+    )
+  `;
+}
+
+export function executeInstallationChangeCommandStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["executeInstallationChangeCommand"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.execute_installation_change_command(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.changeId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.commandKey},
+      ${JSON.stringify(input.payload)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function createDataCorrectionStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["createDataCorrection"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.create_data_correction(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.targetType},
+      ${input.customerKey},
+      ${input.siteId}::uuid,
+      ${input.expectedProjectionVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.newValue},
+      ${input.reason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function listDataCorrectionsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+}) {
+  return sql`
+    select payload
+    from app.list_data_corrections(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash}
+    )
+  `;
+}
+
+export function executeDataCorrectionCommandStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["executeDataCorrectionCommand"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.execute_data_correction_command(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.correctionId}::uuid,
       ${input.expectedVersion},
       ${input.idempotencyKey}::uuid,
       ${input.commandKey},
@@ -1347,6 +1474,104 @@ export function installationProjectCommandFromResult(
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at ?? new Date(0)),
   };
+}
+
+function throwInstallationChangeError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_INSTALLATION_CHANGE_NOT_FOUND") {
+    throw new InstallationChangeNotFoundError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN") {
+    throw new InstallationChangeAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CHANGE_STATE_INVALID") {
+    throw new InstallationChangeStateInvalidError();
+  }
+  if (errorCode === "WEILU_INSTALLATION_CHANGE_IDEMPOTENCY_MISMATCH") {
+    throw new InstallationChangeIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  throw new Error(`未知的安装变更错误：${errorCode}`);
+}
+
+export function installationChangeCommandFromResult(
+  result: unknown,
+): InstallationChangeCommandResult {
+  const row = (result as { rows?: RawInstallationContractMutationRow[] })
+    .rows?.[0];
+  if (!row) throw new InstallationChangeNotFoundError();
+  throwInstallationChangeError(row.error_code);
+  const snapshot = jsonValue<
+    Pick<InstallationChangeCommandResult, "change" | "project">
+  >(
+    row.result_snapshot as
+      string | Pick<InstallationChangeCommandResult, "change" | "project">,
+  );
+  return {
+    ...snapshot,
+    project: snapshot.project ?? null,
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at ?? new Date(0)),
+  };
+}
+
+export function installationChangeListFromResult(
+  result: unknown,
+): InstallationChangeList {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("安装变更列表查询没有返回结果");
+  return jsonValue(row.payload) as InstallationChangeList;
+}
+
+function throwDataCorrectionError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_DATA_CORRECTION_NOT_FOUND") {
+    throw new DataCorrectionNotFoundError();
+  }
+  if (errorCode === "WEILU_DATA_CORRECTION_ACCESS_FORBIDDEN") {
+    throw new DataCorrectionAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_DATA_CORRECTION_STATE_INVALID") {
+    throw new DataCorrectionStateInvalidError();
+  }
+  if (errorCode === "WEILU_DATA_CORRECTION_TARGET_INVALID") {
+    throw new DataCorrectionTargetInvalidError();
+  }
+  if (errorCode === "WEILU_DATA_CORRECTION_IDEMPOTENCY_MISMATCH") {
+    throw new DataCorrectionIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  throw new Error(`未知的资料更正错误：${errorCode}`);
+}
+
+export function dataCorrectionCommandFromResult(
+  result: unknown,
+): DataCorrectionCommandResult {
+  const row = (result as { rows?: RawInstallationContractMutationRow[] })
+    .rows?.[0];
+  if (!row) throw new DataCorrectionNotFoundError();
+  throwDataCorrectionError(row.error_code);
+  const snapshot = jsonValue<Pick<DataCorrectionCommandResult, "correction">>(
+    row.result_snapshot as
+      string | Pick<DataCorrectionCommandResult, "correction">,
+  );
+  return {
+    ...snapshot,
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at ?? new Date(0)),
+  };
+}
+
+export function dataCorrectionListFromResult(
+  result: unknown,
+): DataCorrectionList {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("资料更正列表查询没有返回结果");
+  return jsonValue(row.payload) as DataCorrectionList;
 }
 
 export function surveyTaskListFromResult(result: unknown): SurveyTaskList {

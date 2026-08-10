@@ -2412,6 +2412,752 @@ small {
   }
 }
 
+/* Ticket 11 — installation changes and governed data corrections */
+.supervisor-approval-workspace,
+.governance-workspace {
+  display: grid;
+  gap: 18px;
+}
+
+.governance-tabs {
+  display: flex;
+  gap: 0;
+  width: fit-content;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+
+.governance-tabs button {
+  min-height: 44px;
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  padding: 9px 16px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 750;
+  background: transparent;
+}
+
+.governance-tabs button:last-child {
+  border-right: 0;
+}
+
+.governance-tabs button.is-active {
+  color: var(--clay-dark);
+  background: var(--clay-soft);
+  box-shadow: inset 0 -3px 0 var(--clay);
+}
+
+.governance-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 20px;
+}
+
+.governance-page-header h1 {
+  margin: 2px 0 7px;
+  font-family: var(--font-display), serif;
+  font-size: clamp(30px, 3vw, 46px);
+  line-height: 1.08;
+}
+
+.governance-page-header p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.governance-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.governance-summary > span {
+  display: grid;
+  min-width: 0;
+  min-height: 104px;
+  align-content: center;
+  gap: 5px;
+  border-right: 1px solid var(--line);
+  padding: 15px 18px;
+}
+
+.governance-summary > span:last-child {
+  border-right: 0;
+}
+
+.governance-summary small,
+.governance-summary em {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.governance-summary strong {
+  font-family: var(--font-display), serif;
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 760;
+}
+
+.governance-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(310px, 0.76fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.governance-main-column,
+.governance-side-column {
+  display: grid;
+  gap: 18px;
+}
+
+.governance-side-column {
+  position: sticky;
+  top: 82px;
+}
+
+.governance-queue,
+.governance-record-detail,
+.governance-command-panel,
+.governance-decision-panel,
+.governance-no-project {
+  padding: 21px;
+}
+
+.governance-section-heading,
+.governance-record-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.governance-section-heading {
+  margin-bottom: 15px;
+}
+
+.governance-section-heading h2,
+.governance-record-header h2,
+.governance-command-panel h2,
+.governance-decision-panel h2,
+.governance-no-project h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-display), serif;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.governance-record-header p {
+  max-width: 680px;
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.governance-record-list {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.governance-record-list > button {
+  display: grid;
+  min-height: 80px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 8px;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+}
+
+.governance-record-list > button:hover,
+.governance-record-list > button.is-active {
+  background: var(--surface-2);
+}
+
+.governance-record-list > button.is-active {
+  box-shadow: inset 4px 0 0 var(--clay);
+}
+
+.governance-record-list > button > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.governance-record-list small,
+.governance-record-list em {
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.governance-record-list strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.governance-empty-records {
+  display: grid;
+  min-height: 128px;
+  place-items: center;
+  align-content: center;
+  gap: 5px;
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+  text-align: center;
+  background: var(--surface-2);
+}
+
+.governance-empty-records svg {
+  color: var(--clay);
+}
+
+.governance-empty-records small {
+  max-width: 360px;
+}
+
+.governance-comparison {
+  display: grid;
+  margin-top: 19px;
+  border: 1px solid var(--line);
+}
+
+.governance-comparison > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.55fr) repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.governance-comparison > div:last-child {
+  border-bottom: 0;
+}
+
+.governance-comparison > div:first-child {
+  color: var(--muted);
+  font-size: 10px;
+  background: var(--surface-2);
+}
+
+.governance-comparison b,
+.governance-comparison strong,
+.governance-comparison span {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  border-right: 1px solid var(--line);
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+
+.governance-comparison b:last-child,
+.governance-comparison span:last-child {
+  border-right: 0;
+}
+
+.governance-comparison strong {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.governance-comparison span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.governance-comparison span.is-changed {
+  color: var(--clay-dark);
+  font-weight: 750;
+  background: var(--clay-soft);
+}
+
+.governance-decision-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+  border: 1px solid var(--line);
+}
+
+.governance-decision-grid > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  padding: 13px;
+}
+
+.governance-decision-grid > span:last-child {
+  border-right: 0;
+}
+
+.governance-decision-grid small,
+.governance-decision-grid em {
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.governance-decision-grid strong {
+  font-size: 13px;
+}
+
+.governance-trace {
+  display: grid;
+  gap: 13px;
+  margin-top: 16px;
+  border-left: 4px solid var(--clay);
+  padding: 14px 16px;
+  background: var(--surface-2);
+}
+
+.governance-trace > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.governance-trace > div > svg {
+  flex: none;
+  color: var(--clay);
+}
+
+.governance-trace > div > span {
+  display: grid;
+  gap: 3px;
+}
+
+.governance-trace small,
+.governance-trace p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.governance-trace ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.governance-trace li {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.governance-trace time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.governance-value-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-top: 19px;
+}
+
+.governance-value-change > span {
+  display: grid;
+  min-height: 98px;
+  align-content: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  padding: 14px;
+  background: var(--surface-2);
+}
+
+.governance-value-change > span:last-child {
+  border-color: #d9b69f;
+  background: var(--clay-soft);
+}
+
+.governance-value-change small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.governance-value-change strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.governance-value-change > svg {
+  color: var(--clay);
+}
+
+.governance-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 16px 0 0;
+  border: 1px solid var(--line);
+}
+
+.governance-facts > div {
+  display: grid;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  padding: 12px;
+}
+
+.governance-facts > div:last-child {
+  border-right: 0;
+}
+
+.governance-facts dt {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.governance-facts dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.governance-command-panel,
+.governance-decision-panel {
+  border-top: 4px solid var(--clay);
+}
+
+.governance-command-panel > label,
+.governance-decision-panel > label {
+  display: grid;
+  gap: 7px;
+  margin-top: 13px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.governance-command-panel input,
+.governance-command-panel select,
+.governance-command-panel textarea,
+.governance-decision-panel textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--surface);
+  resize: vertical;
+}
+
+.governance-command-panel input[readonly] {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.governance-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 0.54fr;
+  gap: 12px;
+}
+
+.governance-form-grid > label {
+  display: grid;
+  gap: 7px;
+  margin-top: 13px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.governance-command-effect {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: var(--surface-2);
+}
+
+.governance-command-effect.is-warning {
+  border-color: #d9a58d;
+  background: var(--danger-soft);
+}
+
+.governance-command-effect > svg {
+  flex: none;
+  color: var(--clay);
+}
+
+.governance-command-effect > span {
+  display: grid;
+  gap: 3px;
+}
+
+.governance-command-effect small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.governance-command-panel > button {
+  width: 100%;
+}
+
+.governance-decision-panel h2 {
+  margin: 4px 0 0;
+}
+
+.governance-decision-panel ul {
+  display: grid;
+  gap: 0;
+  margin: 15px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.governance-decision-panel li {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.governance-decision-actions {
+  display: grid;
+  grid-template-columns: 0.8fr 1fr;
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.governance-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid #d9a58d;
+  padding: 12px 14px;
+  color: var(--danger-dark);
+  background: var(--danger-soft);
+}
+
+.governance-error > span {
+  display: grid;
+  gap: 3px;
+}
+
+.governance-error small {
+  color: var(--muted);
+}
+
+.governance-loading {
+  display: flex;
+  min-height: 180px;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.governance-loading svg {
+  color: var(--clay);
+}
+
+.governance-no-project {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  border-top: 4px solid var(--clay);
+}
+
+.governance-no-project > svg {
+  color: var(--clay);
+}
+
+.governance-no-project p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+@media (max-width: 1080px) {
+  .governance-layout {
+    grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.85fr);
+  }
+
+  .governance-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .governance-facts > div:nth-child(2) {
+    border-right: 0;
+  }
+
+  .governance-facts > div:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 900px) {
+  .governance-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .governance-side-column {
+    position: static;
+  }
+
+  .governance-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .governance-summary > span:nth-child(2) {
+    border-right: 0;
+  }
+
+  .governance-summary > span:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 760px) {
+  .supervisor-approval-workspace,
+  .governance-workspace {
+    gap: 14px;
+    padding-bottom: 88px;
+  }
+
+  .governance-tabs {
+    width: 100%;
+  }
+
+  .governance-tabs button {
+    flex: 1;
+  }
+
+  .governance-page-header,
+  .governance-section-heading,
+  .governance-record-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .governance-page-header h1 {
+    font-size: 29px;
+  }
+
+  .governance-summary > span {
+    min-height: 88px;
+    padding: 12px;
+  }
+
+  .governance-summary strong {
+    font-size: 18px;
+  }
+
+  .governance-queue,
+  .governance-record-detail,
+  .governance-command-panel,
+  .governance-decision-panel,
+  .governance-no-project {
+    padding: 16px;
+  }
+
+  .governance-comparison > div {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .governance-comparison > div:first-child {
+    display: none;
+  }
+
+  .governance-comparison strong {
+    grid-row: 1 / span 2;
+  }
+
+  .governance-comparison span {
+    min-height: 42px;
+    border-right: 0;
+  }
+
+  .governance-comparison span:nth-child(2)::before,
+  .governance-comparison span:nth-child(3)::before {
+    margin-right: 7px;
+    color: var(--muted);
+    font-size: 9px;
+    font-weight: 500;
+  }
+
+  .governance-comparison span:nth-child(2)::before {
+    content: "原";
+  }
+
+  .governance-comparison span:nth-child(3)::before {
+    content: "新";
+  }
+
+  .governance-decision-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .governance-decision-grid > span {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .governance-decision-grid > span:last-child {
+    border-bottom: 0;
+  }
+
+  .governance-value-change {
+    grid-template-columns: 1fr;
+  }
+
+  .governance-value-change > svg {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+
+  .governance-value-change > span {
+    min-height: 78px;
+  }
+
+  .governance-form-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .governance-no-project {
+    grid-template-columns: auto 1fr;
+  }
+
+  .governance-no-project > button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
 /* Ticket 09 · 安装项目与设备测试账本 */
 .installation-workspace {
   --installation-rule: #cec3b6;

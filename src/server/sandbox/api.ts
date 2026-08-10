@@ -26,6 +26,11 @@ import {
   CommandIdempotencyMismatchError,
   CustomerAccessForbiddenError,
   CustomerAssociationInvalidError,
+  DataCorrectionAccessForbiddenError,
+  DataCorrectionIdempotencyMismatchError,
+  DataCorrectionNotFoundError,
+  DataCorrectionStateInvalidError,
+  DataCorrectionTargetInvalidError,
   IdentityRevisionMismatchError,
   InstallationContractAccessForbiddenError,
   InstallationContractIdempotencyMismatchError,
@@ -33,6 +38,10 @@ import {
   InstallationContractNotFoundError,
   InstallationContractStateInvalidError,
   InstallationContractSurveyInvalidError,
+  InstallationChangeAccessForbiddenError,
+  InstallationChangeIdempotencyMismatchError,
+  InstallationChangeNotFoundError,
+  InstallationChangeStateInvalidError,
   InstallationDeviceModelInvalidError,
   InstallationDeviceQuantityExceededError,
   InstallationDeviceSerialConflictError,
@@ -469,6 +478,85 @@ const installationProjectCommandKey = z.enum([
   "cancel",
   "record-disposition",
 ]);
+
+const createInstallationChangeBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    projectId: z.uuid(),
+    expectedProjectVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    proposedModel: z.string().trim().min(1).max(80),
+    proposedQuantity: z.int().positive().max(1000),
+    proposedLocation: z.string().trim().min(2).max(240),
+    reason: z.string().trim().min(4).max(800),
+  })
+  .strict();
+
+const installationChangeCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const installationChangeRejectionBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    reason: z.string().trim().min(4).max(800),
+  })
+  .strict();
+
+const installationChangeSurveyBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    surveyVersionId: z.uuid(),
+  })
+  .strict();
+
+const installationChangeCommandKey = z.enum([
+  "customer-confirm",
+  "customer-reject",
+  "supervisor-approve",
+  "supervisor-reject",
+  "link-survey",
+]);
+
+const createDataCorrectionBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    targetType: z.enum(["customer_name", "site_address"]),
+    customerKey: z.string().regex(/^[a-z0-9-]{3,80}$/),
+    siteId: z.uuid().nullable(),
+    expectedProjectionVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    newValue: z.string().trim().min(2).max(240),
+    reason: z.string().trim().min(4).max(800),
+  })
+  .strict();
+
+const dataCorrectionCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const dataCorrectionRejectionBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    reason: z.string().trim().min(4).max(800),
+  })
+  .strict();
+
+const dataCorrectionCommandKey = z.enum(["approve", "reject"]);
 
 const installationProjectCommandBase = {
   identityRevision: z.int().positive(),
@@ -960,6 +1048,59 @@ function installationProjectDomainError(error: unknown) {
   }
   if (error instanceof InstallationProjectNotFoundError) {
     return jsonError(404, "installation_project_not_found", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
+function installationChangeDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ObjectVersionMismatchError) {
+    return jsonError(409, "version_conflict", error.message);
+  }
+  if (error instanceof InstallationChangeIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof InstallationChangeStateInvalidError) {
+    return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof InstallationChangeAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof InstallationChangeNotFoundError) {
+    return jsonError(404, "installation_change_not_found", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
+function dataCorrectionDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ObjectVersionMismatchError) {
+    return jsonError(409, "version_conflict", error.message);
+  }
+  if (error instanceof DataCorrectionIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof DataCorrectionStateInvalidError) {
+    return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof DataCorrectionTargetInvalidError) {
+    return jsonError(422, "invalid_correction_target", error.message);
+  }
+  if (error instanceof DataCorrectionAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof DataCorrectionNotFoundError) {
+    return jsonError(404, "data_correction_not_found", error.message);
   }
   if (error instanceof SandboxNotFoundError) {
     return jsonError(404, "sandbox_not_found", error.message);
@@ -2792,6 +2933,348 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "installation_contract_command_failed",
             message: "安装合同命令暂时无法提交",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.get("/data-corrections", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listDataCorrections({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dataCorrectionDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("data_correction_list_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "data_correction_list_failed",
+          message: "暂时无法读取资料更正列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/data-corrections", async (c) => {
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源资料更正提议",
+        csrf: "资料更正提议请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = createDataCorrectionBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "资料更正提议载荷无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.createDataCorrection({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = dataCorrectionDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("data_correction_create_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "data_correction_create_failed",
+          message: "资料更正提议暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/data-corrections/:correctionId/commands/:commandKey",
+    async (c) => {
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源资料更正决定",
+          csrf: "资料更正决定请求校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const correctionId = z.uuid().safeParse(c.req.param("correctionId"));
+      const commandKey = dataCorrectionCommandKey.safeParse(
+        c.req.param("commandKey"),
+      );
+      const parsed = (
+        commandKey.success && commandKey.data === "reject"
+          ? dataCorrectionRejectionBody
+          : dataCorrectionCommandBody
+      ).safeParse(context.json);
+      if (!correctionId.success || !commandKey.success || !parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "资料更正决定载荷无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const {
+          expectedVersion,
+          idempotencyKey,
+          identityRevision,
+          ...payload
+        } = parsed.data;
+        const result = await options.sandboxStore.executeDataCorrectionCommand({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          identityRevision,
+          correctionId: correctionId.data,
+          expectedVersion,
+          idempotencyKey,
+          commandKey: commandKey.data,
+          payload,
+          now: (options.now?.() ?? new Date()).toISOString(),
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        const domainResponse = dataCorrectionDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("data_correction_command_failed", {
+          correlationId,
+          commandKey: commandKey.data,
+          error,
+        });
+        return c.json(
+          {
+            error: "data_correction_command_failed",
+            message: "资料更正决定暂时无法提交，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.get("/installation-changes", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listInstallationChanges({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = installationChangeDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("installation_change_list_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_change_list_failed",
+          message: "暂时无法读取安装变更列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/installation-changes", async (c) => {
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源安装变更提议",
+        csrf: "安装变更提议请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = createInstallationChangeBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "安装变更提议载荷无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.createInstallationChange({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = installationChangeDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("installation_change_create_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "installation_change_create_failed",
+          message: "安装变更提议暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/installation-changes/:changeId/commands/:commandKey",
+    async (c) => {
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源安装变更决定",
+          csrf: "安装变更决定请求校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const changeId = z.uuid().safeParse(c.req.param("changeId"));
+      const commandKey = installationChangeCommandKey.safeParse(
+        c.req.param("commandKey"),
+      );
+      const parsed = (
+        commandKey.success && commandKey.data === "link-survey"
+          ? installationChangeSurveyBody
+          : commandKey.success && commandKey.data.endsWith("-reject")
+            ? installationChangeRejectionBody
+            : installationChangeCommandBody
+      ).safeParse(context.json);
+      if (!changeId.success || !commandKey.success || !parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "安装变更决定载荷无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const {
+          expectedVersion,
+          idempotencyKey,
+          identityRevision,
+          ...payload
+        } = parsed.data;
+        const result =
+          await options.sandboxStore.executeInstallationChangeCommand({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            identityRevision,
+            changeId: changeId.data,
+            expectedVersion,
+            idempotencyKey,
+            commandKey: commandKey.data,
+            payload,
+            now: (options.now?.() ?? new Date()).toISOString(),
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        const domainResponse = installationChangeDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("installation_change_command_failed", {
+          correlationId,
+          commandKey: commandKey.data,
+          error,
+        });
+        return c.json(
+          {
+            error: "installation_change_command_failed",
+            message: "安装变更决定暂时无法提交，请安全重试",
             correlationId,
           },
           503,

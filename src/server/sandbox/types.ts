@@ -213,6 +213,7 @@ export type CustomerRecord = {
   customerType: CustomerType;
   displayName: string;
   registrationNumber: string | null;
+  projectionVersion: number;
   createdAt: string;
 };
 
@@ -233,6 +234,7 @@ export type CustomerSite = {
   name: string;
   region: string;
   address: string;
+  projectionVersion: number;
   createdAt: string;
 };
 
@@ -748,6 +750,119 @@ export type InstallationProjectCommandResult = {
   completedAt: string;
 };
 
+export type InstallationChangeDecision = {
+  decision: "approved" | "rejected";
+  reason: string | null;
+  identityKey: string;
+  displayName: string;
+  decidedAt: string;
+};
+
+export type InstallationChange = {
+  id: string;
+  reference: string;
+  project: {
+    id: string;
+    reference: string;
+    customerKey: string;
+    siteId: string;
+  };
+  stateVersion: number;
+  status: "pending" | "approved" | "rejected";
+  originalContractVersionId: string;
+  originalScope: {
+    productModel: string;
+    quantity: number;
+    location: string;
+  };
+  proposedScope: {
+    productModel: string;
+    quantity: number;
+    location: string;
+  };
+  reason: string;
+  affectedObjects: Array<{
+    type: "installation_project" | "installation_contract_version" | "site";
+    id: string;
+    reference?: string;
+  }>;
+  requiresReinspection: boolean;
+  surveyRelationship: {
+    originalVersion: SurveyVersion;
+    replacementVersion: SurveyVersion | null;
+  };
+  decisions: {
+    customer: InstallationChangeDecision | null;
+    supervisor: InstallationChangeDecision | null;
+  };
+  proposedBy: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+  };
+  proposedAt: string;
+  finalizedAt: string | null;
+  events: Array<{
+    id: string;
+    eventKey: string;
+    summary: string;
+    actorKey: string | null;
+    occurredAt: string;
+  }>;
+};
+
+export type InstallationChangeCommandResult = {
+  change: InstallationChange;
+  project: InstallationProject | null;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type InstallationChangeList = { changes: InstallationChange[] };
+
+export type DataCorrection = {
+  id: string;
+  reference: string;
+  targetType: "customer_name" | "site_address";
+  customerKey: string;
+  siteId: string | null;
+  targetProjectionVersion: number;
+  stateVersion: number;
+  status: "pending" | "approved" | "rejected";
+  originalValue: string;
+  newValue: string;
+  reason: string;
+  affectedScope: string[];
+  proposedBy: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+  };
+  proposedAt: string;
+  approvedBy: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+  } | null;
+  approvedAt: string | null;
+  rejectionReason: string | null;
+  events: Array<{
+    id: string;
+    eventKey: string;
+    summary: string;
+    actorKey: string;
+    occurredAt: string;
+  }>;
+};
+
+export type DataCorrectionCommandResult = {
+  correction: DataCorrection;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type DataCorrectionList = { corrections: DataCorrection[] };
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -1018,6 +1133,62 @@ export interface SandboxStore {
     payload: Record<string, unknown>;
     now: string;
   }): Promise<InstallationProjectCommandResult>;
+  createInstallationChange(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    projectId: string;
+    expectedProjectVersion: number;
+    idempotencyKey: string;
+    proposedModel: string;
+    proposedQuantity: number;
+    proposedLocation: string;
+    reason: string;
+    now: string;
+  }): Promise<InstallationChangeCommandResult>;
+  listInstallationChanges(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+  }): Promise<InstallationChangeList>;
+  executeInstallationChangeCommand(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    changeId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    commandKey: string;
+    payload: Record<string, unknown>;
+    now: string;
+  }): Promise<InstallationChangeCommandResult>;
+  createDataCorrection(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    targetType: "customer_name" | "site_address";
+    customerKey: string;
+    siteId: string | null;
+    expectedProjectionVersion: number;
+    idempotencyKey: string;
+    newValue: string;
+    reason: string;
+    now: string;
+  }): Promise<DataCorrectionCommandResult>;
+  listDataCorrections(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+  }): Promise<DataCorrectionList>;
+  executeDataCorrectionCommand(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    correctionId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    commandKey: "approve" | "reject";
+    payload: Record<string, unknown>;
+    now: string;
+  }): Promise<DataCorrectionCommandResult>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -1397,6 +1568,69 @@ export class InstallationProjectTechnicalIncompleteError extends Error {
   constructor() {
     super("强制设备测试或项目级检查尚未全部通过，项目技术未完成");
     this.name = "InstallationProjectTechnicalIncompleteError";
+  }
+}
+
+export class InstallationChangeAccessForbiddenError extends Error {
+  constructor(message = "当前身份不能代替另一方处理安装变更") {
+    super(message);
+    this.name = "InstallationChangeAccessForbiddenError";
+  }
+}
+
+export class InstallationChangeNotFoundError extends Error {
+  constructor(message = "安装变更不存在或不在当前身份范围内") {
+    super(message);
+    this.name = "InstallationChangeNotFoundError";
+  }
+}
+
+export class InstallationChangeStateInvalidError extends Error {
+  constructor(message = "安装变更当前状态不允许执行该动作") {
+    super(message);
+    this.name = "InstallationChangeStateInvalidError";
+  }
+}
+
+export class InstallationChangeIdempotencyMismatchError extends Error {
+  constructor(message = "安装变更幂等键已用于不同身份或载荷") {
+    super(message);
+    this.name = "InstallationChangeIdempotencyMismatchError";
+  }
+}
+
+export class DataCorrectionAccessForbiddenError extends Error {
+  constructor(message = "当前身份不能提出或审批资料更正") {
+    super(message);
+    this.name = "DataCorrectionAccessForbiddenError";
+  }
+}
+
+export class DataCorrectionNotFoundError extends Error {
+  constructor(message = "资料更正不存在或不在当前身份范围内") {
+    super(message);
+    this.name = "DataCorrectionNotFoundError";
+  }
+}
+
+export class DataCorrectionStateInvalidError extends Error {
+  constructor(message = "资料更正当前状态不允许执行该动作") {
+    super(message);
+    this.name = "DataCorrectionStateInvalidError";
+  }
+}
+
+export class DataCorrectionTargetInvalidError extends Error {
+  constructor(message = "资料更正目标无效或站点尚未交付") {
+    super(message);
+    this.name = "DataCorrectionTargetInvalidError";
+  }
+}
+
+export class DataCorrectionIdempotencyMismatchError extends Error {
+  constructor(message = "资料更正幂等键已用于不同身份或载荷") {
+    super(message);
+    this.name = "DataCorrectionIdempotencyMismatchError";
   }
 }
 

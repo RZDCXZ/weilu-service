@@ -29,6 +29,10 @@ import { InstallationAcceptanceWorkspace } from "@/components/customer/installat
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
+import {
+  ChangeGovernanceWorkspace,
+  SupervisorApprovalWorkspace,
+} from "@/components/governance/change-governance-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { SurveyWorkspace } from "@/components/surveys/survey-workspace";
 import { Badge } from "@/components/ui/badge";
@@ -94,6 +98,7 @@ const salesNavigation = [
   ["销售工作台", Gauge, "WL-SAL01"],
   ["线索", ClipboardText, "WL-SAL02"],
   ["客户", Users, "WL-SAL05"],
+  ["资料更正", ArrowsClockwise, "WL-SAL12"],
   ["安装合同", FileText, "WL-SAL07"],
   ["服务合同", ShieldCheck, "WL-SAL10"],
   ["安装跟踪", Wrench, "WL-SAL06"],
@@ -104,6 +109,7 @@ const customerAdminNavigation = [
   ["站点与设备", Gauge, "WL-CUS02"],
   ["服务请求详情", Wrench, "WL-CUS05"],
   ["安装合同确认", FileText, "WL-CUS11"],
+  ["安装变更", ArrowsClockwise, "WL-CUS16"],
   ["安装验收", CheckCircle, "WL-CUS12"],
   ["成员", Users, "WL-CUS14"],
 ] as const;
@@ -1012,9 +1018,12 @@ export function SandboxShell({
         "WL-SAL08",
         "WL-SAL09",
         "WL-SAL11",
+        "WL-SAL12",
       ].includes(selectedScreen ?? "")) ||
     (["customer_admin", "customer_operator"].includes(identity.identityKey) &&
-      ["WL-CUS11", "WL-CUS12", "WL-G11"].includes(selectedScreen ?? "")) ||
+      ["WL-CUS11", "WL-CUS12", "WL-CUS16", "WL-G11"].includes(
+        selectedScreen ?? "",
+      )) ||
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "engineer" &&
@@ -1610,11 +1619,23 @@ export function SandboxShell({
             />
           ) : activeScreen === "WL-SUP03" &&
             identity.identityKey === "supervisor" ? (
-            <MembershipWorkspace
+            <SupervisorApprovalWorkspace
               sandbox={sandbox}
-              customerKey="qingcheng-yunqili"
-              screenId="WL-SUP03"
               onOpenRoleSwitcher={() => openSwitcher()}
+            />
+          ) : activeScreen === "WL-SAL12" &&
+            identity.identityKey === "sales" ? (
+            <ChangeGovernanceWorkspace
+              sandbox={sandbox}
+              screenId="WL-SAL12"
+              onNavigate={navigateScreen}
+            />
+          ) : activeScreen === "WL-CUS16" &&
+            identity.identityKey === "customer_admin" ? (
+            <ChangeGovernanceWorkspace
+              sandbox={sandbox}
+              screenId="WL-CUS16"
+              onNavigate={navigateScreen}
             />
           ) : identity.identityKey === "sales" &&
             ["WL-SAL07", "WL-SAL08", "WL-SAL09"].includes(activeScreen) ? (

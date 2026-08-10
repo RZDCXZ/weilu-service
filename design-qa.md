@@ -84,6 +84,47 @@ final result: passed
 
 ---
 
+# Ticket 11 设计 QA
+
+- QA 日期：2026-08-11
+- 视觉方向：方案 1「现场账本」
+- 真实实现：`http://127.0.0.1:3100/sandbox/{sandboxId}?screen=WL-SAL12`、`WL-SUP03`、`WL-CUS16`
+- 浏览器：Codex Desktop 内置浏览器，DPR 1
+- 数据与时间：fresh PostgreSQL、真实同源 API、服务端身份、不可变合同/勘察版本、投影版本与数据库事务；没有前端静态成功开关
+
+## 对照证据
+
+- source visual truth：`product-ui/visual-targets/option-1-field-ledger.png`（1448 × 1086）
+- rendered implementation：`.scratch/design-qa/ticket11-reference-sized-desktop.png`（CSS 视口 1448 × 1086）
+- same-input comparison：`.scratch/design-qa/ticket11-reference-comparison.png`（2896 × 1086，左侧视觉事实、右侧实现）
+- same-state desktop：`.scratch/design-qa/ticket11-customer-change-desktop.png`（CSS 视口 1440 × 1024，光栅 1425 × 1013）
+- same-state mobile：`.scratch/design-qa/ticket11-customer-change-mobile.png`（CSS 视口 390 × 844，光栅 375 × 812）
+- responsive same-input comparison：`.scratch/design-qa/ticket11-responsive-comparison.png`（同一待双方决定安装变更，桌面与移动纵向并置）
+
+最终并排输入确认暖白画布、深墨正文、陶土当前项与主动作、细线账本分隔、低圆角和高密度事实区与批准方向一致。桌面把队列、原值/新值、决定后果和提议表单放在同一决策面；移动端保持同一记录状态、四项摘要、受控队列、原合同对照和底部一级导航，没有隐藏业务约束。
+
+## 结果
+
+- WL-SAL12 通过真实表单提出客户主体名称更正；记录原值、新值、原因、林夏、目标投影版本与受限影响范围，主管批准后当前客户投影更新而历史合同客户名保持原值。
+- WL-SUP03 默认显示范围与资料队列，同时保留原有“客户成员邀请”页签；主管可独立批准/拒绝资料更正与安装变更，页面不提供客户管理员代办入口。
+- WL-CUS16 在无安装项目时引导先确认合同；项目建立后可提出型号、数量、位置与原因，系统在输入阶段提示是否触发复勘，提交后分别显示客户管理员、主管和复勘三个决定维度。
+- 浏览器主路径完成销售提议 → 主管批准资料更正，以及客户确认合同 → 提出安装数量 4→3 → 客户管理员确认 → 主管批准；最终页面仍并列显示原合同 4 台和当前范围 3 台。
+- 真实 PostgreSQL 集成测试覆盖双方任意顺序、角色不可代办、客户操作员 403、拒绝、复勘新旧版本链、陈旧版本、并发决定、资料历史保护、已交付站点限制、事务回滚，以及批准范围对后续设备登记数量的实际约束。
+- 1440 × 1024 与 390 × 844 使用同一沙箱、同一 ICH 记录和同一“待双方决定”状态；移动端主操作增加底部安全留白后不再被固定导航遮挡。
+
+## 修复迭代
+
+1. [P1] 首轮 390 × 844 核验中，位于长表单末尾的“提交安装变更”会滚入固定底部导航下方，指针操作命中相邻导航项。
+   - 修复：移动端治理工作区增加 88 px 底部安全留白，使浏览器可把正式提交动作完整滚入可交互区域。
+   - 复核：相同表单以普通指针点击成功创建 `ICH-20260811-001`，URL 保持 `WL-CUS16`，随后可完成客户与主管两次独立决定。
+2. [P2] 主管既有 WL-SUP03 已承载恢复管理员邀请，直接替换会丢失既有审批能力。
+   - 修复：增加“范围与资料 / 客户成员邀请”双页签，默认进入票据 11 队列，原成员恢复流程原样复用。
+   - 复核：浏览器在同一主管页面可切换两类审批；后端权限和各自组件状态彼此独立。
+
+final result: passed
+
+---
+
 # Ticket 09 设计 QA
 
 - QA 日期：2026-08-10
