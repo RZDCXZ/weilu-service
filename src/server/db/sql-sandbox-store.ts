@@ -3,15 +3,23 @@ import type { SQL } from "drizzle-orm";
 import {
   commandResultFromResult,
   consumeWritePermitStatement,
+  convertLeadStatement,
   createLeadStatement,
+  customerDetailFromResult,
+  customerListFromResult,
   currentSandboxStatement,
   executeCommandStatement,
   executeLeadCommandStatement,
+  getCustomerStatement,
   getLeadStatement,
+  getLeadConversionOptionsStatement,
   leadCommandFromResult,
+  leadConversionFromResult,
+  leadConversionOptionsFromResult,
   leadDetailFromResult,
   leadListFromResult,
   listLeadsStatement,
+  listCustomersStatement,
   listObjectsStatement,
   objectListFromResult,
   provisionSandboxStatement,
@@ -25,6 +33,8 @@ import {
 } from "@/src/server/db/sandbox-statements";
 import {
   CommandIdempotencyMismatchError,
+  CustomerAccessForbiddenError,
+  CustomerAssociationInvalidError,
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
@@ -83,6 +93,12 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_LEAD_TRANSITION_INVALID")) {
     throw new LeadTransitionInvalidError();
+  }
+  if (errorChainIncludes(error, "WEILU_CUSTOMER_ACCESS_FORBIDDEN")) {
+    throw new CustomerAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_CUSTOMER_ASSOCIATION_INVALID")) {
+    throw new CustomerAssociationInvalidError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -198,6 +214,46 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return leadCommandFromResult(
           await execute(executeLeadCommandStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async convertLead(input) {
+      try {
+        return leadConversionFromResult(
+          await execute(convertLeadStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getLeadConversionOptions(input) {
+      try {
+        return leadConversionOptionsFromResult(
+          await execute(getLeadConversionOptionsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getCustomer(input) {
+      try {
+        return customerDetailFromResult(
+          await execute(getCustomerStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listCustomers(input) {
+      try {
+        return customerListFromResult(
+          await execute(listCustomersStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

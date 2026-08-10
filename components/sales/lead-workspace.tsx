@@ -25,6 +25,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  CustomerDetailScreen,
+  CustomerListScreen,
+  LeadConversionScreen,
+} from "@/components/sales/customer-workspace";
+import type { LeadConversionResult } from "@/lib/customer-api";
+import {
   normalizeApiError,
   type ApiError,
   type SandboxResponse,
@@ -576,8 +582,8 @@ function LeadFactChain({ detail }: { detail: LeadDetail }) {
     ["当前阶段", stageLabels[detail.lead.stage], true],
     [
       "客户 / 站点",
-      detail.lead.stage === "converted" ? "关联结果需查询" : "待转化",
-      false,
+      detail.lead.stage === "converted" ? "真实关系已建立" : "待转化",
+      detail.lead.stage === "converted",
     ],
     ["勘察版本", "尚未开始", false],
   ] as const;
@@ -608,11 +614,13 @@ function LeadDetailScreen({
   result,
   onBack,
   onCommand,
+  onConvert,
 }: {
   detail: LeadDetail;
   result?: LeadCommandResult;
   onBack(): void;
   onCommand(command: LeadCommandKey): void;
+  onConvert(): void;
 }) {
   const lead = detail.lead;
   const nextStage =
@@ -715,6 +723,9 @@ function LeadDetailScreen({
             </dl>
             {isActiveLead(lead) ? (
               <div className="lead-command-actions" aria-label="线索显式命令">
+                {lead.stage === "qualified" ? (
+                  <Button onClick={onConvert}>转化为客户关系</Button>
+                ) : null}
                 {nextStage ? (
                   <Button
                     variant="secondary"
@@ -1391,12 +1402,15 @@ export function LeadWorkspace({
   sandbox,
   screenId,
   primaryLeadReference,
+  initialCustomerKey,
   onNavigate,
 }: {
   sandbox: SandboxResponse;
-  screenId: "WL-SAL01" | "WL-SAL02" | "WL-SAL03";
+  screenId:
+    "WL-SAL01" | "WL-SAL02" | "WL-SAL03" | "WL-SAL04" | "WL-SAL05" | "WL-SAL06";
   primaryLeadReference: string;
-  onNavigate(screen: "WL-SAL01" | "WL-SAL02" | "WL-SAL03"): void;
+  initialCustomerKey?: string;
+  onNavigate(screen: string, routeState?: { customerKey?: string }): void;
 }) {
   const [filters, setFilters] = useState<LeadFilters>({});
   const [listRevision, setListRevision] = useState(0);
@@ -1411,6 +1425,11 @@ export function LeadWorkspace({
   const [createOpen, setCreateOpen] = useState(false);
   const [activeCommand, setActiveCommand] = useState<LeadCommandKey>();
   const [commandResult, setCommandResult] = useState<LeadCommandResult>();
+  const [conversionResult, setConversionResult] =
+    useState<LeadConversionResult>();
+  const [selectedCustomerKey, setSelectedCustomerKey] = useState(
+    initialCustomerKey ?? "qingcheng-yunqili",
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1433,14 +1452,14 @@ export function LeadWorkspace({
 
   const detailLeadId =
     selectedLeadId ??
-    (screenId === "WL-SAL03" && listState.status === "ready"
+    (["WL-SAL03", "WL-SAL04"].includes(screenId) && listState.status === "ready"
       ? (listState.data.leads.find(
           (lead) => lead.reference === primaryLeadReference,
         )?.id ?? listState.data.leads[0]?.id)
       : undefined);
 
   useEffect(() => {
-    if (screenId !== "WL-SAL03" || !detailLeadId) return;
+    if (!["WL-SAL03", "WL-SAL04"].includes(screenId) || !detailLeadId) return;
     const controller = new AbortController();
     void readLead(detailLeadId, controller.signal)
       .then((data) => setDetailState({ status: "ready", data }))
@@ -1492,6 +1511,16 @@ export function LeadWorkspace({
     refresh();
   };
 
+  const completeConversion = (result: LeadConversionResult) => {
+    setConversionResult(result);
+    setSelectedCustomerKey(result.relationship.customer.key);
+    setCommandResult(undefined);
+    refresh();
+    onNavigate("WL-SAL06", {
+      customerKey: result.relationship.customer.key,
+    });
+  };
+
   let content;
   if (listState.status === "loading") {
     content = (
@@ -1533,6 +1562,25 @@ export function LeadWorkspace({
         onOpen={openLead}
       />
     );
+  } else if (screenId === "WL-SAL05") {
+    content = (
+      <CustomerListScreen
+        onOpen={(customerKey) => {
+          setSelectedCustomerKey(customerKey);
+          setConversionResult(undefined);
+          onNavigate("WL-SAL06", { customerKey });
+        }}
+      />
+    );
+  } else if (screenId === "WL-SAL06") {
+    content = (
+      <CustomerDetailScreen
+        customerKey={selectedCustomerKey}
+        conversionResult={conversionResult}
+        onBack={() => onNavigate("WL-SAL05")}
+        onNavigateContract={() => onNavigate("WL-SAL07")}
+      />
+    );
   } else if (!detailLeadId || detailState.status === "loading") {
     content = (
       <div className="screen-content sales-screen">
@@ -1551,6 +1599,15 @@ export function LeadWorkspace({
         />
       </div>
     );
+  } else if (screenId === "WL-SAL04") {
+    content = (
+      <LeadConversionScreen
+        sandbox={sandbox}
+        detail={detailState.data}
+        onBack={() => onNavigate("WL-SAL03")}
+        onCompleted={completeConversion}
+      />
+    );
   } else {
     content = (
       <LeadDetailScreen
@@ -1558,6 +1615,7 @@ export function LeadWorkspace({
         result={commandResult}
         onBack={() => onNavigate("WL-SAL02")}
         onCommand={setActiveCommand}
+        onConvert={() => onNavigate("WL-SAL04")}
       />
     );
   }

@@ -67,6 +67,11 @@ const lazyStore: SandboxStore = {
   getLead: (input) => databaseStore().getLead(input),
   createLead: (input) => databaseStore().createLead(input),
   executeLeadCommand: (input) => databaseStore().executeLeadCommand(input),
+  convertLead: (input) => databaseStore().convertLead(input),
+  getLeadConversionOptions: (input) =>
+    databaseStore().getLeadConversionOptions(input),
+  getCustomer: (input) => databaseStore().getCustomer(input),
+  listCustomers: (input) => databaseStore().listCustomers(input),
   getObject: (input) => databaseStore().getObject(input),
   executeCommand: (input) => databaseStore().executeCommand(input),
   recordCommandDenial: (input) => databaseStore().recordCommandDenial(input),

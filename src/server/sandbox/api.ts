@@ -22,6 +22,8 @@ import {
 } from "@/src/server/security/session-token";
 import {
   CommandIdempotencyMismatchError,
+  CustomerAccessForbiddenError,
+  CustomerAssociationInvalidError,
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
@@ -140,6 +142,7 @@ const leadCommandKey = z.enum([
   "change-owner",
   "advance-stage",
   "mark-lost",
+  "convert",
 ]);
 
 const leadCommandCommon = {
@@ -181,11 +184,112 @@ const markLeadLostBody = z
   })
   .strict();
 
+const conversionCustomer = z.discriminatedUnion("mode", [
+  z
+    .object({
+      mode: z.literal("new"),
+      customerType: z.enum(["business", "personal"]),
+      displayName: z.string().trim().min(2).max(80),
+      registrationNumber: z.string().trim().min(4).max(80).nullable(),
+    })
+    .strict()
+    .superRefine((customer, context) => {
+      if (
+        (customer.customerType === "business" &&
+          !customer.registrationNumber) ||
+        (customer.customerType === "personal" &&
+          customer.registrationNumber !== null)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "经营客户需要登记号，个人客户不能填写经营登记号",
+        });
+      }
+    }),
+  z
+    .object({
+      mode: z.literal("existing"),
+      customerKey: z.string().regex(/^[a-z0-9-]{3,80}$/),
+    })
+    .strict(),
+]);
+
+const conversionContact = z.discriminatedUnion("mode", [
+  z
+    .object({
+      mode: z.literal("new"),
+      displayName: z.string().trim().min(2).max(40),
+      phone: z.string().trim().min(6).max(32),
+      email: z.email().max(120).nullable(),
+      title: z.string().trim().min(2).max(40).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("existing"),
+      contactId: z.uuid(),
+    })
+    .strict(),
+]);
+
+const conversionSite = z.discriminatedUnion("mode", [
+  z
+    .object({
+      mode: z.literal("new"),
+      name: z.string().trim().min(2).max(80),
+      region: z.string().trim().min(2).max(80),
+      address: z.string().trim().min(4).max(160),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("existing"),
+      siteId: z.uuid(),
+    })
+    .strict(),
+]);
+
+const convertLeadBody = z
+  .object({
+    ...leadCommandCommon,
+    customer: conversionCustomer,
+    contact: conversionContact,
+    site: conversionSite,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.customer.mode === "new" &&
+      (value.contact.mode !== "new" || value.site.mode !== "new")
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "新客户必须同时新建必要联系人和首个站点",
+      });
+    }
+  });
+
+const leadConversionOptionsQuery = z
+  .object({
+    customerName: z.string().trim().min(1).max(80).optional(),
+    contactName: z.string().trim().min(1).max(40).optional(),
+    siteName: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+
+const customerListQuery = z
+  .object({
+    query: z.string().trim().min(1).max(80).optional(),
+    type: z.enum(["business", "personal"]).optional(),
+  })
+  .strict();
+
 const leadCommandBodies = {
   "record-follow-up": recordFollowUpBody,
   "change-owner": changeLeadOwnerBody,
   "advance-stage": advanceLeadStageBody,
   "mark-lost": markLeadLostBody,
+  convert: convertLeadBody,
 } satisfies Record<z.infer<typeof leadCommandKey>, z.ZodType>;
 
 type SandboxApiOptions = {
@@ -343,6 +447,12 @@ function leadWriteDomainError(error: unknown) {
   }
   if (error instanceof LeadOwnerInvalidError) {
     return jsonError(422, "invalid_request", error.message);
+  }
+  if (error instanceof CustomerAssociationInvalidError) {
+    return jsonError(422, "invalid_association", error.message);
+  }
+  if (error instanceof CustomerAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
   }
   if (error instanceof LeadAccessForbiddenError) {
     return jsonError(403, "action_forbidden", error.message);
@@ -1060,6 +1170,83 @@ export function createSandboxApi(options: SandboxApiOptions) {
     }
   });
 
+  app.get("/leads/:leadId/conversion-options", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    const leadId = z.uuid().safeParse(c.req.param("leadId"));
+    const query = leadConversionOptionsQuery.safeParse({
+      customerName: c.req.query("customerName"),
+      contactName: c.req.query("contactName"),
+      siteName: c.req.query("siteName"),
+    });
+    if (!leadId.success || !query.success) {
+      return c.json(
+        { error: "invalid_request", message: "线索或相似项查询条件无效" },
+        422,
+      );
+    }
+
+    try {
+      const conversionOptions =
+        await options.sandboxStore.getLeadConversionOptions({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          leadId: leadId.data,
+          ...query.data,
+        });
+      if (!conversionOptions) {
+        return c.json(
+          {
+            error: "lead_not_found",
+            message: "线索不存在或不在当前身份可见范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(conversionOptions);
+    } catch (error) {
+      if (error instanceof LeadAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("lead_conversion_options_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "lead_conversion_options_failed",
+          message: "暂时无法读取转化关系与相似项",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
   app.post("/leads/:leadId/commands/:commandKey", async (c) => {
     const sessionSecret = resolveSessionSecret(options.sessionSecret);
     const context = await prepareLeadJsonWrite(
@@ -1103,16 +1290,27 @@ export function createSandboxApi(options: SandboxApiOptions) {
       );
       if (limited) return limited;
 
-      const result = await options.sandboxStore.executeLeadCommand({
-        sandboxId: context.sandboxId,
-        sessionTokenHash: context.sessionTokenHash,
-        identityRevision,
-        leadId: leadId.data,
-        commandKey: commandKey.data,
-        expectedVersion,
-        idempotencyKey,
-        payload,
-      });
+      const result =
+        commandKey.data === "convert"
+          ? await options.sandboxStore.convertLead({
+              sandboxId: context.sandboxId,
+              sessionTokenHash: context.sessionTokenHash,
+              identityRevision,
+              leadId: leadId.data,
+              expectedVersion,
+              idempotencyKey,
+              payload,
+            })
+          : await options.sandboxStore.executeLeadCommand({
+              sandboxId: context.sandboxId,
+              sessionTokenHash: context.sessionTokenHash,
+              identityRevision,
+              leadId: leadId.data,
+              commandKey: commandKey.data,
+              expectedVersion,
+              idempotencyKey,
+              payload,
+            });
       c.header("Cache-Control", "private, no-store");
       return c.json(result);
     } catch (error) {
@@ -1124,6 +1322,141 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "lead_command_failed",
           message: "线索命令暂时无法提交，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/customers", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    const query = customerListQuery.safeParse({
+      query: c.req.query("query"),
+      type: c.req.query("type"),
+    });
+    if (!query.success) {
+      return c.json(
+        { error: "invalid_request", message: "客户筛选条件无效" },
+        422,
+      );
+    }
+
+    try {
+      const list = await options.sandboxStore.listCustomers({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        query: query.data.query,
+        customerType: query.data.type,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(list);
+    } catch (error) {
+      if (error instanceof CustomerAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("customer_list_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "customer_list_failed",
+          message: "暂时无法读取客户列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/customers/:customerKey", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    const customerKey = z
+      .string()
+      .regex(/^[a-z0-9-]{3,80}$/)
+      .safeParse(c.req.param("customerKey"));
+    if (!customerKey.success) {
+      return c.json(
+        {
+          error: "customer_not_found",
+          message: "客户不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+
+    try {
+      const detail = await options.sandboxStore.getCustomer({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        customerKey: customerKey.data,
+      });
+      if (!detail) {
+        return c.json(
+          {
+            error: "customer_not_found",
+            message: "客户不存在或不在当前身份可见范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(detail);
+    } catch (error) {
+      if (error instanceof CustomerAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("customer_read_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "customer_read_failed",
+          message: "暂时无法读取客户事实详情",
           correlationId,
         },
         503,

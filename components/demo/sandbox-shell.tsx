@@ -801,9 +801,11 @@ function ShellError({ error }: { error: ApiError }) {
 export function SandboxShell({
   expectedSandboxId,
   initialScreen,
+  initialCustomerKey,
 }: {
   expectedSandboxId: string;
   initialScreen?: string;
+  initialCustomerKey?: string;
 }) {
   const [state, setState] = useState<ShellState>({ status: "loading" });
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -987,12 +989,18 @@ export function SandboxShell({
       (step.screen === selectedScreen ||
         step.relatedScreens.includes(selectedScreen ?? "")),
   );
+  const selectedIdentityWorkflowScreen =
+    identity.identityKey === "sales" &&
+    ["WL-SAL03", "WL-SAL04"].includes(selectedScreen ?? "");
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
     selectedScreen === "WL-G09"
       ? selectedScreen
-      : (selectedNavigationScreen || selectedJourneyScreen) && selectedScreen
+      : (selectedNavigationScreen ||
+            selectedJourneyScreen ||
+            selectedIdentityWorkflowScreen) &&
+          selectedScreen
         ? selectedScreen
         : selectedScreen === identity.landingScreen
           ? selectedScreen
@@ -1007,20 +1015,27 @@ export function SandboxShell({
     ([, , screenId]) => screenId === activeScreen,
   );
   const activeNavigationIndex =
-    matchingNavigationIndex >= 0
-      ? matchingNavigationIndex
-      : activeScreen === "WL-SAL03"
-        ? 1
-        : activeScreen === "WL-CUS04"
-          ? 2
-          : 0;
+    identity.identityKey === "sales" && activeScreen === "WL-SAL06"
+      ? 2
+      : matchingNavigationIndex >= 0
+        ? matchingNavigationIndex
+        : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
+          ? 1
+          : activeScreen === "WL-CUS04"
+            ? 2
+            : 0;
 
-  const navigateScreen = (screen: string) => {
+  const navigateScreen = (
+    screen: string,
+    routeState?: { customerKey?: string },
+  ) => {
     setSelectedScreen(screen);
+    const query = new URLSearchParams({ screen });
+    if (routeState?.customerKey) query.set("customer", routeState.customerKey);
     window.history.pushState(
       {},
       "",
-      `/sandbox/${sandbox.sandboxId}?screen=${screen}`,
+      `/sandbox/${sandbox.sandboxId}?${query.toString()}`,
     );
     window.scrollTo({ top: 0, behavior: "auto" });
   };
@@ -1521,11 +1536,27 @@ export function SandboxShell({
               onReturn={() => navigateScreen(identity.landingScreen)}
             />
           ) : identity.identityKey === "sales" &&
-            ["WL-SAL01", "WL-SAL02", "WL-SAL03"].includes(activeScreen) ? (
+            [
+              "WL-SAL01",
+              "WL-SAL02",
+              "WL-SAL03",
+              "WL-SAL04",
+              "WL-SAL05",
+              "WL-SAL06",
+            ].includes(activeScreen) ? (
             <LeadWorkspace
               sandbox={sandbox}
-              screenId={activeScreen as "WL-SAL01" | "WL-SAL02" | "WL-SAL03"}
+              screenId={
+                activeScreen as
+                  | "WL-SAL01"
+                  | "WL-SAL02"
+                  | "WL-SAL03"
+                  | "WL-SAL04"
+                  | "WL-SAL05"
+                  | "WL-SAL06"
+              }
               primaryLeadReference={sandbox.seed.referenceNumbers.lead}
+              initialCustomerKey={initialCustomerKey}
               onNavigate={navigateScreen}
             />
           ) : activeScreen === "WL-CUS04" ? (

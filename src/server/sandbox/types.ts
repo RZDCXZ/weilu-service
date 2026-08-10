@@ -206,6 +206,102 @@ export type LeadCommandResult = {
   completedAt: string;
 };
 
+export type CustomerType = "business" | "personal";
+
+export type CustomerRecord = {
+  key: string;
+  customerType: CustomerType;
+  displayName: string;
+  registrationNumber: string | null;
+  createdAt: string;
+};
+
+export type CustomerContact = {
+  id: string;
+  customerKey: string;
+  displayName: string;
+  phone: string;
+  email: string | null;
+  title: string | null;
+  portalAccess: false;
+  createdAt: string;
+};
+
+export type CustomerSite = {
+  id: string;
+  customerKey: string;
+  name: string;
+  region: string;
+  address: string;
+  createdAt: string;
+};
+
+export type LeadConversionRelationship = {
+  customer: CustomerRecord;
+  contact: CustomerContact;
+  site: CustomerSite;
+  leadSource: string;
+  convertedBy: string;
+  convertedAt: string;
+};
+
+export type LeadConversionResult = {
+  lead: LeadSummary;
+  relationship: LeadConversionRelationship;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type LeadConversionOptions = {
+  lead: LeadSummary;
+  customers: Array<{
+    customer: CustomerRecord;
+    contacts: CustomerContact[];
+    sites: CustomerSite[];
+  }>;
+  suggestions: {
+    customers: Array<CustomerRecord & { reason: "名称相似" }>;
+    contacts: Array<CustomerContact & { reason: "联系人相似" }>;
+    sites: Array<CustomerSite & { reason: "站点相似" }>;
+  };
+};
+
+export type CustomerDetail = {
+  customer: CustomerRecord;
+  contacts: CustomerContact[];
+  sites: CustomerSite[];
+  originatingLead: {
+    id: string;
+    reference: string;
+    source: string;
+    organizationName: string;
+  } | null;
+  contractSummary: { installationContracts: number };
+  serviceSummary: { activeRequests: number };
+  timeline: Array<{
+    eventKey: "lead-converted";
+    summary: string;
+    occurredAt: string;
+    leadReference: string;
+  }>;
+  contractEntry: { screen: "WL-SAL07"; enabled: true };
+};
+
+export type CustomerSummary = CustomerRecord & {
+  primaryContact: string | null;
+  contactCount: number;
+  siteCount: number;
+  leadSource: string | null;
+  installationContractCount: number;
+  activeServiceCount: number;
+};
+
+export type CustomerList = {
+  filters: { query: string | null; type: CustomerType | null };
+  summary: { all: number; matching: number };
+  customers: CustomerSummary[];
+};
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -261,6 +357,34 @@ export interface SandboxStore {
     idempotencyKey: string;
     payload: Record<string, unknown>;
   }): Promise<LeadCommandResult>;
+  convertLead(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    leadId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    payload: Record<string, unknown>;
+  }): Promise<LeadConversionResult>;
+  getLeadConversionOptions(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    leadId: string;
+    customerName?: string;
+    contactName?: string;
+    siteName?: string;
+  }): Promise<LeadConversionOptions | null>;
+  getCustomer(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    customerKey: string;
+  }): Promise<CustomerDetail | null>;
+  listCustomers(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    query?: string;
+    customerType?: CustomerType;
+  }): Promise<CustomerList>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -353,6 +477,20 @@ export class LeadTransitionInvalidError extends Error {
   constructor() {
     super("当前线索阶段不允许执行此命令");
     this.name = "LeadTransitionInvalidError";
+  }
+}
+
+export class CustomerAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能查看或操作客户商业资料");
+    this.name = "CustomerAccessForbiddenError";
+  }
+}
+
+export class CustomerAssociationInvalidError extends Error {
+  constructor() {
+    super("客户、联系人或站点不存在，或不属于当前沙箱与所选客户");
+    this.name = "CustomerAssociationInvalidError";
   }
 }
 

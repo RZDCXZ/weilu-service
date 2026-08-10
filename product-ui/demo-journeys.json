@@ -7,13 +7,13 @@
     "steps": [
       {
         "screen": "WL-SAL03",
-        "relatedScreens": [],
+        "relatedScreens": ["WL-SAL04", "WL-SAL06"],
         "identity": "sales",
         "person": "林夏",
         "role": "销售",
-        "action": "查看线索来源、跟进和推进事实",
-        "evidence": "原线索保留在已合格；转化关系尚未建立",
-        "blockedRecovery": "切换到林夏的销售身份，并从销售工作台重新打开该线索。"
+        "action": "预览相似项与关系后，原子转化已合格线索",
+        "evidence": "原线索保留为已转化，客户、联系人和首站点关系可从客户详情读取",
+        "blockedRecovery": "切换到林夏的销售身份，并从销售工作台重新打开已合格线索；提交失败时保留输入并刷新当前版本。"
       },
       {
         "screen": "WL-ENG04",

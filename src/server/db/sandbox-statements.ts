@@ -2,9 +2,13 @@ import { sql } from "drizzle-orm";
 
 import type {
   AuthorizedObjectList,
+  CustomerDetail,
+  CustomerList,
   DemoCommandResult,
   DemoMode,
   LeadCommandResult,
+  LeadConversionResult,
+  LeadConversionOptions,
   LeadDetail,
   LeadList,
   LeadSummary,
@@ -40,7 +44,7 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v5(
+    from app.provision_demo_sandbox_v6(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
@@ -137,6 +141,82 @@ export function executeLeadCommandStatement(input: {
       ${input.expectedVersion},
       ${input.idempotencyKey}::uuid,
       ${JSON.stringify(input.payload)}::jsonb
+    )
+  `;
+}
+
+export function convertLeadStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  leadId: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+  payload: Record<string, unknown>;
+}) {
+  return sql`
+    select *
+    from app.convert_crm_lead(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.leadId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${JSON.stringify(input.payload)}::jsonb
+    )
+  `;
+}
+
+export function getCustomerStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  customerKey: string;
+}) {
+  return sql`
+    select *
+    from app.get_crm_customer(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.customerKey}
+    )
+  `;
+}
+
+export function getLeadConversionOptionsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  leadId: string;
+  customerName?: string;
+  contactName?: string;
+  siteName?: string;
+}) {
+  return sql`
+    select *
+    from app.get_crm_lead_conversion_options(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.leadId}::uuid,
+      ${input.customerName ?? null},
+      ${input.contactName ?? null},
+      ${input.siteName ?? null}
+    )
+  `;
+}
+
+export function listCustomersStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  query?: string;
+  customerType?: "business" | "personal";
+}) {
+  return sql`
+    select *
+    from app.list_crm_customers(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.query ?? null},
+      ${input.customerType ?? null}
     )
   `;
 }
@@ -413,6 +493,166 @@ export function leadCommandFromResult(result: unknown): LeadCommandResult {
     lead: normalizeLead(jsonValue(row.result_snapshot)),
     replayed: row.replayed,
     completedAt: iso(row.completed_at),
+  };
+}
+
+type RawLeadConversionRow = {
+  result_snapshot: Pick<LeadConversionResult, "lead" | "relationship"> | string;
+  replayed: boolean;
+  completed_at: Date | string;
+};
+
+export function leadConversionFromResult(
+  result: unknown,
+): LeadConversionResult {
+  const rows = Array.isArray(result)
+    ? (result as RawLeadConversionRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawLeadConversionRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("线索转化事务没有返回结果");
+  const snapshot = jsonValue(row.result_snapshot);
+  return {
+    lead: normalizeLead(snapshot.lead),
+    relationship: {
+      ...snapshot.relationship,
+      customer: {
+        ...snapshot.relationship.customer,
+        createdAt: iso(snapshot.relationship.customer.createdAt),
+      },
+      contact: {
+        ...snapshot.relationship.contact,
+        createdAt: iso(snapshot.relationship.contact.createdAt),
+      },
+      site: {
+        ...snapshot.relationship.site,
+        createdAt: iso(snapshot.relationship.site.createdAt),
+      },
+      convertedAt: iso(snapshot.relationship.convertedAt),
+    },
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+type RawLeadConversionOptionsRow = { options: LeadConversionOptions | string };
+
+export function leadConversionOptionsFromResult(
+  result: unknown,
+): LeadConversionOptions | null {
+  const rows = Array.isArray(result)
+    ? (result as RawLeadConversionOptionsRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawLeadConversionOptionsRow[] }).rows ?? [])
+      : [];
+  if (!rows[0]) return null;
+  const options = jsonValue(rows[0].options);
+  const normalizeCustomer = (customer: CustomerDetail["customer"]) => ({
+    ...customer,
+    createdAt: iso(customer.createdAt),
+  });
+  const normalizeContact = (contact: CustomerDetail["contacts"][number]) => ({
+    ...contact,
+    createdAt: iso(contact.createdAt),
+  });
+  const normalizeSite = (site: CustomerDetail["sites"][number]) => ({
+    ...site,
+    createdAt: iso(site.createdAt),
+  });
+  return {
+    lead: normalizeLead(options.lead),
+    customers: options.customers.map((choice) => ({
+      customer: normalizeCustomer(choice.customer),
+      contacts: choice.contacts.map(normalizeContact),
+      sites: choice.sites.map(normalizeSite),
+    })),
+    suggestions: {
+      customers: options.suggestions.customers.map((customer) => ({
+        ...normalizeCustomer(customer),
+        reason: customer.reason,
+      })),
+      contacts: options.suggestions.contacts.map((contact) => ({
+        ...normalizeContact(contact),
+        reason: contact.reason,
+      })),
+      sites: options.suggestions.sites.map((site) => ({
+        ...normalizeSite(site),
+        reason: site.reason,
+      })),
+    },
+  };
+}
+
+type RawCustomerDetailRow = { detail: CustomerDetail | string };
+
+export function customerDetailFromResult(
+  result: unknown,
+): CustomerDetail | null {
+  const rows = Array.isArray(result)
+    ? (result as RawCustomerDetailRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawCustomerDetailRow[] }).rows ?? [])
+      : [];
+  if (!rows[0]) return null;
+  const detail = jsonValue(rows[0].detail);
+  return {
+    ...detail,
+    customer: { ...detail.customer, createdAt: iso(detail.customer.createdAt) },
+    contacts: detail.contacts.map((contact) => ({
+      ...contact,
+      createdAt: iso(contact.createdAt),
+    })),
+    sites: detail.sites.map((site) => ({
+      ...site,
+      createdAt: iso(site.createdAt),
+    })),
+    contractSummary: {
+      installationContracts: Number(
+        detail.contractSummary.installationContracts,
+      ),
+    },
+    serviceSummary: {
+      activeRequests: Number(detail.serviceSummary.activeRequests),
+    },
+    timeline: detail.timeline.map((event) => ({
+      ...event,
+      occurredAt: iso(event.occurredAt),
+    })),
+  };
+}
+
+type RawCustomerListRow = {
+  filters: CustomerList["filters"] | string;
+  summary: CustomerList["summary"] | string;
+  customers: CustomerList["customers"] | string;
+};
+
+export function customerListFromResult(result: unknown): CustomerList {
+  const rows = Array.isArray(result)
+    ? (result as RawCustomerListRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawCustomerListRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("客户列表事务没有返回结果");
+  const summary = jsonValue(row.summary);
+  return {
+    filters: jsonValue(row.filters),
+    summary: {
+      all: Number(summary.all),
+      matching: Number(summary.matching),
+    },
+    customers: jsonValue<CustomerList["customers"]>(row.customers).map(
+      (customer) => ({
+        ...customer,
+        createdAt: iso(customer.createdAt),
+        contactCount: Number(customer.contactCount),
+        siteCount: Number(customer.siteCount),
+        installationContractCount: Number(customer.installationContractCount),
+        activeServiceCount: Number(customer.activeServiceCount),
+      }),
+    ),
   };
 }
 
