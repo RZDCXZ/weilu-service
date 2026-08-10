@@ -292,6 +292,19 @@ describe("安装整体验收、整改与质保 HTTP 接口", () => {
     expect(Date.parse(result.project.installationWarranty.startsAt)).toBe(
       Date.parse(result.completedAt),
     );
+    expect(result.project.acceptance.current.deviceTestSnapshot).toHaveLength(
+      4,
+    );
+    for (const snapshot of result.project.acceptance.current
+      .deviceTestSnapshot) {
+      const device = result.project.devices.find(
+        (candidate: { id: string }) => candidate.id === snapshot.deviceId,
+      );
+      expect(snapshot.testVersionId).toBe(device.testVersions[0].id);
+      expect(snapshot.testVersionNumber).toBe(
+        device.testVersions[0].versionNumber,
+      );
+    }
     for (const device of result.project.devices) {
       expect(Date.parse(device.ownership.startedAt)).toBe(
         Date.parse(result.completedAt),
@@ -555,6 +568,40 @@ describe("安装整体验收、整改与质保 HTTP 接口", () => {
         reason_code: "customer_admin_required",
       },
     ]);
+  });
+
+  it("客户管理员失去当前客户成员关系后，验收命令按不可见对象返回 404", async () => {
+    const session = await createSession();
+    const pending = await preparePendingCustomerAcceptance(session);
+    await switchIdentity(session, "customer_admin");
+    await fixture.adminPool.query(
+      `update app.customer_portal_memberships membership
+       set status = 'inactive',
+           version = membership.version + 1,
+           deactivated_at = transaction_timestamp(),
+           deactivation_reason = '受控测试：撤销当前客户成员关系'
+       from app.customer_portal_users portal_user
+       where membership.sandbox_id = $1
+         and membership.customer_key = 'qingcheng-yunqili'
+         and membership.membership_role = 'customer_admin'
+         and portal_user.sandbox_id = membership.sandbox_id
+         and portal_user.id = membership.portal_user_id
+         and portal_user.identity_key = 'customer_admin'`,
+      [session.sandboxId],
+    );
+
+    const response = await jsonCommand(
+      session,
+      `/api/installation-projects/${pending.id}/commands/accept`,
+      {
+        expectedVersion: pending.stateVersion,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "installation_project_not_found",
+    });
   });
 
   it("并发双重验收只成功一次，相同幂等命令返回原结果", async () => {

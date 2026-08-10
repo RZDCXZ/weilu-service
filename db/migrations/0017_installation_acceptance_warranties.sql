@@ -504,6 +504,42 @@ begin
     return;
   end if;
 
+  if not (
+    v_identity.identity_key in ('dispatch', 'supervisor', 'sales')
+    or (
+      v_identity.identity_key = 'engineer'
+      and exists (
+        select 1
+        from app.installation_project_assignments assignment
+        join app.survey_engineers engineer
+          on engineer.sandbox_id = assignment.sandbox_id
+         and engineer.engineer_key = assignment.engineer_key
+        where assignment.sandbox_id = p_sandbox_id
+          and assignment.project_id = p_project_id
+          and assignment.is_current
+          and engineer.identity_key = v_identity.identity_key
+      )
+    )
+    or (
+      v_identity.identity_key in ('customer_admin', 'customer_operator')
+      and exists (
+        select 1
+        from app.customer_portal_memberships membership
+        join app.customer_portal_users portal_user
+          on portal_user.sandbox_id = membership.sandbox_id
+         and portal_user.id = membership.portal_user_id
+        where membership.sandbox_id = p_sandbox_id
+          and membership.customer_key = v_project.customer_key
+          and membership.status = 'active'
+          and portal_user.identity_key = v_identity.identity_key
+      )
+    )
+  ) then
+    return query select null::jsonb, false, p_now,
+      'WEILU_INSTALLATION_PROJECT_NOT_FOUND'::text;
+    return;
+  end if;
+
   v_command_payload := jsonb_build_object(
     'projectId', p_project_id,
     'expectedVersion', p_expected_version,

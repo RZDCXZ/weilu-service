@@ -149,7 +149,6 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
     ["安装合同确认", FileText, "WL-CUS11"],
-    ["安装验收", CheckCircle, "WL-CUS12"],
   ],
   reviewer: [
     ["质保争议复核", ShieldCheck, "WL-SUP05"],

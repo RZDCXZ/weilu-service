@@ -20,5 +20,5 @@
 
 - PostgreSQL 迁移 `0017_installation_acceptance_warranties.sql` 将验收决定、设备所有权、四年设备质保、两年安装质保、客户时间线、审计与幂等结果放在同一事务边界。
 - WL-CUS12 覆盖技术阻塞、客户管理员决定、客户操作员只读、原项目整改、重新提交和已完成状态；WL-G11 使用真实合同、设备、测试与质保查询生成浏览器打印材料。
-- `npm run check` 通过：19 个测试文件、124 个测试全部通过；Next.js 生产构建通过。
+- `npm run check` 通过：19 个测试文件、125 个测试全部通过；Next.js 生产构建通过。
 - Product Design 同状态并排证据记录在 `product-ui/prototype/design-qa.md`；最终结果 `passed`。

@@ -25,6 +25,7 @@ import {
 } from "@/lib/installation-project-api";
 import type {
   InstallationAcceptanceRejectionReason,
+  InstallationDevice,
   InstallationProject,
 } from "@/src/server/sandbox/types";
 
@@ -51,6 +52,26 @@ const statusLabels: Record<InstallationProject["status"], string> = {
   suspended: "已暂停",
   cancelled: "已取消",
 };
+
+function rejectionReasonLabel(
+  reasonCode: InstallationAcceptanceRejectionReason | null,
+) {
+  return rejectionReasons.find((reason) => reason.value === reasonCode)?.label;
+}
+
+function acceptanceDeviceTest(
+  project: InstallationProject,
+  device: InstallationDevice,
+) {
+  const snapshot = project.acceptance?.current.deviceTestSnapshot.find(
+    (item) => item.deviceId === device.id,
+  );
+  return snapshot
+    ? device.testVersions.find(
+        (version) => version.id === snapshot.testVersionId,
+      )
+    : device.testVersions[0];
+}
 
 function formatRenminbi(amountMinor: number) {
   return new Intl.NumberFormat("zh-CN", {
@@ -306,7 +327,7 @@ function TechnicalEvidence({ project }: { project: InstallationProject }) {
       <header className="acceptance-section-heading">
         <div>
           <span className="eyebrow">确切测试版本</span>
-          <h2>四台待验收设备与项目级交付检查</h2>
+          <h2>{project.devices.length} 台待验收设备与项目级交付检查</h2>
         </div>
         <Badge tone={project.technicalComplete ? "success" : "danger"}>
           {project.technicalComplete ? "全部强制测试通过" : "技术未完成"}
@@ -387,11 +408,9 @@ function AcceptanceConsequences({ project }: { project: InstallationProject }) {
 
 function RemediationNotice({ project }: { project: InstallationProject }) {
   const rejection = project.acceptance?.current;
-  const reasonLabel = rejection?.rejectionReasonCode
-    ? rejectionReasons.find(
-        (reason) => reason.value === rejection.rejectionReasonCode,
-      )?.label
-    : undefined;
+  const reasonLabel = rejectionReasonLabel(
+    rejection?.rejectionReasonCode ?? null,
+  );
   return (
     <section className="surface acceptance-remediation" role="status">
       <ShieldWarning size={30} weight="duotone" aria-hidden="true" />
@@ -412,7 +431,10 @@ function RemediationNotice({ project }: { project: InstallationProject }) {
         </div>
         <div>
           <dt>下一责任</dt>
-          <dd>陈川 / 工程师 · 新项目级检查版本后重新提交</dd>
+          <dd>
+            {project.assignedEngineer?.displayName ?? "当前获派工程师"} / 工程师
+            · 新项目级检查版本后重新提交
+          </dd>
         </div>
       </dl>
       <p>设备仍为待验收，所有权与两类质保均未起算。</p>
@@ -432,7 +454,9 @@ function CompletedNotice({
     <section className="surface acceptance-completed" role="status">
       <CheckCircle size={34} weight="fill" aria-hidden="true" />
       <span className="eyebrow">整体验收已完成</span>
-      <h2>四台设备已归属客户和站点，质保从同一时刻起算</h2>
+      <h2>
+        {project.devices.length} 台设备已归属客户和站点，质保从同一时刻起算
+      </h2>
       <dl>
         <div>
           <dt>验收时间</dt>
@@ -475,6 +499,32 @@ function InstallationAcceptancePrint({
   onBack(): void;
 }) {
   const acceptance = project.acceptance?.current;
+  const productModels = Array.from(
+    new Set(
+      project.devices.length > 0
+        ? project.devices.map((device) => device.productModel)
+        : project.plannedDevices.map((device) => device.productModel),
+    ),
+  ).join(" / ");
+  const projectTest = acceptance
+    ? project.projectChecks?.versions.find(
+        (version) => version.id === acceptance.projectTestVersionId,
+      )
+    : project.projectChecks?.current;
+  const acceptanceStatus =
+    acceptance?.decision === "accepted"
+      ? "整体接受"
+      : acceptance?.decision === "rejected"
+        ? project.status === "remediation"
+          ? "整体驳回 · 整改中"
+          : "上次整体驳回 · 待重新验收"
+        : "待客户验收";
+  const acceptanceEffect =
+    acceptance?.decision === "accepted"
+      ? `客户管理员 ${acceptance.decidedBy.displayName} 一次性接受整个项目；${project.devices.length} 台设备同时归属客户和站点，四年设备质保与两年安装质保从 ${formatDateTime(acceptance.decidedAt)} 起算。`
+      : acceptance?.decision === "rejected"
+        ? `客户管理员 ${acceptance.decidedBy.displayName} 因“${rejectionReasonLabel(acceptance.rejectionReasonCode) ?? "交付问题"}”驳回整个项目：${acceptance.rejectionDetail} 设备保持待验收，所有权与两类质保均未起算。`
+        : "当前仅为安装合同与技术交付资料，不代表客户已经接受，也不会提前转移所有权或启动质保。";
   return (
     <div className="screen-content installation-print-screen">
       <div className="print-toolbar">
@@ -498,8 +548,8 @@ function InstallationAcceptancePrint({
           </div>
         </header>
         <h1>
-          {project.customer.displayName} · {project.devices.length} 台 MC-AC7
-          安装
+          {project.customer.displayName} · {project.devices.length} 台
+          {productModels ? ` ${productModels} 安装` : "设备安装"}
         </h1>
         <dl>
           <div>
@@ -520,14 +570,20 @@ function InstallationAcceptancePrint({
           </div>
           <div>
             <dt>验收状态</dt>
-            <dd>
-              {acceptance?.decision === "accepted" ? "整体接受" : "待客户验收"}
-            </dd>
+            <dd>{acceptanceStatus}</dd>
           </div>
           <div>
             <dt>验收时间</dt>
             <dd>
               {acceptance ? formatDateTime(acceptance.decidedAt) : "尚未发生"}
+            </dd>
+          </div>
+          <div>
+            <dt>项目级检查</dt>
+            <dd>
+              {projectTest
+                ? `V${projectTest.versionNumber} · ${projectTest.passed ? "三项通过" : "未通过"}`
+                : "尚未提交"}
             </dd>
           </div>
         </dl>
@@ -566,31 +622,32 @@ function InstallationAcceptancePrint({
               </tr>
             </thead>
             <tbody>
-              {project.devices.map((device) => (
-                <tr key={device.id}>
-                  <td>{device.serialNumber}</td>
-                  <td>{device.location}</td>
-                  <td>
-                    V{device.testVersions[0]?.versionNumber ?? "—"} · 九项通过
-                  </td>
-                  <td>
-                    {device.status === "active" ? "在用" : "待验收"}
-                    {device.warranty
-                      ? ` · 至 ${formatDateTime(device.warranty.endsAt)}`
-                      : ""}
-                  </td>
-                </tr>
-              ))}
+              {project.devices.map((device) => {
+                const testVersion = acceptanceDeviceTest(project, device);
+                return (
+                  <tr key={device.id}>
+                    <td>{device.serialNumber}</td>
+                    <td>{device.location}</td>
+                    <td>
+                      {testVersion
+                        ? `V${testVersion.versionNumber} · ${testVersion.passed ? "九项通过" : "测试未通过"}`
+                        : "尚未提交"}
+                    </td>
+                    <td>
+                      {device.status === "active" ? "在用" : "待验收"}
+                      {device.warranty
+                        ? ` · 至 ${formatDateTime(device.warranty.endsAt)}`
+                        : ""}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
         <section className="installation-print-effect">
           <h2>演示业务确认与后果</h2>
-          <p>
-            {acceptance?.decision === "accepted"
-              ? `客户管理员 ${acceptance.decidedBy.displayName} 一次性接受整个项目；${project.devices.length} 台设备同时归属客户和站点，四年设备质保与两年安装质保从 ${formatDateTime(acceptance.decidedAt)} 起算。`
-              : "当前仅为安装合同与技术交付资料，不代表客户已经接受，也不会提前转移所有权或启动质保。"}
-          </p>
+          <p>{acceptanceEffect}</p>
         </section>
         <footer>
           公开作品集 RC · 确定性合成数据 · 演示业务确认 · 非电子签名 ·
@@ -692,11 +749,20 @@ export function InstallationAcceptanceWorkspace({
       setProject(result.project);
       setDecisionMode(undefined);
       clearIdempotency();
-      const refreshed = await readInstallationProjects();
-      setProject(
-        refreshed.projects.find((item) => item.id === project.id) ??
-          result.project,
-      );
+      try {
+        const refreshed = await readInstallationProjects();
+        setProject(
+          refreshed.projects.find((item) => item.id === project.id) ??
+            result.project,
+        );
+      } catch (error) {
+        setCommandError(
+          acceptanceError(
+            error,
+            "验收决定已提交，但最新状态刷新失败；当前显示命令返回结果。",
+          ),
+        );
+      }
     } catch (error) {
       setCommandError(acceptanceError(error, "验收决定未提交，请核对后重试"));
     } finally {

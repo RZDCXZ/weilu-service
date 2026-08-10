@@ -6533,9 +6533,8 @@ small {
   border: 1px solid var(--line-strong);
   border-top: 4px solid var(--clay);
   padding: 12px;
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  background: var(--surface);
   box-shadow: 0 12px 35px rgba(37, 34, 31, 0.17);
-  backdrop-filter: blur(12px);
 }
 
 .acceptance-sticky-actions > span {
