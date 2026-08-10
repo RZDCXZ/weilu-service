@@ -164,6 +164,7 @@ function PortalCommandDialog({
   onSubmit(reason?: string): void;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState("");
 
   useEffect(() => {
@@ -200,6 +201,12 @@ function PortalCommandDialog({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [onClose, pending]);
+
+  useEffect(() => {
+    if (!error) return;
+    const frame = window.requestAnimationFrame(() => errorRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [error]);
 
   const isDeactivate = action.type === "deactivate";
   const subject =
@@ -267,7 +274,12 @@ function PortalCommandDialog({
           </label>
         ) : null}
         {error ? (
-          <div className="lead-form-error" role="alert">
+          <div
+            ref={errorRef}
+            className="lead-form-error"
+            role="alert"
+            tabIndex={-1}
+          >
             <Warning size={19} aria-hidden="true" />
             <span>
               <strong>{error.message}</strong>
@@ -322,6 +334,7 @@ export function MembershipWorkspace({
   const [resultMessage, setResultMessage] = useState<string>();
   const [confirmedAction, setConfirmedAction] = useState<ConfirmedAction>();
   const [actionError, setActionError] = useState<ApiError>();
+  const formErrorRef = useRef<HTMLDivElement>(null);
   const invitationCommand = useRef<{ fingerprint: string; key: string } | null>(
     null,
   );
@@ -346,6 +359,14 @@ export function MembershipWorkspace({
       });
     return () => controller.abort();
   }, [customerKey, revision]);
+
+  useEffect(() => {
+    if (!formError) return;
+    const frame = window.requestAnimationFrame(() =>
+      formErrorRef.current?.focus(),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [formError]);
 
   if (state.status !== "ready") {
     return (
@@ -679,7 +700,12 @@ export function MembershipWorkspace({
                   </span>
                 </div>
                 {formError ? (
-                  <div className="lead-form-error" role="alert">
+                  <div
+                    ref={formErrorRef}
+                    className="lead-form-error"
+                    role="alert"
+                    tabIndex={-1}
+                  >
                     <Warning size={18} aria-hidden="true" />
                     <span>
                       <strong>{formError.message}</strong>

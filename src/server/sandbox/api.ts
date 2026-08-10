@@ -348,6 +348,10 @@ type SandboxApiOptions = {
     maxRequests: number;
     windowMs: number;
   };
+  portalInvitationRateLimit?: {
+    maxRequests: number;
+    windowMs: number;
+  };
   deliverPortalInvitation?: (input: {
     invitation: PortalInvitation;
     token: string;
@@ -532,6 +536,12 @@ export function createSandboxApi(options: SandboxApiOptions) {
     maxRequests: Number(process.env.DEMO_WRITE_RATE_LIMIT_MAX ?? 30),
     windowMs: Number(process.env.DEMO_WRITE_RATE_LIMIT_WINDOW_MS ?? 60_000),
   };
+  const portalInvitationRateLimit = options.portalInvitationRateLimit ?? {
+    maxRequests: Number(process.env.PORTAL_INVITATION_RATE_LIMIT_MAX ?? 30),
+    windowMs: Number(
+      process.env.PORTAL_INVITATION_RATE_LIMIT_WINDOW_MS ?? 60_000,
+    ),
+  };
   if (
     !Number.isSafeInteger(writeRateLimit.maxRequests) ||
     writeRateLimit.maxRequests < 1 ||
@@ -539,6 +549,14 @@ export function createSandboxApi(options: SandboxApiOptions) {
     writeRateLimit.windowMs < 1
   ) {
     throw new Error("写入频率限制配置必须为正整数");
+  }
+  if (
+    !Number.isSafeInteger(portalInvitationRateLimit.maxRequests) ||
+    portalInvitationRateLimit.maxRequests < 1 ||
+    !Number.isSafeInteger(portalInvitationRateLimit.windowMs) ||
+    portalInvitationRateLimit.windowMs < 1
+  ) {
+    throw new Error("门户邀请接受频率限制配置必须为正整数");
   }
   app.use("*", secureHeaders());
 
@@ -1574,15 +1592,6 @@ export function createSandboxApi(options: SandboxApiOptions) {
         403,
       );
     }
-    if (getCookie(c, DEMO_SESSION_COOKIE)) {
-      return c.json(
-        {
-          error: "action_forbidden",
-          message: "登录中的演示身份不能代替受邀人接受门户邀请",
-        },
-        403,
-      );
-    }
     if (
       !c.req
         .header("content-type")
@@ -1613,11 +1622,53 @@ export function createSandboxApi(options: SandboxApiOptions) {
     }
 
     try {
+      const tokenHash = hashPortalInvitationToken(parsed.data.token);
+      const permit = await options.sandboxStore.consumePortalInvitationPermit({
+        sandboxId: parsed.data.sandboxId,
+        ...portalInvitationRateLimit,
+      });
+      if (!permit.allowed) {
+        const correlationId = randomUUID();
+        c.header("Cache-Control", "private, no-store");
+        c.header("Retry-After", String(permit.retryAfterSeconds));
+        return c.json(
+          {
+            error: "write_rate_limited",
+            message: `请求过于频繁，请在 ${permit.retryAfterSeconds} 秒后重试`,
+            retryAfterSeconds: permit.retryAfterSeconds,
+            correlationId,
+          },
+          429,
+        );
+      }
+
+      const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+      if (sessionToken) {
+        const sessionSecret = resolveSessionSecret(options.sessionSecret);
+        const sessionSandboxId = readSessionToken(sessionToken, sessionSecret);
+        if (sessionSandboxId === parsed.data.sandboxId) {
+          await options.sandboxStore.recordPortalInvitationAcceptanceDenial({
+            sandboxId: parsed.data.sandboxId,
+            sessionTokenHash: hashSessionToken(sessionToken),
+            customerKey: parsed.data.customerKey,
+            tokenHash,
+          });
+        }
+        c.header("Cache-Control", "private, no-store");
+        return c.json(
+          {
+            error: "action_forbidden",
+            message: "登录中的演示身份不能代替受邀人接受门户邀请",
+          },
+          403,
+        );
+      }
+
       const result = await options.sandboxStore.acceptPortalInvitation({
         sandboxId: parsed.data.sandboxId,
         customerKey: parsed.data.customerKey,
         idempotencyKey: parsed.data.idempotencyKey,
-        tokenHash: hashPortalInvitationToken(parsed.data.token),
+        tokenHash,
       });
       c.header("Cache-Control", "private, no-store");
       return c.json(result, result.replayed ? 200 : 201);

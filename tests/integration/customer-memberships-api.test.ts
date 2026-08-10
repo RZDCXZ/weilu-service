@@ -32,6 +32,10 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
         deliverPortalInvitation: ({ invitation, token }) => {
           deliveredTokens.set(invitation.id, token);
         },
+        portalInvitationRateLimit: {
+          maxRequests: 4,
+          windowMs: 60_000,
+        },
       }).fetch,
     );
   });
@@ -241,6 +245,14 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
     expect(reusedResponse.status).toBe(409);
     await expect(reusedResponse.json()).resolves.toMatchObject({
       error: "invitation_already_accepted",
+    });
+
+    const limitedResponse = await accept("hidden-customer", randomUUID());
+    expect(limitedResponse.status).toBe(429);
+    expect(limitedResponse.headers.get("retry-after")).toBe("60");
+    await expect(limitedResponse.json()).resolves.toMatchObject({
+      error: "write_rate_limited",
+      retryAfterSeconds: 60,
     });
 
     const facts = await fixture.adminPool.query(
@@ -507,6 +519,22 @@ describe("客户门户邀请与成员关系 HTTP 接口", () => {
     await expect(supervisorAcceptResponse.json()).resolves.toMatchObject({
       error: "action_forbidden",
     });
+    const supervisorDenial = await fixture.adminPool.query(
+      `select outcome, reason, safe_metadata ->> 'tokenVisible' as token_visible
+       from app.customer_portal_audit_events
+       where sandbox_id = $1
+         and object_id = $2
+         and identity_key = 'supervisor'
+         and action_key = 'accept-portal-invitation'`,
+      [sandbox.payload.sandboxId, recovery.invitation.id],
+    );
+    expect(supervisorDenial.rows).toEqual([
+      {
+        outcome: "denied",
+        reason: "service_identity_cannot_accept_invitation",
+        token_visible: "false",
+      },
+    ]);
 
     const acceptResponse = await fetch(
       `${apiServer.baseUrl}/api/portal-invitations/accept`,

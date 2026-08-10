@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 import {
   acceptPortalInvitationStatement,
   commandResultFromResult,
+  consumePortalInvitationPermitStatement,
   consumeWritePermitStatement,
   convertLeadStatement,
   createLeadStatement,
@@ -32,6 +33,7 @@ import {
   portalInvitationMutationFromResult,
   portalMembershipCommandFromResult,
   provisionSandboxStatement,
+  recordPortalInvitationAcceptanceDenialStatement,
   resetSandboxStatement,
   recordCommandDenialStatement,
   revokePortalInvitationStatement,
@@ -312,6 +314,24 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
         return portalInvitationAcceptanceFromResult(
           await execute(acceptPortalInvitationStatement(input)),
         );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async consumePortalInvitationPermit(input) {
+      try {
+        return writePermitFromResult(
+          await execute(consumePortalInvitationPermitStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async recordPortalInvitationAcceptanceDenial(input) {
+      try {
+        await execute(recordPortalInvitationAcceptanceDenialStatement(input));
       } catch (error) {
         translateDatabaseError(error);
       }

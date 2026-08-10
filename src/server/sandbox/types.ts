@@ -476,6 +476,17 @@ export interface SandboxStore {
     idempotencyKey: string;
     tokenHash: string;
   }): Promise<PortalInvitationAcceptanceResult>;
+  consumePortalInvitationPermit(input: {
+    sandboxId: string;
+    maxRequests: number;
+    windowMs: number;
+  }): Promise<WritePermit>;
+  recordPortalInvitationAcceptanceDenial(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    customerKey: string;
+    tokenHash: string;
+  }): Promise<void>;
   revokePortalInvitation(input: {
     sandboxId: string;
     sessionTokenHash: string;

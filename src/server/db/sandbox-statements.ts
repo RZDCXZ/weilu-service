@@ -117,6 +117,37 @@ export function acceptPortalInvitationStatement(input: {
   `;
 }
 
+export function consumePortalInvitationPermitStatement(input: {
+  sandboxId: string;
+  maxRequests: number;
+  windowMs: number;
+}) {
+  return sql`
+    select *
+    from app.consume_customer_portal_invitation_accept_permit(
+      ${input.sandboxId}::uuid,
+      ${input.maxRequests},
+      ${input.windowMs}
+    )
+  `;
+}
+
+export function recordPortalInvitationAcceptanceDenialStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  customerKey: string;
+  tokenHash: string;
+}) {
+  return sql`
+    select app.record_customer_portal_invitation_acceptance_denial(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.customerKey},
+      ${input.tokenHash}
+    )
+  `;
+}
+
 export function revokePortalInvitationStatement(input: {
   sandboxId: string;
   sessionTokenHash: string;

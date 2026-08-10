@@ -76,6 +76,10 @@ const lazyStore: SandboxStore = {
     databaseStore().createPortalInvitation(input),
   acceptPortalInvitation: (input) =>
     databaseStore().acceptPortalInvitation(input),
+  consumePortalInvitationPermit: (input) =>
+    databaseStore().consumePortalInvitationPermit(input),
+  recordPortalInvitationAcceptanceDenial: (input) =>
+    databaseStore().recordPortalInvitationAcceptanceDenial(input),
   revokePortalInvitation: (input) =>
     databaseStore().revokePortalInvitation(input),
   getCustomerPortalAccess: (input) =>

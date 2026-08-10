@@ -111,6 +111,12 @@ create table app.customer_portal_command_records (
   primary key (sandbox_id, idempotency_key)
 );
 
+create table app.customer_portal_invitation_accept_rate_limits (
+  sandbox_id uuid primary key references app.demo_sandboxes (id) on delete cascade,
+  window_started_at timestamptz not null,
+  request_count integer not null check (request_count >= 0)
+);
+
 create table app.customer_portal_timeline_events (
   sandbox_id uuid not null references app.demo_sandboxes (id) on delete cascade,
   id uuid not null default gen_random_uuid(),
@@ -155,6 +161,8 @@ alter table app.customer_portal_invitations enable row level security;
 alter table app.customer_portal_invitations force row level security;
 alter table app.customer_portal_command_records enable row level security;
 alter table app.customer_portal_command_records force row level security;
+alter table app.customer_portal_invitation_accept_rate_limits enable row level security;
+alter table app.customer_portal_invitation_accept_rate_limits force row level security;
 alter table app.customer_portal_timeline_events enable row level security;
 alter table app.customer_portal_timeline_events force row level security;
 alter table app.customer_portal_audit_events enable row level security;
@@ -173,6 +181,11 @@ create policy customer_portal_invitations_current_sandbox on app.customer_portal
   with check (sandbox_id = nullif(current_setting('app.current_sandbox_id', true), '')::uuid);
 
 create policy customer_portal_command_records_current_sandbox on app.customer_portal_command_records
+  using (sandbox_id = nullif(current_setting('app.current_sandbox_id', true), '')::uuid)
+  with check (sandbox_id = nullif(current_setting('app.current_sandbox_id', true), '')::uuid);
+
+create policy customer_portal_invitation_accept_rate_limits_current_sandbox
+  on app.customer_portal_invitation_accept_rate_limits
   using (sandbox_id = nullif(current_setting('app.current_sandbox_id', true), '')::uuid)
   with check (sandbox_id = nullif(current_setting('app.current_sandbox_id', true), '')::uuid);
 
@@ -482,6 +495,142 @@ as $$
     p_reason,
     p_safe_metadata
   )
+$$;
+
+create function app.consume_customer_portal_invitation_accept_permit(
+  p_sandbox_id uuid,
+  p_max_requests integer,
+  p_window_ms integer
+)
+returns table (
+  allowed boolean,
+  retry_after_seconds integer
+)
+language plpgsql
+security invoker
+set search_path = app, pg_temp
+as $$
+declare
+  v_limit app.customer_portal_invitation_accept_rate_limits%rowtype;
+  v_now timestamptz := clock_timestamp();
+  v_window interval;
+begin
+  if p_max_requests < 1 or p_window_ms < 1 then
+    raise exception using errcode = '22023', message = 'WEILU_INVALID_RATE_LIMIT_CONFIG';
+  end if;
+
+  perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
+  if not exists (
+    select 1
+    from app.demo_sandboxes sandbox
+    where sandbox.id = p_sandbox_id
+      and sandbox.superseded_at is null
+      and sandbox.expires_at > transaction_timestamp()
+  ) then
+    raise exception using errcode = 'P0001', message = 'WEILU_SANDBOX_NOT_FOUND';
+  end if;
+
+  v_window := p_window_ms * interval '1 millisecond';
+  insert into app.customer_portal_invitation_accept_rate_limits (
+    sandbox_id,
+    window_started_at,
+    request_count
+  ) values (
+    p_sandbox_id,
+    v_now,
+    0
+  ) on conflict on constraint customer_portal_invitation_accept_rate_limits_pkey do nothing;
+
+  select rate_limit.* into strict v_limit
+  from app.customer_portal_invitation_accept_rate_limits rate_limit
+  where rate_limit.sandbox_id = p_sandbox_id
+  for update;
+
+  if v_now >= v_limit.window_started_at + v_window then
+    update app.customer_portal_invitation_accept_rate_limits rate_limit
+    set window_started_at = v_now, request_count = 1
+    where rate_limit.sandbox_id = p_sandbox_id;
+    return query select true, 0;
+    return;
+  end if;
+
+  if v_limit.request_count < p_max_requests then
+    update app.customer_portal_invitation_accept_rate_limits rate_limit
+    set request_count = rate_limit.request_count + 1
+    where rate_limit.sandbox_id = p_sandbox_id;
+    return query select true, 0;
+    return;
+  end if;
+
+  return query
+  select
+    false,
+    greatest(
+      1,
+      ceil(extract(epoch from (v_limit.window_started_at + v_window - v_now)))::integer
+    );
+end
+$$;
+
+create function app.record_customer_portal_invitation_acceptance_denial(
+  p_sandbox_id uuid,
+  p_session_token_hash text,
+  p_customer_key text,
+  p_token_hash text
+)
+returns void
+language plpgsql
+security invoker
+set search_path = app, pg_temp
+as $$
+declare
+  v_identity app.sandbox_role_presets%rowtype;
+  v_invitation app.customer_portal_invitations%rowtype;
+  v_object_id uuid := gen_random_uuid();
+  v_invitation_matched boolean := false;
+begin
+  perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
+
+  select identity.* into v_identity
+  from app.sandbox_sessions session
+  join app.sandbox_role_presets identity
+    on identity.sandbox_id = session.sandbox_id
+   and identity.identity_key = session.current_identity_key
+  where session.sandbox_id = p_sandbox_id
+    and session.token_hash = p_session_token_hash
+    and session.expires_at > transaction_timestamp();
+
+  if not found then
+    raise exception using errcode = 'P0001', message = 'WEILU_SANDBOX_SESSION_INVALID';
+  end if;
+
+  select invitation.* into v_invitation
+  from app.customer_portal_invitations invitation
+  where invitation.sandbox_id = p_sandbox_id
+    and invitation.customer_key = p_customer_key
+    and invitation.token_hash = p_token_hash;
+
+  if found then
+    v_object_id := v_invitation.id;
+    v_invitation_matched := true;
+  end if;
+
+  perform app.record_customer_portal_denial(
+    p_sandbox_id,
+    'invitation',
+    v_object_id,
+    v_identity.identity_key,
+    v_identity.display_name,
+    v_identity.role_key,
+    'accept-portal-invitation',
+    'service_identity_cannot_accept_invitation',
+    jsonb_build_object(
+      'customerKey', p_customer_key,
+      'invitationMatched', v_invitation_matched,
+      'tokenVisible', false
+    )
+  );
+end
 $$;
 
 create function app.expire_customer_portal_invitations(
@@ -1792,6 +1941,7 @@ revoke all on app.customer_portal_users from public;
 revoke all on app.customer_portal_memberships from public;
 revoke all on app.customer_portal_invitations from public;
 revoke all on app.customer_portal_command_records from public;
+revoke all on app.customer_portal_invitation_accept_rate_limits from public;
 revoke all on app.customer_portal_timeline_events from public;
 revoke all on app.customer_portal_audit_events from public;
 revoke all on function app.seed_customer_portal_memberships(uuid) from public;
@@ -1799,6 +1949,8 @@ revoke all on function app.seed_customer_portal_memberships_after_customer() fro
 revoke all on function app.provision_demo_sandbox_v7(uuid, uuid, text, text) from public;
 revoke all on function app.customer_portal_invitation_json(uuid, uuid) from public;
 revoke all on function app.record_customer_portal_denial(uuid, text, uuid, text, text, text, text, text, jsonb) from public;
+revoke all on function app.consume_customer_portal_invitation_accept_permit(uuid, integer, integer) from public;
+revoke all on function app.record_customer_portal_invitation_acceptance_denial(uuid, text, text, text) from public;
 revoke all on function app.expire_customer_portal_invitations(uuid, text, timestamptz) from public;
 revoke all on function app.advance_due_customer_portal_invitations(timestamptz) from public;
 revoke all on function app.create_customer_portal_invitation(uuid, text, integer, text, uuid, text, text, text, text) from public;
@@ -1812,6 +1964,7 @@ grant select, insert, update on app.customer_portal_users to weilu_app;
 grant select, insert, update on app.customer_portal_memberships to weilu_app;
 grant select, insert, update on app.customer_portal_invitations to weilu_app;
 grant select, insert on app.customer_portal_command_records to weilu_app;
+grant select, insert, update on app.customer_portal_invitation_accept_rate_limits to weilu_app;
 grant select, insert on app.customer_portal_timeline_events to weilu_app;
 grant select, insert on app.customer_portal_audit_events to weilu_app;
 grant delete on app.demo_customer_memberships to weilu_app;
@@ -1819,6 +1972,8 @@ grant execute on function app.seed_customer_portal_memberships(uuid) to weilu_ap
 grant execute on function app.provision_demo_sandbox_v7(uuid, uuid, text, text) to weilu_app;
 grant execute on function app.customer_portal_invitation_json(uuid, uuid) to weilu_app;
 grant execute on function app.record_customer_portal_denial(uuid, text, uuid, text, text, text, text, text, jsonb) to weilu_app;
+grant execute on function app.consume_customer_portal_invitation_accept_permit(uuid, integer, integer) to weilu_app;
+grant execute on function app.record_customer_portal_invitation_acceptance_denial(uuid, text, text, text) to weilu_app;
 grant execute on function app.expire_customer_portal_invitations(uuid, text, timestamptz) to weilu_app;
 grant execute on function app.create_customer_portal_invitation(uuid, text, integer, text, uuid, text, text, text, text) to weilu_app;
 grant execute on function app.customer_portal_membership_json(uuid, uuid) to weilu_app;
