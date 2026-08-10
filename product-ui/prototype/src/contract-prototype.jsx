@@ -34,7 +34,7 @@ const contract = {
 
 const statusCopy = {
   sent: ["已发送 · 冻结中", "accent"],
-  rejected: ["客户已拒绝", "danger"],
+  rejected: ["客户已拒绝", "neutral"],
   withdrawn: ["已撤回", "neutral"],
   draft: ["草稿", "neutral"],
 };

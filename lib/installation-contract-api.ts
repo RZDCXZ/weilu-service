@@ -7,18 +7,10 @@ import type {
   InstallationContractVersion,
 } from "@/src/server/sandbox/types";
 
-function readContractResponse<T>(
-  response: Response,
-  error: string,
-  message: string,
-) {
-  return readApiResponse<T>(response, error, message);
-}
-
 export function readInstallationContracts() {
   return fetch("/api/installation-contracts", { cache: "no-store" }).then(
     (response) =>
-      readContractResponse<InstallationContractList>(
+      readApiResponse<InstallationContractList>(
         response,
         "installation_contract_list_failed",
         "暂时无法读取安装合同列表",
@@ -30,7 +22,7 @@ export function readInstallationContract(contractId: string) {
   return fetch(`/api/installation-contracts/${contractId}`, {
     cache: "no-store",
   }).then((response) =>
-    readContractResponse<InstallationContractDetail>(
+    readApiResponse<InstallationContractDetail>(
       response,
       "installation_contract_detail_failed",
       "暂时无法读取安装合同详情",
@@ -59,7 +51,7 @@ function postInstallationContractCommand<T>(
         ...body,
       }),
     },
-  ).then((response) => readContractResponse<T>(response, error, message));
+  ).then((response) => readApiResponse<T>(response, error, message));
 }
 
 export function saveInstallationContractDraft(

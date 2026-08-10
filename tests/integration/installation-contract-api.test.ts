@@ -234,6 +234,34 @@ describe("版本化安装合同 HTTP 接口", () => {
       totalAmountMinor: 3_280_000,
     });
 
+    await switchIdentity(session, "customer_admin");
+    const customerListContract = await firstContract(session);
+    expect(customerListContract.currentVersion).toMatchObject({
+      versionNumber: 3,
+      status: "withdrawn",
+    });
+    const customerDetailResponse = await fetch(
+      `${apiServer.baseUrl}/api/installation-contracts/${contract.id}`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(customerDetailResponse.status).toBe(200);
+    const customerDetail = await customerDetailResponse.json();
+    expect(customerDetail.currentVersion).toMatchObject({
+      versionNumber: 3,
+      status: "withdrawn",
+    });
+    expect(
+      customerDetail.history.map(
+        (version: { versionNumber: number }) => version.versionNumber,
+      ),
+    ).toEqual([3, 2, 1]);
+    expect(
+      customerDetail.timeline.map(
+        (event: { eventKey: string }) => event.eventKey,
+      ),
+    ).not.toContain("contract-version-created");
+    await switchIdentity(session, "sales");
+
     const changedItems = [
       {
         itemType: "product",
@@ -322,6 +350,15 @@ describe("版本化安装合同 HTTP 接口", () => {
          set quantity = 6
          where sandbox_id = $1 and contract_version_id = $2`,
         [session.sandboxId, sent.version.id],
+      ),
+    ).rejects.toThrow(/WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN/);
+    await expect(
+      fixture.adminPool.query(
+        `insert into app.installation_contract_items (
+           sandbox_id, id, contract_version_id, sort_order, item_type,
+           product_model, description, quantity, unit_price_minor
+         ) values ($1, $2, $3, 4, 'extra_construction', null, '冻结后追加', 1, 1)`,
+        [session.sandboxId, randomUUID(), sent.version.id],
       ),
     ).rejects.toThrow(/WEILU_INSTALLATION_CONTRACT_VERSION_FROZEN/);
     await expect(

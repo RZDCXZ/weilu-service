@@ -1100,12 +1100,12 @@ export function customerListFromResult(result: unknown): CustomerList {
   };
 }
 
-type RawSurveyPayloadRow = { payload: unknown };
+type RawJsonPayloadRow = { payload: unknown };
 
 export function installationContractListFromResult(
   result: unknown,
 ): InstallationContractList {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   if (!row) throw new Error("安装合同列表查询没有返回结果");
   return jsonValue(row.payload) as InstallationContractList;
 }
@@ -1113,7 +1113,7 @@ export function installationContractListFromResult(
 export function installationContractDetailFromResult(
   result: unknown,
 ): InstallationContractDetail | null {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   return row ? (jsonValue(row.payload) as InstallationContractDetail) : null;
 }
 
@@ -1189,7 +1189,7 @@ export function installationContractCommandFromResult(
 }
 
 export function surveyTaskListFromResult(result: unknown): SurveyTaskList {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   if (!row) throw new Error("勘察任务查询没有返回结果");
   return jsonValue(row.payload) as SurveyTaskList;
 }
@@ -1197,19 +1197,19 @@ export function surveyTaskListFromResult(result: unknown): SurveyTaskList {
 export function surveySchedulingOptionsFromResult(
   result: unknown,
 ): SurveySchedulingOptions {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   if (!row) throw new SurveyNotFoundError();
   return jsonValue(row.payload) as SurveySchedulingOptions;
 }
 
 export function surveyTaskDetailFromResult(result: unknown): SurveyTaskDetail {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   if (!row) throw new SurveyNotFoundError();
   return jsonValue(row.payload) as SurveyTaskDetail;
 }
 
 export function surveyDraftFromResult(result: unknown) {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   if (!row) throw new Error("勘察草稿命令没有返回结果");
   return jsonValue(row.payload) as {
     draft: import("@/src/server/sandbox/types").SurveyDraft;
@@ -1372,7 +1372,7 @@ export function surveyAttachmentFileFromResult(
 export function surveyAttachmentListFromResult(
   result: unknown,
 ): SurveyAttachment[] {
-  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
   if (!row) return [];
   const payload = jsonValue(
     row.payload as { attachments: SurveyAttachment[] } | string,

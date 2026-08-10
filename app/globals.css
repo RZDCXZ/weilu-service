@@ -2733,6 +2733,20 @@ small {
   color: var(--danger-dark);
 }
 
+.contract-error > span {
+  display: grid;
+  gap: 5px;
+}
+
+.contract-error small {
+  color: inherit;
+}
+
+.contract-error button {
+  justify-self: start;
+  margin-top: 3px;
+}
+
 .contract-result {
   border-color: var(--success);
   background: var(--success-soft);

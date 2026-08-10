@@ -20,7 +20,7 @@ type RawEnqueuedRow = {
   enqueued_count: number | string;
 };
 
-type RawExpiredInvitationRow = {
+type RawExpirationCountRow = {
   expired_count: number | string;
 };
 
@@ -67,7 +67,7 @@ export function createSqlSandboxCleanupStore(
 ): SandboxCleanupStore {
   return {
     async advancePortalInvitationExpirations(input) {
-      const row = rowsFromResult<RawExpiredInvitationRow>(
+      const row = rowsFromResult<RawExpirationCountRow>(
         await execute(advancePortalInvitationExpirationsStatement(input)),
       )[0];
       if (!row) throw new Error("门户邀请过期任务没有返回结果");
@@ -79,7 +79,7 @@ export function createSqlSandboxCleanupStore(
     },
 
     async advanceInstallationContractExpirations(input) {
-      const row = rowsFromResult<RawExpiredInvitationRow>(
+      const row = rowsFromResult<RawExpirationCountRow>(
         await execute(advanceInstallationContractExpirationsStatement(input)),
       )[0];
       if (!row) throw new Error("安装合同过期任务没有返回结果");

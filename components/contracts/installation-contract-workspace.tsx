@@ -34,6 +34,9 @@ import type {
 } from "@/src/server/sandbox/types";
 
 type ContractScreenId = "WL-SAL07" | "WL-SAL08" | "WL-SAL09" | "WL-CUS11";
+type ContractCommandKey =
+  "withdraw" | "create-version" | "send" | "reject" | "confirm";
+type FailedContractOperation = ContractCommandKey | "save-draft";
 
 const statusCopy: Record<
   InstallationContractVersionStatus,
@@ -42,7 +45,7 @@ const statusCopy: Record<
   draft: { label: "草稿", tone: "neutral" },
   sent: { label: "已发送 · 冻结中", tone: "accent" },
   withdrawn: { label: "已撤回", tone: "neutral" },
-  rejected: { label: "客户已拒绝", tone: "danger" },
+  rejected: { label: "客户已拒绝", tone: "neutral" },
   expired: { label: "已过期", tone: "danger" },
   confirmed: { label: "客户已确认", tone: "success" },
 };
@@ -54,6 +57,31 @@ function ContractStatusBadge({
 }) {
   const copy = statusCopy[status];
   return <Badge tone={copy.tone}>{copy.label}</Badge>;
+}
+
+function ContractErrorNotice({
+  error,
+  onRetry,
+  retryLabel = "安全重试",
+}: {
+  error: ApiError;
+  onRetry(): void;
+  retryLabel?: string;
+}) {
+  return (
+    <div className="contract-error" role="alert">
+      <Warning size={18} aria-hidden="true" />
+      <span>
+        <strong>{error.message}</strong>
+        <small>
+          关联编号：{error.correlationId ?? "请求未到达服务端，尚未生成"}
+        </small>
+        <Button variant="secondary" onClick={onRetry}>
+          {retryLabel}
+        </Button>
+      </span>
+    </div>
+  );
 }
 
 function customerDecisionCopy(status: InstallationContractVersionStatus) {
@@ -193,10 +221,11 @@ function DecisionDialog({
           <span>我已核对当前冻结版本、人民币总额和上述业务后果</span>
         </label>
         {error ? (
-          <div className="contract-error" role="alert">
-            <Warning size={18} aria-hidden="true" />
-            <span>{error.message}</span>
-          </div>
+          <ContractErrorNotice
+            error={error}
+            onRetry={onSubmit}
+            retryLabel={mode === "confirm" ? "再次确认" : "再次拒绝"}
+          />
         ) : null}
         <div className="contract-dialog__actions">
           <Button variant="secondary" disabled={pending} onClick={onClose}>
@@ -233,11 +262,14 @@ export function InstallationContractWorkspace({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError>();
   const [commandError, setCommandError] = useState<ApiError>();
+  const [failedOperation, setFailedOperation] =
+    useState<FailedContractOperation>();
   const [pendingCommand, setPendingCommand] = useState<string>();
   const [commandResult, setCommandResult] = useState<string>();
   const [decisionMode, setDecisionMode] = useState<"confirm" | "reject">();
   const [items, setItems] = useState<InstallationContractDraftItemInput[]>([]);
   const editorVersionRef = useRef<string | undefined>(undefined);
+  const idempotencyKeysRef = useRef(new Map<string, string>());
 
   const loadDetail = async (contractId: string) => {
     const next = await readInstallationContract(contractId);
@@ -302,20 +334,24 @@ export function InstallationContractWorkspace({
     [items],
   );
 
-  const runCommand = async (
-    commandKey: "withdraw" | "create-version" | "send" | "reject" | "confirm",
-  ) => {
+  const runCommand = async (commandKey: ContractCommandKey) => {
     if (!detail) return;
+    const keyScope = `${detail.id}:${detail.currentVersion.id}:${commandKey}`;
+    const idempotencyKey =
+      idempotencyKeysRef.current.get(keyScope) ?? crypto.randomUUID();
+    idempotencyKeysRef.current.set(keyScope, idempotencyKey);
     setPendingCommand(commandKey);
     setCommandError(undefined);
+    setFailedOperation(undefined);
     setCommandResult(undefined);
     try {
       const result = await executeInstallationContractCommand(sandbox, {
         contractId: detail.id,
         commandKey,
         expectedVersion: detail.currentVersion.stateVersion,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey,
       });
+      idempotencyKeysRef.current.delete(keyScope);
       await refresh(detail.id);
       if (commandKey === "create-version") {
         setCommandResult(
@@ -344,6 +380,10 @@ export function InstallationContractWorkspace({
         "安装合同命令暂时无法提交",
       );
       setCommandError(normalized);
+      setFailedOperation(commandKey);
+      if (normalized.correlationId) {
+        idempotencyKeysRef.current.delete(keyScope);
+      }
       if (normalized.error === "version_conflict") {
         await refresh(detail.id).catch(() => undefined);
       }
@@ -356,6 +396,7 @@ export function InstallationContractWorkspace({
     if (!detail || detail.currentVersion.status !== "draft") return;
     setPendingCommand("save-draft");
     setCommandError(undefined);
+    setFailedOperation(undefined);
     setCommandResult(undefined);
     try {
       const result = await saveInstallationContractDraft(sandbox, {
@@ -368,6 +409,7 @@ export function InstallationContractWorkspace({
       setCommandResult(
         `V${result.version.versionNumber} 草稿已保存，人民币总额 ${formatRenminbi(result.version.totalAmountMinor)}。`,
       );
+      setFailedOperation(undefined);
     } catch (reason: unknown) {
       setCommandError(
         normalizeApiError(
@@ -376,8 +418,17 @@ export function InstallationContractWorkspace({
           "安装合同草稿暂时无法保存，当前输入仍保留在本页",
         ),
       );
+      setFailedOperation("save-draft");
     } finally {
       setPendingCommand(undefined);
+    }
+  };
+
+  const retryFailedOperation = () => {
+    if (failedOperation === "save-draft") {
+      void saveDraft();
+    } else if (failedOperation) {
+      void runCommand(failedOperation);
     }
   };
 
@@ -395,6 +446,9 @@ export function InstallationContractWorkspace({
         <Warning size={30} weight="duotone" aria-hidden="true" />
         <h1>暂时无法打开安装合同</h1>
         <p>{error?.message ?? "当前身份范围内没有安装合同。"}</p>
+        {error?.correlationId ? (
+          <small>关联编号：{error.correlationId}</small>
+        ) : null}
         <Button onClick={() => window.location.reload()}>安全重试</Button>
       </div>
     );
@@ -729,10 +783,11 @@ export function InstallationContractWorkspace({
                 </span>
               </div>
               {commandError ? (
-                <div className="contract-error" role="alert">
-                  <Warning size={18} aria-hidden="true" />
-                  <span>{commandError.message}</span>
-                </div>
+                <ContractErrorNotice
+                  error={commandError}
+                  onRetry={retryFailedOperation}
+                  retryLabel="再次提交"
+                />
               ) : null}
               {commandResult ? (
                 <div className="contract-result" role="status">
@@ -828,10 +883,11 @@ export function InstallationContractWorkspace({
         </div>
       ) : null}
       {commandError && !decisionMode ? (
-        <div className="contract-error" role="alert">
-          <Warning size={18} aria-hidden="true" />
-          <span>{commandError.message}</span>
-        </div>
+        <ContractErrorNotice
+          error={commandError}
+          onRetry={retryFailedOperation}
+          retryLabel="再次提交"
+        />
       ) : null}
       {commandResult ? (
         <div className="contract-result" role="status">

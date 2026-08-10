@@ -167,6 +167,13 @@ as $$
 declare
   v_version_id uuid := coalesce(old.contract_version_id, new.contract_version_id);
 begin
+  if tg_op = 'INSERT' and exists (
+    select 1
+    from app.installation_contract_items item
+    where item.sandbox_id = new.sandbox_id and item.id = new.id
+  ) then
+    return new;
+  end if;
   if exists (
     select 1
     from app.installation_contract_versions version
@@ -185,6 +192,9 @@ before update on app.installation_contract_items
 for each row execute function app.reject_frozen_installation_contract_item_mutation();
 create trigger installation_contract_items_frozen_delete
 before delete on app.installation_contract_items
+for each row execute function app.reject_frozen_installation_contract_item_mutation();
+create trigger installation_contract_items_frozen_insert
+before insert on app.installation_contract_items
 for each row execute function app.reject_frozen_installation_contract_item_mutation();
 
 create function app.reject_frozen_installation_contract_version_commercial_mutation()
@@ -343,15 +353,34 @@ set search_path = app, pg_temp
 as $$
 declare
   v_identity_key text;
+  v_customer_scope boolean;
 begin
   perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
   v_identity_key := app.installation_contract_session_identity(p_sandbox_id, p_session_token_hash);
   if v_identity_key not in ('sales', 'supervisor', 'customer_admin', 'customer_operator') then
     raise exception using errcode = 'P0001', message = 'WEILU_INSTALLATION_CONTRACT_ACCESS_FORBIDDEN';
   end if;
+  v_customer_scope := v_identity_key in ('customer_admin', 'customer_operator');
   return query select jsonb_build_object(
     'contracts', coalesce(
-      jsonb_agg(app.installation_contract_summary_json(contract.sandbox_id, contract.id) order by contract.created_at desc),
+      jsonb_agg(
+        app.installation_contract_summary_json(contract.sandbox_id, contract.id)
+        || jsonb_build_object(
+          'currentVersion', app.installation_contract_version_json(
+            contract.sandbox_id,
+            case when v_customer_scope then (
+              select version.id
+              from app.installation_contract_versions version
+              where version.sandbox_id = contract.sandbox_id
+                and version.contract_id = contract.id
+                and version.status <> 'draft'
+              order by version.version_number desc
+              limit 1
+            ) else contract.current_version_id end
+          )
+        )
+        order by contract.created_at desc
+      ),
       '[]'::jsonb
     )
   )
@@ -369,6 +398,16 @@ begin
           and membership.customer_key = contract.customer_key
           and membership.status = 'active'
           and portal_user.identity_key = v_identity_key
+      )
+    )
+    and (
+      not v_customer_scope
+      or exists (
+        select 1
+        from app.installation_contract_versions version
+        where version.sandbox_id = contract.sandbox_id
+          and version.contract_id = contract.id
+          and version.status <> 'draft'
       )
     );
 end
@@ -388,6 +427,7 @@ declare
   v_identity_key text;
   v_contract app.installation_contracts%rowtype;
   v_customer_scope boolean := false;
+  v_visible_version_id uuid;
 begin
   perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
   v_identity_key := app.installation_contract_session_identity(p_sandbox_id, p_session_token_hash);
@@ -412,7 +452,21 @@ begin
   else
     return;
   end if;
-  return query select app.installation_contract_summary_json(v_contract.sandbox_id, v_contract.id) || jsonb_build_object(
+  if v_customer_scope then
+    select version.id into v_visible_version_id
+    from app.installation_contract_versions version
+    where version.sandbox_id = v_contract.sandbox_id
+      and version.contract_id = v_contract.id
+      and version.status <> 'draft'
+    order by version.version_number desc
+    limit 1;
+    if v_visible_version_id is null then return; end if;
+  else
+    v_visible_version_id := v_contract.current_version_id;
+  end if;
+  return query select app.installation_contract_summary_json(v_contract.sandbox_id, v_contract.id)
+  || jsonb_build_object(
+    'currentVersion', app.installation_contract_version_json(v_contract.sandbox_id, v_visible_version_id),
     'history', (
       select coalesce(
         jsonb_agg(app.installation_contract_version_json(version.sandbox_id, version.id) order by version.version_number desc),
@@ -520,9 +574,9 @@ begin
     survey_version_id, total_amount_minor, created_by_identity_key, created_at,
     sent_at, expires_at, customer_decision, decided_by_identity_key, decided_at
   ) values
-    (p_sandbox_id, v_v1, v_contract_id, 1, 2, 'withdrawn', v_survey_version_id, 3060000, 'sales', v_anchor_at - interval '176 days', v_anchor_at - interval '175 days', v_anchor_at - interval '168 days', null, null, null),
-    (p_sandbox_id, v_v2, v_contract_id, 2, 2, 'rejected', v_survey_version_id, 3160000, 'sales', v_anchor_at - interval '12 days', v_anchor_at - interval '10 days', v_anchor_at - interval '3 days', 'rejected', 'customer_admin', v_anchor_at - interval '9 days'),
-    (p_sandbox_id, v_v3, v_contract_id, 3, 2, 'sent', v_survey_version_id, 3280000, 'sales', v_anchor_at - interval '2 days', v_anchor_at - interval '1 day', v_anchor_at + interval '6 days', null, null, null)
+    (p_sandbox_id, v_v1, v_contract_id, 1, 1, 'draft', v_survey_version_id, 3060000, 'sales', v_anchor_at - interval '176 days', null, null, null, null, null),
+    (p_sandbox_id, v_v2, v_contract_id, 2, 1, 'draft', v_survey_version_id, 3160000, 'sales', v_anchor_at - interval '12 days', null, null, null, null, null),
+    (p_sandbox_id, v_v3, v_contract_id, 3, 1, 'draft', v_survey_version_id, 3280000, 'sales', v_anchor_at - interval '2 days', null, null, null, null, null)
   on conflict on constraint installation_contract_versions_pkey do nothing;
 
   update app.installation_contracts contract
@@ -545,6 +599,28 @@ begin
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'contract-v3-install'), v_v3, 2, 'installation_service', null, '标准安装服务', 4, 150000),
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'contract-v3-extra'), v_v3, 3, 'extra_construction', null, '停车区防撞与线路额外施工', 1, 280000)
   on conflict on constraint installation_contract_items_pkey do nothing;
+
+  update app.installation_contract_versions version
+  set state_version = 2,
+      status = 'withdrawn',
+      sent_at = v_anchor_at - interval '175 days',
+      expires_at = v_anchor_at - interval '168 days'
+  where version.sandbox_id = p_sandbox_id and version.id = v_v1;
+  update app.installation_contract_versions version
+  set state_version = 2,
+      status = 'rejected',
+      sent_at = v_anchor_at - interval '10 days',
+      expires_at = v_anchor_at - interval '3 days',
+      customer_decision = 'rejected',
+      decided_by_identity_key = 'customer_admin',
+      decided_at = v_anchor_at - interval '9 days'
+  where version.sandbox_id = p_sandbox_id and version.id = v_v2;
+  update app.installation_contract_versions version
+  set state_version = 2,
+      status = 'sent',
+      sent_at = v_anchor_at - interval '1 day',
+      expires_at = v_anchor_at + interval '6 days'
+  where version.sandbox_id = p_sandbox_id and version.id = v_v3;
 
   insert into app.installation_contract_timeline_events (
     sandbox_id, id, contract_id, contract_version_id, event_key, summary,
@@ -905,6 +981,7 @@ declare
   v_new_version_number integer;
   v_event_key text;
   v_summary text;
+  v_visibility text := 'customer';
   v_before jsonb;
   v_project_id uuid;
   v_project jsonb;
@@ -1060,6 +1137,7 @@ begin
     v_version.id := v_new_version_id;
     v_event_key := 'contract-version-created';
     v_summary := format('销售创建安装合同 V%s 草稿，旧版本保持不变。', v_new_version_number);
+    v_visibility := 'internal';
   elsif p_command_key = 'send' then
     if v_version.status <> 'draft'
       or not exists (
@@ -1140,7 +1218,7 @@ begin
     actor_key, visibility, occurred_at
   ) values (
     p_sandbox_id, v_contract.id, v_version.id, v_event_key, v_summary,
-    v_identity.identity_key, 'customer', p_now
+    v_identity.identity_key, v_visibility, p_now
   );
   v_result := jsonb_build_object(
     'contract', app.installation_contract_summary_json(p_sandbox_id, v_contract.id),
