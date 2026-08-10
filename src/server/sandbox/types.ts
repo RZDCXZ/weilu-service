@@ -376,6 +376,119 @@ export type PortalMembershipCommandResult = {
   completedAt: string;
 };
 
+export type SurveyTaskSummary = {
+  id: string;
+  reference: string;
+  customer: { key: string; displayName: string };
+  site: { id: string; name: string; address: string };
+  requiredSkills: string[];
+  requiredQualification: string;
+  accessWindow: { startsAt: string; endsAt: string };
+  status: "pending_schedule" | "scheduled" | "submitted";
+  version: number;
+  assignedEngineer: {
+    engineerKey: string;
+    displayName: string;
+    startsAt: string;
+    endsAt: string;
+  } | null;
+};
+
+export type SurveyTaskList = { tasks: SurveyTaskSummary[] };
+
+export type SurveySchedulingOptions = {
+  task: SurveyTaskSummary;
+  recommendedSlot: { startsAt: string; endsAt: string };
+  candidates: Array<{
+    engineerKey: string;
+    displayName: string;
+    eligible: boolean;
+    blockingReasons: string[];
+    qualificationValidUntil: string | null;
+  }>;
+};
+
+export type SurveyScheduleResult = {
+  task: SurveyTaskSummary;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type SurveyChecklist = Partial<{
+  siteAuthorization: string;
+  propertyStatus: string;
+  powerSupplyStatus: string;
+  capacityAssessment: string;
+  protectionAssessment: string;
+  routeAssessment: string;
+  locationAssessment: string;
+  environmentAssessment: string;
+  fireRiskAssessment: string;
+}>;
+
+export type SurveyResult =
+  "installable" | "remediation_required" | "not_installable";
+
+export type SurveyDraft = {
+  draftSessionId: string;
+  checklist: SurveyChecklist;
+  result: SurveyResult | null;
+  conclusion: string;
+  updatedAt: string;
+};
+
+export type SurveyVersion = {
+  id: string;
+  taskId: string;
+  versionNumber: number;
+  revisionKind: "initial" | "reinspection" | "correction";
+  correctsVersionId: string | null;
+  correctionReason: string | null;
+  checklist: Required<SurveyChecklist>;
+  result: SurveyResult;
+  conclusion: string;
+  submittedBy: { identityKey: string; displayName: string; role: string };
+  submittedAt: string;
+  immutable: true;
+};
+
+export type SurveyTaskDetail = {
+  task: SurveyTaskSummary;
+  draft: SurveyDraft | null;
+  versions: SurveyVersion[];
+  capabilityBoundary: string;
+  attachments: SurveyAttachment[];
+};
+
+export type SurveySubmitResult = {
+  task: SurveyTaskSummary;
+  surveyVersion: SurveyVersion;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type SurveyAttachment = {
+  id: string;
+  taskId: string;
+  draftSessionId: string;
+  surveyVersionId: string | null;
+  fileName: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+  byteLength: number;
+  quotaSizeBytes: number;
+  sha256: string;
+  visibility: "internal" | "customer";
+  state: "draft" | "submitted";
+  sanitized: boolean;
+  metadataRemoved: boolean;
+  uploadedAt: string;
+};
+
+export type SurveyAttachmentFile = {
+  attachment: SurveyAttachment;
+  bytes: Uint8Array;
+};
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -511,6 +624,87 @@ export interface SandboxStore {
     idempotencyKey: string;
     reason: string;
   }): Promise<PortalMembershipCommandResult>;
+  listSurveyTasks(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+  }): Promise<SurveyTaskList>;
+  getSurveySchedulingOptions(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    taskId: string;
+  }): Promise<SurveySchedulingOptions>;
+  scheduleSurveyTask(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    taskId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    engineerKey: string;
+    startsAt: string;
+    endsAt: string;
+  }): Promise<SurveyScheduleResult>;
+  getSurveyTaskDetail(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    taskId: string;
+    draftSessionId?: string;
+  }): Promise<SurveyTaskDetail>;
+  saveSurveyDraft(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    taskId: string;
+    draftSessionId: string;
+    checklist: SurveyChecklist;
+    result: SurveyResult | null;
+    conclusion: string;
+  }): Promise<{ draft: SurveyDraft }>;
+  submitSurveyVersion(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    taskId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    draftSessionId: string;
+    revisionKind: "initial" | "reinspection" | "correction";
+    correctsVersionId: string | null;
+    correctionReason: string | null;
+  }): Promise<SurveySubmitResult>;
+  uploadSurveyAttachment(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    taskId: string;
+    draftSessionId: string;
+    uploadId: string;
+    fileName: string;
+    contentType: SurveyAttachment["contentType"];
+    quotaSizeBytes: number;
+    sha256: string;
+    visibility: SurveyAttachment["visibility"];
+    fileBase64: string;
+    sanitized: boolean;
+    metadataRemoved: boolean;
+  }): Promise<{ attachment: SurveyAttachment }>;
+  getSurveyAttachment(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    attachmentId: string;
+  }): Promise<SurveyAttachmentFile | null>;
+  listSurveyAttachments(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    taskId: string;
+  }): Promise<SurveyAttachment[]>;
+  removeSurveyAttachment(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    attachmentId: string;
+    draftSessionId: string;
+  }): Promise<{ attachment: SurveyAttachment }>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -694,6 +888,83 @@ export class LastPortalAdministratorError extends Error {
   constructor() {
     super("不能停用最后一名有效客户管理员");
     this.name = "LastPortalAdministratorError";
+  }
+}
+
+export class SurveyAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能查看或操作现场勘察");
+    this.name = "SurveyAccessForbiddenError";
+  }
+}
+
+export class SurveyNotFoundError extends Error {
+  constructor() {
+    super("勘察任务不存在或不在当前身份可见范围内");
+    this.name = "SurveyNotFoundError";
+  }
+}
+
+export class SurveyEngineerIneligibleError extends Error {
+  constructor(public readonly reasons: string[]) {
+    super("所选工程师不满足当前勘察的硬约束");
+    this.name = "SurveyEngineerIneligibleError";
+  }
+}
+
+export class SurveyStateInvalidError extends Error {
+  constructor() {
+    super("当前勘察状态不允许执行此命令");
+    this.name = "SurveyStateInvalidError";
+  }
+}
+
+export class SurveyIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的勘察命令或载荷");
+    this.name = "SurveyIdempotencyMismatchError";
+  }
+}
+
+export class SurveyIncompleteError extends Error {
+  constructor(public readonly missingFields: string[]) {
+    super("勘察清单、结论或结果尚未完整");
+    this.name = "SurveyIncompleteError";
+  }
+}
+
+export class SurveyRevisionInvalidError extends Error {
+  constructor() {
+    super("勘察版本关系或更正原因无效");
+    this.name = "SurveyRevisionInvalidError";
+  }
+}
+
+export class SurveyAttachmentQuotaError extends Error {
+  constructor() {
+    super("当前沙箱的附件文件数或总大小已达到上限");
+    this.name = "SurveyAttachmentQuotaError";
+  }
+}
+
+export class SurveyAttachmentIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同上传标识不能用于不同的附件内容或属性");
+    this.name = "SurveyAttachmentIdempotencyMismatchError";
+  }
+}
+
+export class SurveyAttachmentLockedError extends Error {
+  constructor() {
+    super("附件已经随勘察版本提交，不能替换或删除");
+    this.name = "SurveyAttachmentLockedError";
+  }
+}
+
+export class SurveyAttachmentNotFoundError extends Error {
+  constructor() {
+    super("附件不存在或不在当前身份可见范围内");
+    this.name = "SurveyAttachmentNotFoundError";
   }
 }
 

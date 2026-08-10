@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowClockwise,
   ArrowRight,
   Bell,
   Buildings,
@@ -14,13 +15,16 @@ import {
   DeviceMobile,
   DownloadSimple,
   FileArrowDown,
+  FilePdf,
   FileText,
+  FloppyDisk,
   Funnel,
   Gauge,
   HardDrives,
   Info,
   Lightning,
   ListChecks,
+  LockKey,
   MagnifyingGlass,
   MapPin,
   Package,
@@ -34,6 +38,8 @@ import {
   UserCircle,
   UserSwitch,
   UsersThree,
+  UploadSimple,
+  Trash,
   Warning,
   Wrench,
 } from "@phosphor-icons/react";
@@ -497,8 +503,92 @@ function PrintScreen({ screen, actions }) {
   return <div className="screen-content print-screen"><div className="print-toolbar"><Button variant="secondary" onClick={() => actions.navigate("WL-CUS13")}>返回资料</Button><Button icon={Printer} onClick={() => window.print()}>浏览器打印</Button></div><article className="print-document"><header><span className="wordmark"><b>维履</b><small>Weilu Service</small></span><div><strong>安装验收记录</strong><small>演示业务确认 · 非电子签名</small></div></header><h1>青城云栖里民宿 · 四台 MC-AC7 安装</h1><dl><div><dt>安装项目</dt><dd>IP-20260220-003</dd></div><div><dt>合同版本</dt><dd>ICV-20260218-003 V3</dd></div><div><dt>合同金额</dt><dd>¥32,800</dd></div><div><dt>验收时间</dt><dd>约 180 天前</dd></div></dl><table className="simple-table"><thead><tr><th>设备编号</th><th>位置</th><th>安装测试</th><th>结果</th></tr></thead><tbody>{[1,2,3,4].map((item) => <tr key={item}><td>AC-CHG-3-10{item}</td><td>民宿停车区 {item} 号位</td><td>线路、保护、接地、上电、充电与访问控制</td><td>通过</td></tr>)}</tbody></table><section><h2>业务后果</h2><p>客户确认整体验收后，设备所有权转移给客户，设备质保与安装质保从验收时间起算。</p></section><footer>公开作品集 RC · 合成数据 · 不具有电子签名法律效果</footer></article></div>;
 }
 
+const surveyChecklist = [
+  ["authorization", "现场授权", "业主、联系人与入场授权"],
+  ["property", "物业条件", "许可范围与施工时段"],
+  ["power", "供电现状", "电源制式与现场状态"],
+  ["capacity", "容量评估", "现场测得条件与容量判断"],
+  ["protection", "保护条件", "上游保护与独立回路"],
+  ["route", "线路路径", "走线路径与施工障碍"],
+  ["location", "安装位置", "维护、通行与安装空间"],
+  ["environment", "环境条件", "遮雨、通风与防撞"],
+  ["fire", "消防风险", "可观察风险与待处理项"],
+];
+
+const surveyCandidates = [
+  { name: "陈川", key: "chen", eligible: true, reason: "MC-AC7 与现场勘察能力匹配 · 安全资格有效至 2027-03 · 无冲突" },
+  { name: "林夏", key: "lin", eligible: false, reason: "缺少 MC-AC7 产品与现场勘察能力" },
+  { name: "赵彬", key: "zhao", eligible: false, reason: "安全作业资格将在计划作业前失效" },
+  { name: "孙伟", key: "sun", eligible: false, reason: "计划时段已有已确认任务冲突" },
+];
+
+function SurveyFactStrip() {
+  return <div className="survey-proto-facts"><span><ClipboardText size={17} weight="duotone" /><strong>SV-001</strong><small>青城云栖里 · 待勘察</small></span><span><MapPin size={17} weight="duotone" /><strong>民宿后院停车区</strong><small>成都市青羊区合成演示地址</small></span><span><Clock size={17} weight="duotone" /><strong>可入场时段</strong><small>08 月 10 日 10:00–12:00</small></span></div>;
+}
+
+function SurveyDispatchPrototype({ screen, actions }) {
+  const [selected, setSelected] = useState("chen");
+  const [scheduled, setScheduled] = useState(false);
+  return <div className="screen-content survey-proto"><PageHeader screen={screen} eyebrow="现场账本 / Survey ledger" status={{ label: scheduled ? "已排期" : "待排期", tone: scheduled ? "success" : "accent" }} />
+    <div className="survey-proto-layout"><div className="survey-proto-main"><SurveyFactStrip /><section className="surface survey-proto-card"><div className="survey-proto-heading"><div><span className="eyebrow">硬约束核验</span><h2>选择可安全派遣的工程师</h2></div><PriorityBadge tone="warning">08 月 10 日</PriorityBadge></div><div className="survey-proto-requirements"><span><ShieldCheck size={18} />MC-AC7 · 现场勘察</span><span><CalendarBlank size={18} />低压电气安全资格</span></div><div className="survey-proto-candidates" role="radiogroup">{surveyCandidates.map((candidate) => <label className={candidate.eligible ? "is-eligible" : "is-blocked"} key={candidate.key}><input type="radio" name="proto-engineer" checked={selected === candidate.key} disabled={!candidate.eligible || scheduled} onChange={() => setSelected(candidate.key)} /><UserCircle size={30} weight="duotone" /><span><strong>{candidate.name}</strong><small>{candidate.reason}</small></span><PriorityBadge tone={candidate.eligible ? "success" : "danger"}>{candidate.eligible ? "可派遣" : "不可派遣"}</PriorityBadge></label>)}</div><div className="survey-proto-actions"><span>推荐时段：08 月 10 日 10:00–12:00</span><Button disabled={scheduled} icon={ArrowRight} onClick={() => { setScheduled(true); actions.showToast("陈川已排期；服务端已重新核验能力、资格、窗口与冲突。"); }}>{scheduled ? "排期已锁定" : "确认排期"}</Button></div></section></div><aside className="surface survey-proto-side"><span className="eyebrow">派遣原则</span><h2>四项约束全部通过</h2><ul className="check-list"><li><CheckCircle />产品与现场能力匹配</li><li><CheckCircle />安全资质在作业时段有效</li><li><CheckCircle />符合客户可入场窗口</li><li><CheckCircle />与已确认任务无冲突</li></ul><p>主管也不能绕过硬约束；提交时服务端再次核验。</p></aside></div>
+  </div>;
+}
+
+function SurveyEngineerPrototype({ screen, actions }) {
+  const [values, setValues] = useState(() => Object.fromEntries(surveyChecklist.map(([key]) => [key, "已核验，现场条件记录完整。"])));
+  const [result, setResult] = useState("remediation");
+  const [conclusion, setConclusion] = useState("上游保护与防撞条件需整改，完成后安排复勘。");
+  const [notice, setNotice] = useState(() => window.sessionStorage.getItem("weilu-survey-prototype-draft") ? "已恢复当前浏览器中的勘察草稿" : "草稿尚未保存");
+  const [locked, setLocked] = useState(screen.id !== "WL-ENG03");
+  const [attachments, setAttachments] = useState([
+    { id: "a1", name: "配电箱与上游保护.jpg", type: "image", state: screen.id === "WL-ENG03" ? "draft" : "submitted", visibility: "客户可见", src: evidenceAssets[0].src },
+    { id: "a2", name: "现场测量记录.pdf", type: "pdf", state: screen.id === "WL-ENG03" ? "draft" : "submitted", visibility: "仅内部" },
+  ]);
+  const [upload, setUpload] = useState(null);
+  const [versions, setVersions] = useState(screen.id === "WL-ENG04" || screen.id === "WL-G10" ? [{ number: 1, kind: "初次勘察", result: "整改后复勘", conclusion: "上游保护与防撞条件需整改，完成后安排复勘。", time: "08 月 09 日 16:42" }] : []);
+  const [correction, setCorrection] = useState(false);
+  const inputRef = useRef(null);
+
+  const saveDraft = () => {
+    window.sessionStorage.setItem("weilu-survey-prototype-draft", JSON.stringify({ values, result, conclusion }));
+    setNotice("草稿已保存到当前沙箱与浏览器会话 · 18:42");
+    actions.showToast("草稿已保存；刷新本页仍可恢复。" );
+  };
+  const startUpload = (file) => {
+    if (!file || locked) return;
+    const item = { file, id: crypto.randomUUID(), progress: 12, failed: false };
+    setUpload(item);
+    window.setTimeout(() => setUpload((current) => current ? { ...current, progress: 58 } : current), 260);
+    window.setTimeout(() => {
+      setAttachments((items) => [...items, { id: item.id, name: file.name, type: file.type === "application/pdf" ? "pdf" : "image", state: "draft", visibility: "仅内部", src: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined }]);
+      setUpload(null);
+      actions.showToast("附件已通过类型与签名检查；图片元数据已移除。" );
+    }, 720);
+  };
+  const submit = () => {
+    if (locked) return;
+    const nextNumber = versions.length + 1;
+    setVersions((items) => [...items, { number: nextNumber, kind: correction ? "更正" : items.length ? "复勘" : "初次勘察", result: result === "installable" ? "可安装" : result === "not" ? "不可安装" : "整改后复勘", conclusion, time: "08 月 10 日 18:46" }]);
+    setAttachments((items) => items.map((item) => ({ ...item, state: "submitted" })));
+    setCorrection(false);
+    setLocked(true);
+    setNotice(`V${nextNumber} 已提交，清单、结论与附件现已锁定`);
+    actions.showToast(`勘察 V${nextNumber} 已形成不可变记录。`);
+  };
+
+  return <div className="screen-content survey-proto survey-proto--engineer"><PageHeader screen={screen} eyebrow="现场账本 / 陈川 · 当前被派遣工程师" status={{ label: versions.length ? `${versions.length} 个版本` : "当前草稿", tone: versions.length ? "success" : "accent" }} />
+    <nav className="survey-proto-tabs"><button className={screen.id === "WL-ENG03" ? "is-active" : ""} onClick={() => actions.navigate("WL-ENG03")}>现场记录</button><button className={screen.id === "WL-ENG04" ? "is-active" : ""} onClick={() => actions.navigate("WL-ENG04")}>版本与复勘</button><button className={screen.id === "WL-G10" ? "is-active" : ""} onClick={() => actions.navigate("WL-G10")}>私有附件</button></nav>
+    <div className="survey-proto-layout"><div className="survey-proto-main"><SurveyFactStrip /><div className="survey-proto-draft"><FloppyDisk size={18} /><span>{notice}</span></div>{locked ? <div className="survey-proto-draft"><LockKey size={18} /><span>当前版本与附件已锁定；由调度安排复勘后才会创建新的现场草稿。</span></div> : null}<section className="surface survey-proto-card"><div className="survey-proto-heading"><div><span className="eyebrow">WL-ENG03 · 现场记录</span><h2>逐项完成勘察清单</h2></div><PriorityBadge tone="warning">9 项</PriorityBadge></div><div className="survey-proto-checklist">{surveyChecklist.map(([key, label, hint], index) => <label key={key}><span><b>{String(index + 1).padStart(2, "0")}</b><strong>{label}</strong><small>{hint}</small></span><textarea disabled={locked} rows={2} value={values[key]} onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))} /></label>)}</div><fieldset disabled={locked} className="survey-proto-results"><legend>现场结论</legend>{[["installable", "可安装"], ["remediation", "整改后复勘"], ["not", "不可安装"]].map(([value, label]) => <label key={value}><input type="radio" name="proto-result" checked={result === value} onChange={() => setResult(value)} /><span>{label}</span></label>)}</fieldset><label className="field"><span>结论说明</span><textarea disabled={locked} rows={3} value={conclusion} onChange={(event) => setConclusion(event.target.value)} /></label>{correction ? <label className="field survey-proto-correction"><span>更正原因（将创建新版本）</span><textarea disabled={locked} rows={2} defaultValue="补充现场测量记录，原版本继续保留。" /></label> : null}<div className="survey-proto-sticky"><Button disabled={locked} variant="secondary" icon={FloppyDisk} onClick={saveDraft}>保存草稿</Button><Button disabled={locked} icon={ArrowRight} onClick={submit}>{correction ? "提交更正版本" : versions.length ? "提交复勘版本" : "正式提交 V1"}</Button></div></section>
+      <section className="surface survey-proto-card"><div className="survey-proto-heading"><div><span className="eyebrow">私有证据 · WL-G10</span><h2>现场附件</h2></div><PriorityBadge>{attachments.length} / 20</PriorityBadge></div><p className="survey-proto-help">JPEG、PNG、WebP、PDF · 单文件 10MB · 沙箱合计 25MB。图片重新编码并移除元数据，PDF 始终下载。</p><div className="survey-proto-upload"><input disabled={locked} ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => startUpload(event.target.files?.[0])} /><Button disabled={locked} variant="secondary" icon={UploadSimple} onClick={() => inputRef.current?.click()}>选择附件</Button></div>{upload ? <div className="survey-proto-upload-row"><Paperclip size={18} /><span><strong>{upload.file.name}</strong><small>上传 {upload.progress}%</small></span><progress max="100" value={upload.progress} /></div> : null}<div className="survey-proto-files">{attachments.map((item) => <div key={item.id}>{item.type === "pdf" ? <FilePdf size={22} weight="duotone" /> : item.src ? <img src={item.src} alt="合成现场证据缩略图" /> : <Paperclip size={22} />}<span><strong>{item.name}</strong><small>{item.visibility} · {item.state === "submitted" ? "已锁定" : "草稿"}</small></span>{item.state === "draft" && !locked ? <button className="icon-button" onClick={() => setAttachments((items) => items.filter((candidate) => candidate.id !== item.id))} aria-label={`移除 ${item.name}`}><Trash size={18} /></button> : <LockKey size={18} />}</div>)}</div></section>
+      <section className="surface survey-proto-card"><div className="survey-proto-heading"><div><span className="eyebrow">不可变事实链</span><h2>勘察版本</h2></div><PriorityBadge tone="success">{versions.length} 个版本</PriorityBadge></div><div className="survey-proto-versions">{versions.map((version) => <article key={version.number}><div>V{version.number}</div><span><strong>{version.result}</strong><small>{version.kind} · {version.time} · 陈川提交</small><p>{version.conclusion}</p><button disabled={locked} className="text-link" onClick={() => { setCorrection(true); window.scrollTo({ top: 160, behavior: "smooth" }); }}>基于此版本更正</button></span><LockKey size={18} /></article>)}</div>{!versions.length ? <div className="empty-state"><p>正式提交后，初次勘察将成为 V1。</p></div> : null}</section></div>
+      <aside className="surface survey-proto-side"><ShieldCheck size={28} weight="duotone" /><span className="eyebrow">责任边界</span><h2>工程师记录现场事实</h2><p>系统记录工程师现场结论，不自动完成电气设计或官方合规判定。</p><div className="survey-proto-boundary"><Warning size={18} /><span><strong>仅当前被派遣工程师可提交</strong><small>已提交版本和附件不可修改；复勘与更正会创建新版本。</small></span></div></aside></div>
+  </div>;
+}
+
 export function ScreenRenderer({ screenId, role, actions }) {
   const screen = screensById[screenId] ?? screensById["WL-DSP04"];
+  if (screen.id === "WL-DSP02") return <SurveyDispatchPrototype screen={screen} actions={actions} />;
+  if (["WL-ENG03", "WL-ENG04", "WL-G10"].includes(screen.id)) return <SurveyEngineerPrototype screen={screen} actions={actions} />;
   if (screen.type === "dashboard") return <RoleDashboard screen={screen} role={role} actions={actions} />;
   if (screen.id === "WL-DSP04") return <IncidentScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-DSP07") return <CandidateScreen screen={screen} actions={actions} />;
@@ -516,7 +606,6 @@ export function ScreenRenderer({ screenId, role, actions }) {
   if (screen.id === "WL-SAL09") return <ContractScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP02") return <SupervisionScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-G09") return <StatesScreen screen={screen} actions={actions} />;
-  if (screen.id === "WL-G10") return <EvidenceScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-G11") return <PrintScreen screen={screen} actions={actions} />;
   if (screen.type === "list" || screen.type === "schedule" || screen.type === "search" || screen.type === "timeline") return <GenericListScreen screen={screen} actions={actions} />;
   if (["form", "checklist", "request"].includes(screen.type)) return <GenericFormScreen screen={screen} actions={actions} />;

@@ -231,3 +231,66 @@ final result: passed
    - 复核：同一窗口第 5 次请求返回 429 与 `Retry-After`，主管代接受返回 403 并产生一条 `denied` 审计；表单和确认面板提交失败后焦点进入首个错误提示。
 
 final result: passed
+
+---
+
+# Ticket 07 设计 QA
+
+- QA 日期：2026-08-10
+- 视觉方向：方案 1「现场账本」
+- 原型：`http://127.0.0.1:4173/#/app/WL-DSP02?role=dispatch`
+- 真实实现：`http://127.0.0.1:3011/sandbox/{sandboxId}?screen=WL-DSP02`
+- 浏览器：Codex Desktop 内置浏览器，DPR 1
+- 数据与时间：fresh PostgreSQL、真实同源 API、服务端身份、排期约束、不可变版本与私有附件存储
+
+## 对照证据
+
+- source visual truth：`product-ui/visual-targets/option-1-field-ledger.png`
+- same-input comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/comparison-source-prototype-implementation.png`
+- prototype desktop 1194 × 834：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/prototype-dispatch-desktop-1194x834.png`
+- implementation desktop 1194 × 834：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/implementation-dispatch-desktop-1194x834.png`
+- prototype mobile 390 × 844：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/prototype-engineer-mobile-390x844.png`
+- implementation mobile 390 × 844：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/implementation-engineer-mobile-390x844.png`
+- prototype attachments 360 × 800：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/prototype-attachments-mobile-360x800.png`
+- implementation attachments 360 × 800：`.scratch/weilu-service-portfolio-rc/qa/ticket-07/implementation-attachments-mobile-360x800.png`
+
+最终并排输入确认暖白画布、深墨正文、陶土主动作、细线账本分隔、紧凑标题和低圆角与批准方向一致。桌面调度将硬约束、候选工程师和排期事实放在同一决策面；移动工程师流把九项检查、草稿、证据与正式提交按现场操作顺序纵向组织。
+
+## 结果
+
+- WL-DSP02 以真实产品技能、安全资格、可用时段和站点访问冲突判断候选人；被阻断工程师显示逐项原因，服务端在提交时重新校验全部约束。
+- WL-ENG03 在 390 × 844 完成九项检查、会话草稿保存与刷新恢复；初次提交形成不可变 V1「整改后复勘」。
+- V1 提交后表单与附件均锁定，调度通过“安排复勘”创建下一任务；陈川上传真实 JPEG 后提交 V2「可安装」，WL-ENG04 同时保留 V1、V2、复勘原因和锁定证据。
+- WL-G10 显示当前草稿与已提交证据的可见范围、上传进度、失败重试和锁定状态；360 × 800 下无页面级横向溢出。
+- 系统明确说明只记录工程师现场结论，不自动完成电气设计或官方合规判定。
+- 浏览器主路径使用真实 HTTP 与 PostgreSQL 完成排期、草稿恢复、V1、复勘、上传和 V2；控制台 error 0、warning 0。
+- Prettier、ESLint、TypeScript、103 项全量测试和 Next.js 生产构建通过；Ticket 07 的 6 项集成测试覆盖候选硬约束、并发排期、当前工程师、草稿与版本、内容签名、配额、EXIF、PDF、跨对象/可见范围授权、幂等上传和清理。
+
+## 修复迭代
+
+1. [P1] 首版默认选中首个合格工程师，导致演示人物陈川没有当前任务。
+   - 修复：陈川合格时优先作为界面默认候选；服务端仍对任何被选工程师执行全部硬约束。
+   - 复核：调度后切换陈川可立即进入 WL-ENG03，其他候选仍可显式选择。
+2. [P1] 首版在 V1 提交后仍显示上传与提交控件，而服务端正确要求先安排复勘。
+   - 修复：已提交任务锁定整个检查与附件区，并在调度端提供“安排复勘”动作创建新草稿任务。
+   - 复核：原件不可删改；复勘排期后新附件和 V2 提交成功。
+3. [P2] 安全资格有效期最初直接显示 ISO 时间，现场扫描效率较低。
+   - 修复：候选工程师资格统一格式化为本地日期，过期原因仍由服务端事实返回。
+   - 复核：桌面候选账本可快速比较有效期、技能与时段。
+4. [P1] 已提交字段虽被 `fieldset` 锁定，角色切换检测仍把后代控件误判为未保存草稿。
+   - 修复：离开页面前的草稿检测忽略所有匹配 `:disabled` 的控件。
+   - 复核：V1/V2 提交后可正常切换调度与工程师角色，草稿态仍保留离开提醒。
+5. [P0] 双轴评审发现客户凭已知附件 ID 可直接下载标记为客户可见、但尚未提交的草稿证据。
+   - 修复：直接读取与列表统一要求客户证据已绑定不可变版本；每次仍重新核验沙箱、客户成员关系、对象和可见范围。
+   - 复核：客户管理员读取草稿附件返回 404，提交后读取同一附件成功；内部附件保持 404。
+6. [P1] 转派后的旧工程师仍可经任务详情或附件直链读取旧任务。
+   - 修复：任务详情、附件列表与附件下载统一限定 `assignment.is_current`。
+   - 复核：测试先以陈川上传草稿，再转派郭宇；陈川保存、详情和直链读取分别返回 403/403/404。
+7. [P1] 候选资格在读写两处重复，且可把没有演示提交身份的候选排入任务；不同任务并发时也缺少工程师级串行化。
+   - 修复：抽取共享的阻断原因函数，在候选读取和提交复核使用同一规则；无提交身份成为阻断项，排期事务锁定工程师行后再重查冲突。
+   - 复核：郭宇显示不可派遣；两个重叠任务并发安排陈川时仅一项成功，另一项以“已有排期冲突”拒绝。
+8. [P2] 评审发现原型 V1 提交后仍可继续上传/提交，且正式与原型的粘性操作条使用了设计系统禁用的阴影与背景模糊。
+   - 修复：原型提交后锁定清单、附件、更正和提交，提示等待调度复勘；两处操作条改为实色账本表面。
+   - 复核：原型生产构建与 Sites 7/7 测试通过，正式实现的已提交锁定语义保持一致。
+
+final result: passed

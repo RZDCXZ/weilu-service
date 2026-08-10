@@ -1,9 +1,11 @@
+import { Buffer } from "node:buffer";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import sharp from "sharp";
 
 import { decideDemoCommand } from "@/src/server/authorization/command-policy";
 import {
@@ -48,6 +50,17 @@ import {
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
+  SurveyAccessForbiddenError,
+  SurveyAttachmentIdempotencyMismatchError,
+  SurveyAttachmentLockedError,
+  SurveyAttachmentNotFoundError,
+  SurveyAttachmentQuotaError,
+  SurveyEngineerIneligibleError,
+  SurveyIdempotencyMismatchError,
+  SurveyIncompleteError,
+  SurveyNotFoundError,
+  SurveyRevisionInvalidError,
+  SurveyStateInvalidError,
   type PortalInvitation,
   type SandboxStore,
 } from "@/src/server/sandbox/types";
@@ -332,6 +345,133 @@ const deactivatePortalMembershipBody = z
   })
   .strict();
 
+const scheduleSurveyBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    engineerKey: z.string().regex(/^[a-z][a-z-]{1,63}$/),
+    startsAt: z.iso.datetime({ offset: true }),
+    endsAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+const surveyChecklist = z
+  .object({
+    siteAuthorization: z.string().trim().max(800),
+    propertyStatus: z.string().trim().max(800),
+    powerSupplyStatus: z.string().trim().max(800),
+    capacityAssessment: z.string().trim().max(800),
+    protectionAssessment: z.string().trim().max(800),
+    routeAssessment: z.string().trim().max(800),
+    locationAssessment: z.string().trim().max(800),
+    environmentAssessment: z.string().trim().max(800),
+    fireRiskAssessment: z.string().trim().max(800),
+  })
+  .partial()
+  .strict();
+
+const saveSurveyDraftBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    draftSessionId: z.uuid(),
+    checklist: surveyChecklist,
+    result: z
+      .enum(["installable", "remediation_required", "not_installable"])
+      .nullable(),
+    conclusion: z.string().max(1200),
+  })
+  .strict();
+
+const submitSurveyVersionBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    draftSessionId: z.uuid(),
+    revisionKind: z.enum(["initial", "reinspection", "correction"]),
+    correctsVersionId: z.uuid().nullable(),
+    correctionReason: z.string().trim().min(4).max(400).nullable(),
+  })
+  .strict();
+
+const removeSurveyAttachmentBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    draftSessionId: z.uuid(),
+  })
+  .strict();
+
+const SURVEY_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const SURVEY_ATTACHMENT_QUOTA_BYTES = 25 * 1024 * 1024;
+const SURVEY_ATTACHMENT_QUOTA_FILES = 20;
+
+type SurveyAttachmentKind = {
+  contentType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+  extensions: readonly string[];
+};
+
+function detectSurveyAttachment(
+  bytes: Uint8Array,
+): SurveyAttachmentKind | null {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return { contentType: "image/jpeg", extensions: ["jpg", "jpeg"] };
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return { contentType: "image/png", extensions: ["png"] };
+  }
+  if (
+    bytes.length >= 12 &&
+    Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "RIFF" &&
+    Buffer.from(bytes.subarray(8, 12)).toString("ascii") === "WEBP"
+  ) {
+    return { contentType: "image/webp", extensions: ["webp"] };
+  }
+  if (
+    bytes.length >= 5 &&
+    Buffer.from(bytes.subarray(0, 5)).toString("ascii") === "%PDF-"
+  ) {
+    return { contentType: "application/pdf", extensions: ["pdf"] };
+  }
+  return null;
+}
+
+async function sanitizeSurveyAttachment(
+  bytes: Uint8Array,
+  kind: SurveyAttachmentKind,
+) {
+  if (kind.contentType === "application/pdf") {
+    return {
+      bytes: Buffer.from(bytes),
+      sanitized: false,
+      metadataRemoved: false,
+    };
+  }
+  const pipeline = sharp(bytes, { failOn: "error" }).rotate();
+  const sanitized =
+    kind.contentType === "image/jpeg"
+      ? await pipeline.jpeg({ quality: 90 }).toBuffer()
+      : kind.contentType === "image/png"
+        ? await pipeline.png().toBuffer()
+        : await pipeline.webp({ quality: 90 }).toBuffer();
+  return { bytes: sanitized, sanitized: true, metadataRemoved: true };
+}
+
 const leadCommandBodies = {
   "record-follow-up": recordFollowUpBody,
   "change-owner": changeLeadOwnerBody,
@@ -523,6 +663,61 @@ function leadWriteDomainError(error: unknown) {
   }
   if (error instanceof LeadNotFoundError) {
     return jsonError(404, "lead_not_found", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
+function surveyDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ObjectVersionMismatchError) {
+    return jsonError(409, "version_conflict", error.message);
+  }
+  if (error instanceof SurveyEngineerIneligibleError) {
+    return jsonError(422, "engineer_ineligible", error.message, {
+      reasons: error.reasons,
+    });
+  }
+  if (error instanceof SurveyStateInvalidError) {
+    return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof SurveyIncompleteError) {
+    return jsonError(422, "survey_incomplete", error.message, {
+      missingFields: error.missingFields,
+    });
+  }
+  if (error instanceof SurveyRevisionInvalidError) {
+    return jsonError(422, "invalid_revision", error.message);
+  }
+  if (error instanceof SurveyAttachmentQuotaError) {
+    return jsonError(413, "attachment_quota_exceeded", error.message, {
+      quota: {
+        files: SURVEY_ATTACHMENT_QUOTA_FILES,
+        bytes: SURVEY_ATTACHMENT_QUOTA_BYTES,
+      },
+    });
+  }
+  if (error instanceof SurveyAttachmentIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof SurveyAttachmentLockedError) {
+    return jsonError(409, "attachment_locked", error.message);
+  }
+  if (error instanceof SurveyAttachmentNotFoundError) {
+    return jsonError(404, "attachment_not_found", error.message);
+  }
+  if (error instanceof SurveyIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof SurveyAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof SurveyNotFoundError) {
+    return jsonError(404, "survey_not_found", error.message);
   }
   if (error instanceof SandboxNotFoundError) {
     return jsonError(404, "sandbox_not_found", error.message);
@@ -2088,6 +2283,587 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "customer_read_failed",
           message: "暂时无法读取客户事实详情",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/survey-tasks", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listSurveyTasks({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_list_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "survey_list_failed",
+          message: "暂时无法读取勘察任务",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/survey-tasks/:taskId/attachments", async (c) => {
+    if (!sameOrigin(c.req.raw)) {
+      return c.json(
+        { error: "cross_origin_request", message: "只接受同源附件上传" },
+        403,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = sessionToken
+      ? readSessionToken(sessionToken, sessionSecret)
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    if (
+      !validateCsrfToken(
+        c.req.header("x-weilu-csrf-token"),
+        sessionToken,
+        sessionSecret,
+      )
+    ) {
+      return c.json(
+        { error: "csrf_validation_failed", message: "附件上传请求校验失败" },
+        403,
+      );
+    }
+    const taskId = z.uuid().safeParse(c.req.param("taskId"));
+    const draftSessionId = z
+      .uuid()
+      .safeParse(c.req.header("x-weilu-draft-session-id"));
+    const identityRevision = z.coerce
+      .number()
+      .int()
+      .positive()
+      .safeParse(c.req.header("x-weilu-identity-revision"));
+    const visibility = z
+      .enum(["internal", "customer"])
+      .safeParse(c.req.header("x-weilu-evidence-visibility"));
+    const uploadId = z.uuid().safeParse(c.req.header("x-weilu-upload-id"));
+    const fileName = c.req.header("x-weilu-file-name")?.trim();
+    if (
+      !taskId.success ||
+      !draftSessionId.success ||
+      !identityRevision.success ||
+      !visibility.success ||
+      !uploadId.success ||
+      !fileName ||
+      fileName.length > 120 ||
+      fileName.includes("/") ||
+      fileName.includes("\\")
+    ) {
+      return c.json(
+        { error: "invalid_request", message: "附件对象、名称或草稿会话无效" },
+        422,
+      );
+    }
+    const declaredContentType = c.req
+      .header("content-type")
+      ?.split(";", 1)[0]
+      ?.trim()
+      .toLowerCase();
+    const declaredLength = Number(c.req.header("content-length"));
+    if (
+      Number.isFinite(declaredLength) &&
+      declaredLength > SURVEY_ATTACHMENT_MAX_BYTES
+    ) {
+      return c.json(
+        {
+          error: "attachment_too_large",
+          message: "单个附件不能超过 10MB",
+          maxBytes: SURVEY_ATTACHMENT_MAX_BYTES,
+        },
+        413,
+      );
+    }
+    const context = {
+      sandboxId,
+      sessionTokenHash: hashSessionToken(sessionToken),
+    };
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const originalBytes = new Uint8Array(await c.req.arrayBuffer());
+      if (
+        originalBytes.length === 0 ||
+        originalBytes.length > SURVEY_ATTACHMENT_MAX_BYTES
+      ) {
+        return c.json(
+          {
+            error: "attachment_too_large",
+            message: "附件不能为空且单个附件不能超过 10MB",
+            maxBytes: SURVEY_ATTACHMENT_MAX_BYTES,
+          },
+          413,
+        );
+      }
+      const kind = detectSurveyAttachment(originalBytes);
+      const extension = fileName.split(".").at(-1)?.toLowerCase();
+      if (
+        !kind ||
+        declaredContentType !== kind.contentType ||
+        !extension ||
+        !kind.extensions.includes(extension)
+      ) {
+        return c.json(
+          {
+            error: "attachment_signature_mismatch",
+            message: "附件扩展名、声明类型与真实内容签名必须一致",
+          },
+          422,
+        );
+      }
+      let processed: Awaited<ReturnType<typeof sanitizeSurveyAttachment>>;
+      try {
+        processed = await sanitizeSurveyAttachment(originalBytes, kind);
+      } catch {
+        return c.json(
+          {
+            error: "attachment_signature_mismatch",
+            message: "图片内容无法安全解码与重新编码",
+          },
+          422,
+        );
+      }
+      const result = await options.sandboxStore.uploadSurveyAttachment({
+        ...context,
+        identityRevision: identityRevision.data,
+        taskId: taskId.data,
+        draftSessionId: draftSessionId.data,
+        uploadId: uploadId.data,
+        fileName,
+        contentType: kind.contentType,
+        quotaSizeBytes: originalBytes.length,
+        sha256: createHash("sha256").update(processed.bytes).digest("hex"),
+        visibility: visibility.data,
+        fileBase64: processed.bytes.toString("base64"),
+        sanitized: processed.sanitized,
+        metadataRemoved: processed.metadataRemoved,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, 201);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_attachment_upload_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "attachment_upload_failed",
+          message: "附件暂时无法保存，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/survey-tasks/:taskId", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    const taskId = z.uuid().safeParse(c.req.param("taskId"));
+    const draftSessionId = z
+      .uuid()
+      .optional()
+      .safeParse(c.req.query("draftSessionId"));
+    if (!sandboxId || !taskId.success || !draftSessionId.success) {
+      return c.json(
+        {
+          error: "survey_not_found",
+          message: "勘察任务不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+    try {
+      const sessionTokenHash = hashSessionToken(sessionToken);
+      const detail = await options.sandboxStore.getSurveyTaskDetail({
+        sandboxId,
+        sessionTokenHash,
+        taskId: taskId.data,
+        draftSessionId: draftSessionId.data,
+      });
+      detail.attachments = await options.sandboxStore.listSurveyAttachments({
+        sandboxId,
+        sessionTokenHash,
+        taskId: taskId.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(detail);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_detail_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "survey_detail_failed",
+          message: "暂时无法读取勘察任务与版本",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/survey-tasks/:taskId/scheduling-options", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    const taskId = z.uuid().safeParse(c.req.param("taskId"));
+    if (!sandboxId || !taskId.success) {
+      return c.json(
+        {
+          error: "survey_not_found",
+          message: "勘察任务不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.getSurveySchedulingOptions({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        taskId: taskId.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_scheduling_options_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "survey_scheduling_options_failed",
+          message: "暂时无法读取勘察排期约束",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/survey-tasks/:taskId/commands/schedule", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源勘察排期命令",
+        csrf: "勘察排期请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+
+    const taskId = z.uuid().safeParse(c.req.param("taskId"));
+    const parsed = scheduleSurveyBody.safeParse(context.json);
+    if (!taskId.success || !parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "勘察排期资料或命令标识无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.scheduleSurveyTask({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        taskId: taskId.data,
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_schedule_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "survey_schedule_failed",
+          message: "勘察排期暂时无法提交，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/survey-tasks/:taskId/commands/save-draft", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源勘察草稿请求",
+        csrf: "勘察草稿请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const taskId = z.uuid().safeParse(c.req.param("taskId"));
+    const parsed = saveSurveyDraftBody.safeParse(context.json);
+    if (!taskId.success || !parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "勘察草稿资料无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.saveSurveyDraft({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        taskId: taskId.data,
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_draft_save_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "survey_draft_save_failed",
+          message: "勘察草稿暂时无法保存，当前输入仍保留在本页",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/survey-tasks/:taskId/commands/submit", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源勘察正式提交",
+        csrf: "勘察正式提交请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const taskId = z.uuid().safeParse(c.req.param("taskId"));
+    const parsed = submitSurveyVersionBody.safeParse(context.json);
+    if (!taskId.success || !parsed.success) {
+      return c.json(
+        {
+          error: "invalid_request",
+          message: "勘察提交版本、关系或命令标识无效",
+        },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.submitSurveyVersion({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        taskId: taskId.data,
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_submit_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "survey_submit_failed",
+          message: "勘察暂时无法正式提交，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/survey-attachments/:attachmentId", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = sessionToken
+      ? readSessionToken(sessionToken, sessionSecret)
+      : null;
+    const attachmentId = z.uuid().safeParse(c.req.param("attachmentId"));
+    if (!sessionToken || !sandboxId || !attachmentId.success) {
+      return c.json(
+        {
+          error: "attachment_not_found",
+          message: "附件不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+    try {
+      const file = await options.sandboxStore.getSurveyAttachment({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        attachmentId: attachmentId.data,
+      });
+      if (!file) {
+        return c.json(
+          {
+            error: "attachment_not_found",
+            message: "附件不存在或不在当前身份可见范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      c.header("Content-Type", file.attachment.contentType);
+      c.header("Content-Length", String(file.bytes.byteLength));
+      if (file.attachment.contentType === "application/pdf") {
+        c.header(
+          "Content-Disposition",
+          `attachment; filename*=UTF-8''${encodeURIComponent(file.attachment.fileName)}`,
+        );
+      }
+      const body = file.bytes.buffer.slice(
+        file.bytes.byteOffset,
+        file.bytes.byteOffset + file.bytes.byteLength,
+      ) as ArrayBuffer;
+      return c.body(body);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_attachment_read_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "attachment_read_failed",
+          message: "附件暂时无法读取",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/survey-attachments/:attachmentId/commands/remove", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源草稿附件移除请求",
+        csrf: "草稿附件移除请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const attachmentId = z.uuid().safeParse(c.req.param("attachmentId"));
+    const parsed = removeSurveyAttachmentBody.safeParse(context.json);
+    if (!attachmentId.success || !parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "草稿附件或会话标识无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.removeSurveyAttachment({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        attachmentId: attachmentId.data,
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = surveyDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("survey_attachment_remove_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "attachment_remove_failed",
+          message: "草稿附件暂时无法移除",
           correlationId,
         },
         503,

@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import { sql } from "drizzle-orm";
 
 import {
@@ -12,6 +14,17 @@ import {
   PortalMembershipNotFoundError,
   PortalMembershipUnavailableError,
   PortalUserAlreadyAssignedError,
+  SurveyAccessForbiddenError,
+  SurveyAttachmentIdempotencyMismatchError,
+  SurveyAttachmentLockedError,
+  SurveyAttachmentNotFoundError,
+  SurveyAttachmentQuotaError,
+  SurveyEngineerIneligibleError,
+  SurveyIdempotencyMismatchError,
+  SurveyIncompleteError,
+  SurveyNotFoundError,
+  SurveyRevisionInvalidError,
+  SurveyStateInvalidError,
 } from "@/src/server/sandbox/types";
 
 import type {
@@ -38,6 +51,13 @@ import type {
   SandboxSnapshot,
   SandboxJourney,
   SandboxSeedSnapshot,
+  SurveyScheduleResult,
+  SurveySchedulingOptions,
+  SurveyAttachment,
+  SurveyAttachmentFile,
+  SurveySubmitResult,
+  SurveyTaskDetail,
+  SurveyTaskList,
   UpdateJourneyInput,
   WritePermit,
 } from "@/src/server/sandbox/types";
@@ -64,11 +84,200 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v7(
+    from app.provision_demo_sandbox_v8(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
       ${input.mode}
+    )
+  `;
+}
+
+export function listSurveyTasksStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+}) {
+  return sql`
+    select payload
+    from app.list_survey_tasks(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash}
+    )
+  `;
+}
+
+export function getSurveySchedulingOptionsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  taskId: string;
+}) {
+  return sql`
+    select payload
+    from app.get_survey_scheduling_options(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.taskId}::uuid
+    )
+  `;
+}
+
+export function scheduleSurveyTaskStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  taskId: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+  engineerKey: string;
+  startsAt: string;
+  endsAt: string;
+}) {
+  return sql`
+    select *
+    from app.schedule_survey_task(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.taskId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.engineerKey},
+      ${input.startsAt}::timestamptz,
+      ${input.endsAt}::timestamptz
+    )
+  `;
+}
+
+export function getSurveyTaskDetailStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  taskId: string;
+  draftSessionId?: string;
+}) {
+  return sql`
+    select payload
+    from app.get_survey_task_detail(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.taskId}::uuid,
+      ${input.draftSessionId ?? null}::uuid
+    )
+  `;
+}
+
+export function saveSurveyDraftStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["saveSurveyDraft"]
+  >[0],
+) {
+  return sql`
+    select payload
+    from app.save_survey_draft(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.taskId}::uuid,
+      ${input.draftSessionId}::uuid,
+      ${JSON.stringify(input.checklist)}::jsonb,
+      ${input.result ?? null}::text,
+      ${input.conclusion}
+    )
+  `;
+}
+
+export function submitSurveyVersionStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["submitSurveyVersion"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.submit_survey_version(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.taskId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.draftSessionId}::uuid,
+      ${input.revisionKind},
+      ${input.correctsVersionId ?? null}::uuid,
+      ${input.correctionReason ?? null}::text
+    )
+  `;
+}
+
+export function uploadSurveyAttachmentStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["uploadSurveyAttachment"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.upload_survey_attachment(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.taskId}::uuid,
+      ${input.draftSessionId}::uuid,
+      ${input.uploadId}::uuid,
+      ${input.fileName},
+      ${input.contentType},
+      ${input.quotaSizeBytes},
+      ${input.sha256},
+      ${input.visibility},
+      ${input.fileBase64},
+      ${input.sanitized},
+      ${input.metadataRemoved}
+    )
+  `;
+}
+
+export function getSurveyAttachmentStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  attachmentId: string;
+}) {
+  return sql`
+    select *
+    from app.get_survey_attachment(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.attachmentId}::uuid
+    )
+  `;
+}
+
+export function listSurveyAttachmentsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  taskId: string;
+}) {
+  return sql`
+    select payload
+    from app.list_survey_attachments(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.taskId}::uuid
+    )
+  `;
+}
+
+export function removeSurveyAttachmentStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  attachmentId: string;
+  draftSessionId: string;
+}) {
+  return sql`
+    select *
+    from app.remove_survey_attachment(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.attachmentId}::uuid,
+      ${input.draftSessionId}::uuid
     )
   `;
 }
@@ -812,6 +1021,200 @@ export function customerListFromResult(result: unknown): CustomerList {
       }),
     ),
   };
+}
+
+type RawSurveyPayloadRow = { payload: unknown };
+
+export function surveyTaskListFromResult(result: unknown): SurveyTaskList {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("勘察任务查询没有返回结果");
+  return jsonValue(row.payload) as SurveyTaskList;
+}
+
+export function surveySchedulingOptionsFromResult(
+  result: unknown,
+): SurveySchedulingOptions {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  if (!row) throw new SurveyNotFoundError();
+  return jsonValue(row.payload) as SurveySchedulingOptions;
+}
+
+export function surveyTaskDetailFromResult(result: unknown): SurveyTaskDetail {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  if (!row) throw new SurveyNotFoundError();
+  return jsonValue(row.payload) as SurveyTaskDetail;
+}
+
+export function surveyDraftFromResult(result: unknown) {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("勘察草稿命令没有返回结果");
+  return jsonValue(row.payload) as {
+    draft: import("@/src/server/sandbox/types").SurveyDraft;
+  };
+}
+
+type RawSurveyScheduleRow = {
+  result_snapshot: unknown;
+  replayed: boolean;
+  completed_at: Date | string;
+  error_code: string | null;
+  blocking_reasons: string[] | null;
+};
+
+export function surveyScheduleFromResult(
+  result: unknown,
+): SurveyScheduleResult {
+  const row = (result as { rows?: RawSurveyScheduleRow[] }).rows?.[0];
+  if (!row) throw new Error("勘察排期命令没有返回结果");
+  if (row.error_code === "WEILU_SURVEY_NOT_FOUND") {
+    throw new SurveyNotFoundError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ACCESS_FORBIDDEN") {
+    throw new SurveyAccessForbiddenError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ENGINEER_INELIGIBLE") {
+    throw new SurveyEngineerIneligibleError(row.blocking_reasons ?? []);
+  }
+  if (
+    row.error_code === "WEILU_SURVEY_STATE_INVALID" ||
+    row.error_code === "WEILU_SURVEY_SCHEDULE_INVALID"
+  ) {
+    throw new SurveyStateInvalidError();
+  }
+  if (row.error_code === "WEILU_SURVEY_IDEMPOTENCY_MISMATCH") {
+    throw new SurveyIdempotencyMismatchError();
+  }
+  if (row.error_code === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  const task = jsonValue(row.result_snapshot);
+  return {
+    task,
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
+  } as SurveyScheduleResult;
+}
+
+type RawSurveySubmitRow = {
+  result_snapshot: unknown;
+  replayed: boolean;
+  completed_at: Date | string;
+  error_code: string | null;
+  missing_fields: string[] | null;
+};
+
+export function surveySubmitFromResult(result: unknown): SurveySubmitResult {
+  const row = (result as { rows?: RawSurveySubmitRow[] }).rows?.[0];
+  if (!row) throw new Error("勘察提交命令没有返回结果");
+  if (row.error_code === "WEILU_SURVEY_NOT_FOUND") {
+    throw new SurveyNotFoundError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ACCESS_FORBIDDEN") {
+    throw new SurveyAccessForbiddenError();
+  }
+  if (row.error_code === "WEILU_SURVEY_INCOMPLETE") {
+    throw new SurveyIncompleteError(row.missing_fields ?? []);
+  }
+  if (row.error_code === "WEILU_SURVEY_REVISION_INVALID") {
+    throw new SurveyRevisionInvalidError();
+  }
+  if (row.error_code === "WEILU_SURVEY_STATE_INVALID") {
+    throw new SurveyStateInvalidError();
+  }
+  if (row.error_code === "WEILU_SURVEY_IDEMPOTENCY_MISMATCH") {
+    throw new SurveyIdempotencyMismatchError();
+  }
+  if (row.error_code === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  const snapshot = jsonValue<{
+    task: SurveySubmitResult["task"];
+    surveyVersion: SurveySubmitResult["surveyVersion"];
+  }>(
+    row.result_snapshot as
+      | string
+      | {
+          task: SurveySubmitResult["task"];
+          surveyVersion: SurveySubmitResult["surveyVersion"];
+        },
+  );
+  return {
+    ...snapshot,
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+type RawSurveyAttachmentMutationRow = {
+  payload: unknown;
+  error_code: string | null;
+};
+
+function surveyAttachmentMutationFromResult(result: unknown): {
+  attachment: SurveyAttachment;
+} {
+  const row = (result as { rows?: RawSurveyAttachmentMutationRow[] }).rows?.[0];
+  if (!row) throw new SurveyAttachmentNotFoundError();
+  if (row.error_code === "WEILU_SURVEY_ATTACHMENT_QUOTA") {
+    throw new SurveyAttachmentQuotaError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ATTACHMENT_IDEMPOTENCY_MISMATCH") {
+    throw new SurveyAttachmentIdempotencyMismatchError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ATTACHMENT_LOCKED") {
+    throw new SurveyAttachmentLockedError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ATTACHMENT_NOT_FOUND") {
+    throw new SurveyAttachmentNotFoundError();
+  }
+  if (row.error_code === "WEILU_SURVEY_NOT_FOUND") {
+    throw new SurveyNotFoundError();
+  }
+  if (row.error_code === "WEILU_SURVEY_ACCESS_FORBIDDEN") {
+    throw new SurveyAccessForbiddenError();
+  }
+  if (row.error_code === "WEILU_SURVEY_STATE_INVALID") {
+    throw new SurveyStateInvalidError();
+  }
+  return {
+    attachment: jsonValue(
+      row.payload as SurveyAttachment | string,
+    ) as SurveyAttachment,
+  };
+}
+
+export const surveyAttachmentUploadFromResult =
+  surveyAttachmentMutationFromResult;
+export const surveyAttachmentRemovalFromResult =
+  surveyAttachmentMutationFromResult;
+
+type RawSurveyAttachmentFileRow = {
+  payload: unknown;
+  file_base64: string;
+};
+
+export function surveyAttachmentFileFromResult(
+  result: unknown,
+): SurveyAttachmentFile | null {
+  const row = (result as { rows?: RawSurveyAttachmentFileRow[] }).rows?.[0];
+  if (!row) return null;
+  return {
+    attachment: jsonValue(
+      row.payload as SurveyAttachment | string,
+    ) as SurveyAttachment,
+    bytes: Buffer.from(row.file_base64, "base64"),
+  };
+}
+
+export function surveyAttachmentListFromResult(
+  result: unknown,
+): SurveyAttachment[] {
+  const row = (result as { rows?: RawSurveyPayloadRow[] }).rows?.[0];
+  if (!row) return [];
+  const payload = jsonValue(
+    row.payload as { attachments: SurveyAttachment[] } | string,
+  ) as { attachments: SurveyAttachment[] };
+  return payload.attachments;
 }
 
 type RawPortalInvitationCommandRow = {

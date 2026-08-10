@@ -130,8 +130,6 @@
 
 final result: passed
 
----
-
 ## Ticket 03 · 确定性沙箱生命周期
 
 - QA 日期：2026-08-10
@@ -167,5 +165,44 @@ final result: passed
 - 没有剩余可执行的 P0、P1 或 P2 差异。
 - [P3] 原型为让评审直接进入稀有状态而保留状态切换器；生产界面不暴露这些控制。
 - [P3] 生产导览使用更窄的高密度状态标记，原型保留角色头像；关键信息层级、动作顺序和完成语义一致。
+
+final result: passed
+
+---
+
+## Ticket 07 · 勘察排期、不可变版本与私有证据
+
+- QA 日期：2026-08-10
+- 视觉方向：方案 1「现场账本」
+- 原型：`http://127.0.0.1:4173/#/app/WL-DSP02?role=dispatch`
+- 真实实现：`http://127.0.0.1:3011/sandbox/{sandboxId}?screen=WL-DSP02`
+
+### 覆盖状态
+
+- WL-DSP02：合格候选、技能/安全资格/工作时段/冲突阻断和排期主动作均可操作。
+- WL-ENG03：九项现场检查、会话草稿恢复、结果选择、正式提交与能力边界完整。
+- WL-ENG04：V1/V2 不可变历史、复勘或更正原因、已锁定状态完整。
+- WL-G10：上传进度、重试、草稿移除、可见范围与提交后锁定完整。
+
+### 并排对照
+
+| 状态 | CSS 视口 | 原型证据 | 实现证据 |
+| --- | ---: | --- | --- |
+| 调度候选 | 1194 × 834 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-07/prototype-dispatch-desktop-1194x834.png` | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-07/implementation-dispatch-desktop-1194x834.png` |
+| 九项检查 | 390 × 844 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-07/prototype-engineer-mobile-390x844.png` | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-07/implementation-engineer-mobile-390x844.png` |
+| 私有证据 | 360 × 800 | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-07/prototype-attachments-mobile-360x800.png` | `../../.scratch/weilu-service-portfolio-rc/qa/ticket-07/implementation-attachments-mobile-360x800.png` |
+
+### 交互与响应式
+
+- 原型和实现均在 1194 × 834、390 × 844、360 × 800 无页面级横向溢出。
+- 正式实现以真实 HTTP 和 PostgreSQL 走通 V1 整改后复勘 → 调度复勘 → JPEG 上传 → V2 可安装；原件与版本保持锁定。
+- 长表单在移动端保持自然文档流和持续可见的主动作；候选、检查、附件和版本状态不依赖悬停。
+- 控制台 error 0、warning 0。
+- V1 提交后原型立即锁定清单、附件、更正与再次提交，并明确等待调度安排复勘；`npm run build` 与 `npm run test:sites` 7/7 通过。
+
+### Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- [P3] 原型用模拟进度和本地会话数据演示上传；正式实现使用内容签名、私有数据库存储、对象授权与真实进度事件。
 
 final result: passed

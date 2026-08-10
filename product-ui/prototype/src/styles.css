@@ -4345,6 +4345,96 @@ small {
   }
 }
 
+/* Ticket 07 · 现场账本 prototype */
+.survey-proto-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, .3fr); align-items: start; gap: 18px; }
+.survey-proto-main { min-width: 0; display: grid; gap: 14px; }
+.survey-proto-facts { display: grid; grid-template-columns: .65fr 1.1fr 1fr; border: 1px solid var(--line); border-left: 4px solid var(--clay); background: var(--surface); }
+.survey-proto-facts > span { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; border-right: 1px solid var(--line); padding: 13px 15px; }
+.survey-proto-facts > span:last-child { border-right: 0; }
+.survey-proto-facts svg { grid-row: 1 / 3; color: var(--clay-dark); }
+.survey-proto-facts strong, .survey-proto-facts small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.survey-proto-facts strong { font-size: 12px; }
+.survey-proto-facts small { color: var(--muted); }
+.survey-proto-card, .survey-proto-side { padding: 20px; }
+.survey-proto-side { position: sticky; top: 82px; }
+.survey-proto-side h2, .survey-proto-card h2 { margin-bottom: 0; font-size: 20px; }
+.survey-proto-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.survey-proto-heading .eyebrow { margin-bottom: 4px; }
+.survey-proto-requirements { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.survey-proto-requirements span { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); padding: 7px 10px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; }
+.survey-proto-candidates { display: grid; border-top: 1px solid var(--line); }
+.survey-proto-candidates > label { min-height: 70px; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 4px; }
+.survey-proto-candidates > label.is-blocked { color: var(--muted); }
+.survey-proto-candidates input { width: 18px; height: 18px; accent-color: var(--clay); }
+.survey-proto-candidates label > span { min-width: 0; display: grid; gap: 3px; }
+.survey-proto-candidates small { color: var(--muted); line-height: 1.45; }
+.survey-proto-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.survey-proto-actions > span { color: var(--muted); font-size: 12px; }
+.survey-proto-draft { display: flex; align-items: center; gap: 8px; border: 1px solid #c8b897; padding: 10px 12px; background: #fff9e9; color: #72511e; font-size: 12px; font-weight: 680; }
+.survey-proto-tabs { display: flex; gap: 4px; margin: -8px 0 18px; border-bottom: 1px solid var(--line); }
+.survey-proto-tabs button { min-height: 42px; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 700; }
+.survey-proto-tabs button.is-active { border-bottom-color: var(--clay); color: var(--clay-dark); }
+.survey-proto-checklist { display: grid; border-top: 1px solid var(--line); }
+.survey-proto-checklist > label { display: grid; grid-template-columns: minmax(190px, .4fr) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
+.survey-proto-checklist label > span { display: grid; grid-template-columns: 30px 1fr; align-content: center; gap: 2px 8px; padding: 12px; background: color-mix(in srgb, var(--surface-2) 66%, transparent); }
+.survey-proto-checklist b { grid-row: 1 / 3; color: var(--clay-dark); font-family: ui-monospace, monospace; font-size: 12px; }
+.survey-proto-checklist strong { font-size: 13px; }
+.survey-proto-checklist small { color: var(--muted); line-height: 1.35; }
+.survey-proto-checklist textarea { min-height: 72px; border: 0; padding: 12px; resize: vertical; }
+.survey-proto-results { display: flex; flex-wrap: wrap; gap: 9px; margin: 20px 0; border: 0; padding: 0; }
+.survey-proto-results legend { width: 100%; margin-bottom: 8px; font-size: 13px; font-weight: 750; }
+.survey-proto-results label { min-width: 140px; flex: 1; }
+.survey-proto-results input { position: absolute; opacity: 0; }
+.survey-proto-results span { min-height: 46px; display: grid; place-items: center; border: 1px solid var(--line-strong); font-size: 13px; font-weight: 700; }
+.survey-proto-results input:checked + span { border-color: var(--clay); background: var(--clay-soft); color: var(--clay-dark); }
+.survey-proto-results input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.survey-proto-correction { border-left: 3px solid var(--warning); padding: 14px; background: #fff9e9; }
+.survey-proto-sticky { position: sticky; z-index: 4; bottom: 12px; display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; border: 1px solid var(--line); padding: 10px; background: var(--surface); }
+.survey-proto-help { margin: -8px 0 14px; font-size: 12px; }
+.survey-proto-upload { display: flex; justify-content: flex-end; }
+.survey-proto-upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.survey-proto-upload-row { min-height: 58px; display: grid; grid-template-columns: auto minmax(0, 1fr) 120px; align-items: center; gap: 10px; border-top: 1px solid var(--line); margin-top: 10px; }
+.survey-proto-upload-row > span { display: grid; gap: 2px; }
+.survey-proto-upload-row small { color: var(--muted); }
+.survey-proto-upload-row progress { width: 100%; accent-color: var(--clay); }
+.survey-proto-files { display: grid; margin-top: 10px; }
+.survey-proto-files > div { min-height: 64px; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 8px 2px; }
+.survey-proto-files img { width: 42px; height: 42px; object-fit: cover; }
+.survey-proto-files span { min-width: 0; display: grid; gap: 3px; }
+.survey-proto-files strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.survey-proto-files small { color: var(--muted); }
+.survey-proto-versions { display: grid; }
+.survey-proto-versions article { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px; border-top: 1px solid var(--line); padding: 15px 0; }
+.survey-proto-versions article > div { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--clay); background: var(--clay-soft); color: var(--clay-dark); font-family: ui-monospace, monospace; font-size: 12px; font-weight: 800; }
+.survey-proto-versions article > span { min-width: 0; display: grid; gap: 3px; }
+.survey-proto-versions small { color: var(--muted); }
+.survey-proto-versions p { margin: 4px 0 0; font-size: 12px; }
+.survey-proto-boundary { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; border-left: 3px solid var(--clay); padding: 11px; background: var(--surface-2); }
+.survey-proto-boundary > span { display: grid; gap: 3px; }
+.survey-proto-boundary small { color: var(--muted); line-height: 1.45; }
+
+@media (max-width: 1100px) {
+  .survey-proto-layout { grid-template-columns: 1fr; }
+  .survey-proto-side { position: static; order: -1; }
+}
+
+@media (max-width: 760px) {
+  .survey-proto-facts { grid-template-columns: 1fr; }
+  .survey-proto-facts > span { border-right: 0; border-bottom: 1px solid var(--line); }
+  .survey-proto-facts > span:last-child { border-bottom: 0; }
+  .survey-proto-card, .survey-proto-side { padding: 16px; }
+  .survey-proto-checklist > label { grid-template-columns: 1fr; }
+  .survey-proto-checklist label > span { border-bottom: 1px solid var(--line); }
+  .survey-proto-checklist textarea { min-height: 94px; }
+  .survey-proto-sticky { bottom: 72px; display: grid; grid-template-columns: 1fr 1fr; }
+  .survey-proto-candidates > label { grid-template-columns: auto auto minmax(0, 1fr); }
+  .survey-proto-candidates .badge { grid-column: 3; justify-self: start; }
+  .survey-proto-actions { align-items: stretch; flex-direction: column; }
+  .survey-proto-actions .button { width: 100%; }
+  .survey-proto-tabs { overflow-x: auto; }
+  .survey-proto-tabs button { flex: 0 0 auto; }
+}
+
 @media print {
   body { background: #fff; }
   .sidebar,

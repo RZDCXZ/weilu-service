@@ -19,6 +19,9 @@ import {
   getCustomerPortalAccessStatement,
   getLeadStatement,
   getLeadConversionOptionsStatement,
+  getSurveySchedulingOptionsStatement,
+  getSurveyAttachmentStatement,
+  getSurveyTaskDetailStatement,
   leadCommandFromResult,
   leadConversionFromResult,
   leadConversionOptionsFromResult,
@@ -27,6 +30,8 @@ import {
   listLeadsStatement,
   listCustomersStatement,
   listObjectsStatement,
+  listSurveyTasksStatement,
+  listSurveyAttachmentsStatement,
   objectListFromResult,
   portalInvitationCommandFromResult,
   portalInvitationAcceptanceFromResult,
@@ -36,9 +41,24 @@ import {
   recordPortalInvitationAcceptanceDenialStatement,
   resetSandboxStatement,
   recordCommandDenialStatement,
+  removeSurveyAttachmentStatement,
   revokePortalInvitationStatement,
   rowsFromResult,
   snapshotFromRow,
+  scheduleSurveyTaskStatement,
+  saveSurveyDraftStatement,
+  surveyAttachmentFileFromResult,
+  surveyAttachmentListFromResult,
+  surveyAttachmentRemovalFromResult,
+  surveyAttachmentUploadFromResult,
+  surveyScheduleFromResult,
+  surveySchedulingOptionsFromResult,
+  surveyDraftFromResult,
+  surveySubmitFromResult,
+  surveyTaskDetailFromResult,
+  surveyTaskListFromResult,
+  submitSurveyVersionStatement,
+  uploadSurveyAttachmentStatement,
   switchIdentityStatement,
   updateJourneyStatement,
   writePermitFromResult,
@@ -65,6 +85,9 @@ import {
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
+  SurveyAccessForbiddenError,
+  SurveyIdempotencyMismatchError,
+  SurveyNotFoundError,
   type SandboxStore,
 } from "@/src/server/sandbox/types";
 
@@ -138,6 +161,15 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_PORTAL_USER_ALREADY_ASSIGNED")) {
     throw new PortalUserAlreadyAssignedError();
+  }
+  if (errorChainIncludes(error, "WEILU_SURVEY_ACCESS_FORBIDDEN")) {
+    throw new SurveyAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_SURVEY_NOT_FOUND")) {
+    throw new SurveyNotFoundError();
+  }
+  if (errorChainIncludes(error, "WEILU_SURVEY_IDEMPOTENCY_MISMATCH")) {
+    throw new SurveyIdempotencyMismatchError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -361,6 +393,106 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return portalMembershipCommandFromResult(
           await execute(deactivatePortalMembershipStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listSurveyTasks(input) {
+      try {
+        return surveyTaskListFromResult(
+          await execute(listSurveyTasksStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getSurveySchedulingOptions(input) {
+      try {
+        return surveySchedulingOptionsFromResult(
+          await execute(getSurveySchedulingOptionsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async scheduleSurveyTask(input) {
+      try {
+        return surveyScheduleFromResult(
+          await execute(scheduleSurveyTaskStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getSurveyTaskDetail(input) {
+      try {
+        return surveyTaskDetailFromResult(
+          await execute(getSurveyTaskDetailStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async saveSurveyDraft(input) {
+      try {
+        return surveyDraftFromResult(
+          await execute(saveSurveyDraftStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async submitSurveyVersion(input) {
+      try {
+        return surveySubmitFromResult(
+          await execute(submitSurveyVersionStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async uploadSurveyAttachment(input) {
+      try {
+        return surveyAttachmentUploadFromResult(
+          await execute(uploadSurveyAttachmentStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getSurveyAttachment(input) {
+      try {
+        return surveyAttachmentFileFromResult(
+          await execute(getSurveyAttachmentStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listSurveyAttachments(input) {
+      try {
+        return surveyAttachmentListFromResult(
+          await execute(listSurveyAttachmentsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async removeSurveyAttachment(input) {
+      try {
+        return surveyAttachmentRemovalFromResult(
+          await execute(removeSurveyAttachmentStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

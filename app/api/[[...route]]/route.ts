@@ -86,6 +86,20 @@ const lazyStore: SandboxStore = {
     databaseStore().getCustomerPortalAccess(input),
   deactivatePortalMembership: (input) =>
     databaseStore().deactivatePortalMembership(input),
+  listSurveyTasks: (input) => databaseStore().listSurveyTasks(input),
+  getSurveySchedulingOptions: (input) =>
+    databaseStore().getSurveySchedulingOptions(input),
+  scheduleSurveyTask: (input) => databaseStore().scheduleSurveyTask(input),
+  getSurveyTaskDetail: (input) => databaseStore().getSurveyTaskDetail(input),
+  saveSurveyDraft: (input) => databaseStore().saveSurveyDraft(input),
+  submitSurveyVersion: (input) => databaseStore().submitSurveyVersion(input),
+  uploadSurveyAttachment: (input) =>
+    databaseStore().uploadSurveyAttachment(input),
+  getSurveyAttachment: (input) => databaseStore().getSurveyAttachment(input),
+  listSurveyAttachments: (input) =>
+    databaseStore().listSurveyAttachments(input),
+  removeSurveyAttachment: (input) =>
+    databaseStore().removeSurveyAttachment(input),
   getObject: (input) => databaseStore().getObject(input),
   executeCommand: (input) => databaseStore().executeCommand(input),
   recordCommandDenial: (input) => databaseStore().recordCommandDenial(input),

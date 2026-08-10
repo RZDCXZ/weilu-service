@@ -27,6 +27,7 @@ import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
+import { SurveyWorkspace } from "@/components/surveys/survey-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -525,16 +526,21 @@ function RequestStatesScreen({
 function pageHasUnsavedFormDraft() {
   return Array.from(document.forms).some((form) =>
     Array.from(form.elements).some((control) => {
+      if (control.matches(":disabled")) return false;
       if (control instanceof HTMLInputElement) {
+        if (control.disabled) return false;
         if (["button", "hidden", "reset", "submit"].includes(control.type))
           return false;
         if (["checkbox", "radio"].includes(control.type))
           return control.checked !== control.defaultChecked;
         return control.value !== control.defaultValue;
       }
-      if (control instanceof HTMLTextAreaElement)
+      if (control instanceof HTMLTextAreaElement) {
+        if (control.disabled) return false;
         return control.value !== control.defaultValue;
+      }
       if (control instanceof HTMLSelectElement) {
+        if (control.disabled) return false;
         return Array.from(control.options).some(
           (option) => option.selected !== option.defaultSelected,
         );
@@ -997,7 +1003,9 @@ export function SandboxShell({
     (identity.identityKey === "sales" &&
       ["WL-SAL03", "WL-SAL04", "WL-SAL11"].includes(selectedScreen ?? "")) ||
     (identity.identityKey === "customer_operator" &&
-      selectedScreen === "WL-CUS14");
+      selectedScreen === "WL-CUS14") ||
+    (identity.identityKey === "engineer" &&
+      ["WL-ENG03", "WL-ENG04", "WL-G10"].includes(selectedScreen ?? ""));
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
@@ -1543,6 +1551,20 @@ export function SandboxShell({
               identity={identity}
               onSwitchIdentity={(trigger) => openSwitcher(trigger)}
               onReturn={() => navigateScreen(identity.landingScreen)}
+            />
+          ) : activeScreen === "WL-DSP02" &&
+            identity.identityKey === "dispatch" ? (
+            <SurveyWorkspace
+              sandbox={sandbox}
+              screenId="WL-DSP02"
+              onNavigate={navigateScreen}
+            />
+          ) : ["WL-ENG03", "WL-ENG04", "WL-G10"].includes(activeScreen) &&
+            identity.identityKey === "engineer" ? (
+            <SurveyWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-ENG03" | "WL-ENG04" | "WL-G10"}
+              onNavigate={navigateScreen}
             />
           ) : activeScreen === "WL-SAL11" &&
             identity.identityKey === "sales" ? (
