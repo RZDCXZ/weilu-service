@@ -111,6 +111,101 @@ export type WritePermit = {
   retryAfterSeconds: number;
 };
 
+export type LeadStage =
+  "new" | "contacted" | "qualified" | "converted" | "lost";
+
+export type LeadOwner = {
+  key: string;
+  displayName: string;
+};
+
+export type LeadSummary = {
+  id: string;
+  reference: string;
+  organizationName: string;
+  contactName: string;
+  region: string;
+  installationNeed: string;
+  source: string;
+  stage: LeadStage;
+  owner: LeadOwner;
+  nextStep: string | null;
+  nextStepAt: string | null;
+  lossReason: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type LeadList = {
+  identity: {
+    identityKey: string;
+    displayName: string;
+    identityRevision: number;
+  };
+  asOf: string;
+  filters: {
+    owner: string | null;
+    stage: LeadStage | null;
+    next: "overdue" | "today" | "next7" | "none" | null;
+  };
+  summary: {
+    all: number;
+    matching: number;
+    overdue: number;
+    dueToday: number;
+    qualified: number;
+  };
+  owners: LeadOwner[];
+  leads: LeadSummary[];
+};
+
+export type LeadDetail = {
+  lead: LeadSummary;
+  owners: LeadOwner[];
+  followUps: Array<{
+    id: string;
+    occurredAt: string;
+    communicationFact: string;
+    outcome: string;
+    nextStep: string;
+    nextStepAt: string;
+    recordedBy: string;
+    recordedAt: string;
+  }>;
+  ownerHistory: Array<{
+    id: string;
+    fromOwner: LeadOwner | null;
+    toOwner: LeadOwner;
+    reason: string;
+    changedBy: string;
+    occurredAt: string;
+  }>;
+  stageHistory: Array<{
+    id: string;
+    fromStage: LeadStage | null;
+    toStage: LeadStage;
+    reason: string | null;
+    changedBy: string;
+    occurredAt: string;
+  }>;
+  timeline: Array<{
+    id: string;
+    eventKey: string;
+    summary: string;
+    metadata: Record<string, unknown>;
+    identity: string;
+    correlationNumber: string;
+    occurredAt: string;
+  }>;
+};
+
+export type LeadCommandResult = {
+  lead: LeadSummary;
+  replayed: boolean;
+  completedAt: string;
+};
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -129,6 +224,43 @@ export interface SandboxStore {
     sandboxId: string;
     sessionTokenHash: string;
   }): Promise<AuthorizedObjectList>;
+  listLeads(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    owner?: string;
+    stage?: LeadStage;
+    next?: "overdue" | "today" | "next7" | "none";
+  }): Promise<LeadList>;
+  getLead(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    leadId: string;
+  }): Promise<LeadDetail | null>;
+  createLead(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    organizationName: string;
+    contactName: string;
+    region: string;
+    installationNeed: string;
+    source: string;
+    ownerKey: string;
+    nextStep: string;
+    nextStepAt: string;
+  }): Promise<LeadCommandResult>;
+  executeLeadCommand(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    leadId: string;
+    commandKey:
+      "record-follow-up" | "change-owner" | "advance-stage" | "mark-lost";
+    expectedVersion: number;
+    idempotencyKey: string;
+    payload: Record<string, unknown>;
+  }): Promise<LeadCommandResult>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -186,6 +318,41 @@ export class CommandIdempotencyMismatchError extends Error {
   constructor() {
     super("相同幂等键不能用于不同命令或载荷");
     this.name = "CommandIdempotencyMismatchError";
+  }
+}
+
+export class LeadAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能查看或操作线索");
+    this.name = "LeadAccessForbiddenError";
+  }
+}
+
+export class LeadIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的线索命令或载荷");
+    this.name = "LeadIdempotencyMismatchError";
+  }
+}
+
+export class LeadOwnerInvalidError extends Error {
+  constructor() {
+    super("线索负责人不存在或已停用");
+    this.name = "LeadOwnerInvalidError";
+  }
+}
+
+export class LeadNotFoundError extends Error {
+  constructor() {
+    super("线索不存在或不在当前身份可见范围内");
+    this.name = "LeadNotFoundError";
+  }
+}
+
+export class LeadTransitionInvalidError extends Error {
+  constructor() {
+    super("当前线索阶段不允许执行此命令");
+    this.name = "LeadTransitionInvalidError";
   }
 }
 

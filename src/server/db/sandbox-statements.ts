@@ -4,6 +4,11 @@ import type {
   AuthorizedObjectList,
   DemoCommandResult,
   DemoMode,
+  LeadCommandResult,
+  LeadDetail,
+  LeadList,
+  LeadSummary,
+  LeadStage,
   ProvisionSandboxInput,
   ResetSandboxInput,
   SandboxSnapshot,
@@ -35,11 +40,103 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v4(
+    from app.provision_demo_sandbox_v5(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
       ${input.mode}
+    )
+  `;
+}
+
+export function listLeadsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  owner?: string;
+  stage?: LeadStage;
+  next?: "overdue" | "today" | "next7" | "none";
+}) {
+  return sql`
+    select *
+    from app.list_crm_leads(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.owner ?? null}::text,
+      ${input.stage ?? null}::text,
+      ${input.next ?? null}::text
+    )
+  `;
+}
+
+export function getLeadStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  leadId: string;
+}) {
+  return sql`
+    select *
+    from app.get_crm_lead(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.leadId}::uuid
+    )
+  `;
+}
+
+export function createLeadStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  idempotencyKey: string;
+  organizationName: string;
+  contactName: string;
+  region: string;
+  installationNeed: string;
+  source: string;
+  ownerKey: string;
+  nextStep: string;
+  nextStepAt: string;
+}) {
+  return sql`
+    select *
+    from app.create_crm_lead(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.organizationName},
+      ${input.contactName},
+      ${input.region},
+      ${input.installationNeed},
+      ${input.source},
+      ${input.ownerKey},
+      ${input.nextStep},
+      ${input.nextStepAt}::timestamptz
+    )
+  `;
+}
+
+export function executeLeadCommandStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  leadId: string;
+  commandKey: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+  payload: Record<string, unknown>;
+}) {
+  return sql`
+    select *
+    from app.execute_crm_lead_command(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.leadId}::uuid,
+      ${input.commandKey},
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${JSON.stringify(input.payload)}::jsonb
     )
   `;
 }
@@ -211,6 +308,111 @@ export function objectListFromResult(result: unknown): AuthorizedObjectList {
       typeof row.objects === "string"
         ? (JSON.parse(row.objects) as AuthorizedObjectList["objects"])
         : row.objects,
+  };
+}
+
+type RawLeadListRow = {
+  identity_key: string;
+  display_name: string;
+  identity_revision: number | string;
+  as_of: Date | string;
+  filters: LeadList["filters"] | string;
+  summary: LeadList["summary"] | string;
+  owners: LeadList["owners"] | string;
+  leads: LeadList["leads"] | string;
+};
+
+function jsonValue<T>(value: T | string): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : value;
+}
+
+function isoOrNull(value: string | null) {
+  return value ? iso(value) : null;
+}
+
+function normalizeLead(lead: LeadSummary): LeadSummary {
+  return {
+    ...lead,
+    nextStepAt: isoOrNull(lead.nextStepAt),
+    createdAt: iso(lead.createdAt),
+    updatedAt: iso(lead.updatedAt),
+  };
+}
+
+export function leadListFromResult(result: unknown): LeadList {
+  const rows = Array.isArray(result)
+    ? (result as RawLeadListRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawLeadListRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("线索列表事务没有返回结果");
+  return {
+    identity: {
+      identityKey: row.identity_key,
+      displayName: row.display_name,
+      identityRevision: Number(row.identity_revision),
+    },
+    asOf: iso(row.as_of),
+    filters: jsonValue(row.filters),
+    summary: jsonValue(row.summary),
+    owners: jsonValue(row.owners),
+    leads: jsonValue<LeadList["leads"]>(row.leads).map(normalizeLead),
+  };
+}
+
+type RawLeadDetailRow = { detail: LeadDetail | string };
+
+export function leadDetailFromResult(result: unknown): LeadDetail | null {
+  const rows = Array.isArray(result)
+    ? (result as RawLeadDetailRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawLeadDetailRow[] }).rows ?? [])
+      : [];
+  if (!rows[0]) return null;
+  const detail = jsonValue(rows[0].detail);
+  return {
+    ...detail,
+    lead: normalizeLead(detail.lead),
+    followUps: detail.followUps.map((followUp) => ({
+      ...followUp,
+      occurredAt: iso(followUp.occurredAt),
+      nextStepAt: iso(followUp.nextStepAt),
+      recordedAt: iso(followUp.recordedAt),
+    })),
+    ownerHistory: detail.ownerHistory.map((event) => ({
+      ...event,
+      occurredAt: iso(event.occurredAt),
+    })),
+    stageHistory: detail.stageHistory.map((event) => ({
+      ...event,
+      occurredAt: iso(event.occurredAt),
+    })),
+    timeline: detail.timeline.map((event) => ({
+      ...event,
+      occurredAt: iso(event.occurredAt),
+    })),
+  };
+}
+
+type RawLeadCommandRow = {
+  result_snapshot: LeadCommandResult["lead"] | string;
+  replayed: boolean;
+  completed_at: Date | string;
+};
+
+export function leadCommandFromResult(result: unknown): LeadCommandResult {
+  const rows = Array.isArray(result)
+    ? (result as RawLeadCommandRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawLeadCommandRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("线索命令事务没有返回结果");
+  return {
+    lead: normalizeLead(jsonValue(row.result_snapshot)),
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
   };
 }
 

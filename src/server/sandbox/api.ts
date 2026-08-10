@@ -26,6 +26,11 @@ import {
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
+  LeadAccessForbiddenError,
+  LeadIdempotencyMismatchError,
+  LeadNotFoundError,
+  LeadOwnerInvalidError,
+  LeadTransitionInvalidError,
   ObjectVersionMismatchError,
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
@@ -99,6 +104,80 @@ const commandBody = z
     expectedVersion: z.int().positive(),
     identityRevision: z.int().positive(),
     idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const leadListQuery = z
+  .object({
+    owner: z
+      .string()
+      .regex(/^[a-z][a-z-]{1,63}$/)
+      .optional(),
+    stage: z
+      .enum(["new", "contacted", "qualified", "converted", "lost"])
+      .optional(),
+    next: z.enum(["overdue", "today", "next7", "none"]).optional(),
+  })
+  .strict();
+
+const createLeadBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    organizationName: z.string().trim().min(2).max(80),
+    contactName: z.string().trim().min(2).max(40),
+    region: z.string().trim().min(2).max(80),
+    installationNeed: z.string().trim().min(4).max(240),
+    source: z.string().trim().min(2).max(40),
+    ownerKey: z.string().regex(/^[a-z][a-z-]{1,63}$/),
+    nextStep: z.string().trim().min(2).max(160),
+    nextStepAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+const leadCommandKey = z.enum([
+  "record-follow-up",
+  "change-owner",
+  "advance-stage",
+  "mark-lost",
+]);
+
+const leadCommandCommon = {
+  expectedVersion: z.int().positive(),
+  identityRevision: z.int().positive(),
+  idempotencyKey: z.uuid(),
+};
+
+const recordFollowUpBody = z
+  .object({
+    ...leadCommandCommon,
+    occurredAt: z.iso.datetime({ offset: true }),
+    communicationFact: z.string().trim().min(4).max(800),
+    outcome: z.string().trim().min(2).max(400),
+    nextStep: z.string().trim().min(2).max(160),
+    nextStepAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+const changeLeadOwnerBody = z
+  .object({
+    ...leadCommandCommon,
+    targetOwnerKey: z.string().regex(/^[a-z][a-z-]{1,63}$/),
+    reason: z.string().trim().min(4).max(240),
+  })
+  .strict();
+
+const advanceLeadStageBody = z
+  .object({
+    ...leadCommandCommon,
+    targetStage: z.enum(["contacted", "qualified"]),
+  })
+  .strict();
+
+const markLeadLostBody = z
+  .object({
+    ...leadCommandCommon,
+    reason: z.string().trim().min(4).max(240),
   })
   .strict();
 
@@ -668,6 +747,444 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "object_list_failed",
           message: "暂时无法读取当前身份的对象列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/leads", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+
+    const parsed = leadListQuery.safeParse({
+      owner: c.req.query("owner"),
+      stage: c.req.query("stage"),
+      next: c.req.query("next"),
+    });
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "线索筛选条件无效" },
+        422,
+      );
+    }
+
+    try {
+      const result = await options.sandboxStore.listLeads({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      if (error instanceof LeadAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("lead_list_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "lead_list_failed",
+          message: "暂时无法读取线索列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/leads", async (c) => {
+    if (!sameOrigin(c.req.raw)) {
+      return c.json(
+        { error: "cross_origin_request", message: "只接受同源线索创建请求" },
+        403,
+      );
+    }
+
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = sessionToken
+      ? readSessionToken(sessionToken, sessionSecret)
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    if (
+      !validateCsrfToken(
+        c.req.header("x-weilu-csrf-token"),
+        sessionToken,
+        sessionSecret,
+      )
+    ) {
+      return c.json(
+        { error: "csrf_validation_failed", message: "线索创建请求校验失败" },
+        403,
+      );
+    }
+    if (
+      !c.req
+        .header("content-type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    ) {
+      return c.json(
+        { error: "unsupported_media_type", message: "请求体必须为 JSON" },
+        415,
+      );
+    }
+
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return c.json(
+        { error: "invalid_json", message: "请求体不是有效 JSON" },
+        400,
+      );
+    }
+    const parsed = createLeadBody.safeParse(json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "线索资料或命令标识无效" },
+        422,
+      );
+    }
+
+    const sessionTokenHash = hashSessionToken(sessionToken);
+    try {
+      const permit = await options.sandboxStore.consumeWritePermit({
+        sandboxId,
+        sessionTokenHash,
+        ...writeRateLimit,
+      });
+      if (!permit.allowed) {
+        const correlationId = randomUUID();
+        c.header("Retry-After", String(permit.retryAfterSeconds));
+        return c.json(
+          {
+            error: "write_rate_limited",
+            message: `请求过于频繁，请在 ${permit.retryAfterSeconds} 秒后重试`,
+            retryAfterSeconds: permit.retryAfterSeconds,
+            correlationId,
+          },
+          429,
+        );
+      }
+
+      const result = await options.sandboxStore.createLead({
+        sandboxId,
+        sessionTokenHash,
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      if (error instanceof IdentityRevisionMismatchError) {
+        return c.json(
+          { error: "identity_changed", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof LeadIdempotencyMismatchError) {
+        return c.json(
+          { error: "idempotency_payload_mismatch", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof LeadOwnerInvalidError) {
+        return c.json(
+          { error: "invalid_request", message: error.message },
+          422,
+        );
+      }
+      if (error instanceof LeadAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("lead_create_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "lead_create_failed",
+          message: "线索暂时无法创建，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/leads/:leadId", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    const leadId = z.uuid().safeParse(c.req.param("leadId"));
+    if (!leadId.success) {
+      return c.json(
+        {
+          error: "lead_not_found",
+          message: "线索不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+
+    try {
+      const detail = await options.sandboxStore.getLead({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        leadId: leadId.data,
+      });
+      if (!detail) {
+        return c.json(
+          {
+            error: "lead_not_found",
+            message: "线索不存在或不在当前身份可见范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(detail);
+    } catch (error) {
+      if (error instanceof LeadAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("lead_read_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "lead_read_failed",
+          message: "暂时无法读取线索详情",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/leads/:leadId/commands/:commandKey", async (c) => {
+    if (!sameOrigin(c.req.raw)) {
+      return c.json(
+        { error: "cross_origin_request", message: "只接受同源线索命令" },
+        403,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = sessionToken
+      ? readSessionToken(sessionToken, sessionSecret)
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    if (
+      !validateCsrfToken(
+        c.req.header("x-weilu-csrf-token"),
+        sessionToken,
+        sessionSecret,
+      )
+    ) {
+      return c.json(
+        { error: "csrf_validation_failed", message: "线索命令请求校验失败" },
+        403,
+      );
+    }
+    if (
+      !c.req
+        .header("content-type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    ) {
+      return c.json(
+        { error: "unsupported_media_type", message: "请求体必须为 JSON" },
+        415,
+      );
+    }
+
+    const leadId = z.uuid().safeParse(c.req.param("leadId"));
+    const commandKey = leadCommandKey.safeParse(c.req.param("commandKey"));
+    if (!leadId.success || !commandKey.success) {
+      return c.json(
+        {
+          error: "lead_not_found",
+          message: "线索不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return c.json(
+        { error: "invalid_json", message: "请求体不是有效 JSON" },
+        400,
+      );
+    }
+    const parsed =
+      commandKey.data === "record-follow-up"
+        ? recordFollowUpBody.safeParse(json)
+        : commandKey.data === "change-owner"
+          ? changeLeadOwnerBody.safeParse(json)
+          : commandKey.data === "advance-stage"
+            ? advanceLeadStageBody.safeParse(json)
+            : markLeadLostBody.safeParse(json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "线索命令资料无效" },
+        422,
+      );
+    }
+
+    const { expectedVersion, identityRevision, idempotencyKey, ...payload } =
+      parsed.data;
+    const sessionTokenHash = hashSessionToken(sessionToken);
+    try {
+      const permit = await options.sandboxStore.consumeWritePermit({
+        sandboxId,
+        sessionTokenHash,
+        ...writeRateLimit,
+      });
+      if (!permit.allowed) {
+        const correlationId = randomUUID();
+        c.header("Retry-After", String(permit.retryAfterSeconds));
+        return c.json(
+          {
+            error: "write_rate_limited",
+            message: `请求过于频繁，请在 ${permit.retryAfterSeconds} 秒后重试`,
+            retryAfterSeconds: permit.retryAfterSeconds,
+            correlationId,
+          },
+          429,
+        );
+      }
+
+      const result = await options.sandboxStore.executeLeadCommand({
+        sandboxId,
+        sessionTokenHash,
+        identityRevision,
+        leadId: leadId.data,
+        commandKey: commandKey.data,
+        expectedVersion,
+        idempotencyKey,
+        payload,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof IdentityRevisionMismatchError) {
+        return c.json(
+          { error: "identity_changed", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof ObjectVersionMismatchError) {
+        return c.json(
+          { error: "version_conflict", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof LeadTransitionInvalidError) {
+        return c.json(
+          { error: "invalid_transition", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof LeadIdempotencyMismatchError) {
+        return c.json(
+          { error: "idempotency_payload_mismatch", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof LeadOwnerInvalidError) {
+        return c.json(
+          { error: "invalid_request", message: error.message },
+          422,
+        );
+      }
+      if (error instanceof LeadAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof LeadNotFoundError) {
+        return c.json({ error: "lead_not_found", message: error.message }, 404);
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("lead_command_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "lead_command_failed",
+          message: "线索命令暂时无法提交，请使用相同幂等键安全重试",
           correlationId,
         },
         503,

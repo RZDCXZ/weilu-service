@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
+import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -148,19 +149,6 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["审计证据", FileText, "WL-SUP12"],
   ],
 };
-
-const factChain = [
-  "线索",
-  "勘察",
-  "安装合同",
-  "安装项目",
-  "设备",
-  "服务权益",
-  "服务请求",
-  "工单/访问",
-  "备件",
-  "客户验收",
-];
 
 function useSandboxLifecycle(
   expiresAt?: string,
@@ -301,116 +289,6 @@ async function requestAuthorizedObjects(sandbox: SandboxResponse) {
     } satisfies ApiError;
   }
   return authorized.objects;
-}
-
-function FullHistoryEntry({ leadReference }: { leadReference: string }) {
-  return (
-    <div className="screen-content">
-      <header className="page-header">
-        <div className="page-header__main">
-          <div className="page-header__meta">
-            <span>WL-SAL03</span>
-            <Badge tone="accent">P0</Badge>
-            <Badge tone="success">已转化</Badge>
-          </div>
-          <span className="eyebrow">{leadReference} · 林夏 / 销售</span>
-          <h1>线索详情</h1>
-          <p>跟进、阶段历史、负责人、重复提示与关联结果</p>
-        </div>
-        <Button>记录本次跟进</Button>
-      </header>
-
-      <div className="detail-grid">
-        <section className="surface ledger-panel">
-          <span className="eyebrow">不可删除的来源记录</span>
-          <h2>青城云栖里民宿</h2>
-          <dl className="detail-list">
-            <div>
-              <dt>来源</dt>
-              <dd>合作伙伴转介</dd>
-            </div>
-            <div>
-              <dt>首次联系</dt>
-              <dd>约 210 天前</dd>
-            </div>
-            <div>
-              <dt>负责人</dt>
-              <dd>林夏</dd>
-            </div>
-            <div>
-              <dt>下一步</dt>
-              <dd>已完成转化</dd>
-            </div>
-            <div>
-              <dt>关联客户</dt>
-              <dd>青城云栖里民宿</dd>
-            </div>
-            <div>
-              <dt>首个站点</dt>
-              <dd>都江堰市青城山镇 · 合成地址</dd>
-            </div>
-          </dl>
-          <div className="permission-note">
-            <ShieldCheck size={18} weight="duotone" aria-hidden="true" />
-            <span>
-              <strong>相似项已核对</strong>
-              <small>“青城云栖民宿”名称相似，但站点与联系人不一致。</small>
-            </span>
-          </div>
-        </section>
-
-        <section className="surface ledger-panel">
-          <span className="eyebrow">阶段历史</span>
-          <h2>跟进与转化</h2>
-          <ol className="timeline">
-            <li>
-              <time>约 210 天前</time>
-              <span>
-                <strong>创建线索</strong>
-                <small>合作伙伴转介，计划安装 4 台设备。</small>
-                <em>林夏</em>
-              </span>
-            </li>
-            <li>
-              <time>约 204 天前</time>
-              <span>
-                <strong>完成现场需求沟通</strong>
-                <small>确认经营客户、首个站点与必要联系人。</small>
-                <em>林夏</em>
-              </span>
-            </li>
-            <li className="is-current">
-              <time>约 198 天前</time>
-              <span>
-                <strong>线索转化</strong>
-                <small>创建客户、联系人和站点；原线索保留。</small>
-                <em>林夏</em>
-              </span>
-            </li>
-          </ol>
-        </section>
-      </div>
-
-      <div className="fact-chain fact-chain--shell" aria-label="业务事实链">
-        {factChain.map((fact, index) => (
-          <div
-            className={cn("fact-chain__step", index === 0 && "is-active")}
-            key={fact}
-          >
-            <CheckCircle size={17} weight="duotone" aria-hidden="true" />
-            <span>{fact}</span>
-            {index < factChain.length - 1 ? (
-              <ArrowRight
-                className="fact-chain__arrow"
-                size={12}
-                aria-hidden="true"
-              />
-            ) : null}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 function QuickServiceEntry() {
@@ -1642,9 +1520,13 @@ export function SandboxShell({
               onSwitchIdentity={(trigger) => openSwitcher(trigger)}
               onReturn={() => navigateScreen(identity.landingScreen)}
             />
-          ) : activeScreen === "WL-SAL03" ? (
-            <FullHistoryEntry
-              leadReference={sandbox.seed.referenceNumbers.lead}
+          ) : identity.identityKey === "sales" &&
+            ["WL-SAL01", "WL-SAL02", "WL-SAL03"].includes(activeScreen) ? (
+            <LeadWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-SAL01" | "WL-SAL02" | "WL-SAL03"}
+              primaryLeadReference={sandbox.seed.referenceNumbers.lead}
+              onNavigate={navigateScreen}
             />
           ) : activeScreen === "WL-CUS04" ? (
             <QuickServiceEntry />

@@ -3,8 +3,15 @@ import type { SQL } from "drizzle-orm";
 import {
   commandResultFromResult,
   consumeWritePermitStatement,
+  createLeadStatement,
   currentSandboxStatement,
   executeCommandStatement,
+  executeLeadCommandStatement,
+  getLeadStatement,
+  leadCommandFromResult,
+  leadDetailFromResult,
+  leadListFromResult,
+  listLeadsStatement,
   listObjectsStatement,
   objectListFromResult,
   provisionSandboxStatement,
@@ -22,6 +29,11 @@ import {
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
+  LeadAccessForbiddenError,
+  LeadIdempotencyMismatchError,
+  LeadNotFoundError,
+  LeadOwnerInvalidError,
+  LeadTransitionInvalidError,
   ObjectVersionMismatchError,
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
@@ -56,6 +68,21 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_COMMAND_IDEMPOTENCY_MISMATCH")) {
     throw new CommandIdempotencyMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_LEAD_ACCESS_FORBIDDEN")) {
+    throw new LeadAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_LEAD_IDEMPOTENCY_MISMATCH")) {
+    throw new LeadIdempotencyMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_LEAD_OWNER_INVALID")) {
+    throw new LeadOwnerInvalidError();
+  }
+  if (errorChainIncludes(error, "WEILU_LEAD_NOT_FOUND")) {
+    throw new LeadNotFoundError();
+  }
+  if (errorChainIncludes(error, "WEILU_LEAD_TRANSITION_INVALID")) {
+    throw new LeadTransitionInvalidError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -138,6 +165,40 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
     async listObjects(input) {
       try {
         return objectListFromResult(await execute(listObjectsStatement(input)));
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listLeads(input) {
+      try {
+        return leadListFromResult(await execute(listLeadsStatement(input)));
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getLead(input) {
+      try {
+        return leadDetailFromResult(await execute(getLeadStatement(input)));
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async createLead(input) {
+      try {
+        return leadCommandFromResult(await execute(createLeadStatement(input)));
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async executeLeadCommand(input) {
+      try {
+        return leadCommandFromResult(
+          await execute(executeLeadCommandStatement(input)),
+        );
       } catch (error) {
         translateDatabaseError(error);
       }
