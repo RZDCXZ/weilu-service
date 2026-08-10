@@ -10,6 +10,12 @@ import {
   type PostgresFixture,
 } from "@/tests/support/postgres-fixture";
 
+function expectClampedDatabaseTime(actual: Date | undefined, requested: Date) {
+  const actualTime = actual?.getTime();
+  expect(actualTime).toBeLessThanOrEqual(requested.getTime());
+  expect(requested.getTime() - (actualTime ?? 0)).toBeLessThanOrEqual(1_000);
+}
+
 describe("沙箱代次清理数据库边界", () => {
   let fixture: PostgresFixture;
   let apiServer: ApiServer;
@@ -213,9 +219,7 @@ describe("沙箱代次清理数据库边界", () => {
       reason: "reset",
       attempt_count: 2,
     });
-    expect(completed.rows[0]?.completed_at.toISOString()).toBe(
-      completedAt.toISOString(),
-    );
+    expectClampedDatabaseTime(completed.rows[0]?.completed_at, completedAt);
     const removed = await fixture.adminPool.query(
       "select id from app.demo_sandboxes where id = $1",
       [created.sandboxId],
@@ -256,8 +260,9 @@ describe("沙箱代次清理数据库边界", () => {
       [created.sandboxId],
     );
     expect(retainedTombstone.rows[0]).toMatchObject({ state: "completed" });
-    expect(retainedTombstone.rows[0]?.completed_at.toISOString()).toBe(
-      completedAt.toISOString(),
+    expectClampedDatabaseTime(
+      retainedTombstone.rows[0]?.completed_at,
+      completedAt,
     );
 
     await expect(

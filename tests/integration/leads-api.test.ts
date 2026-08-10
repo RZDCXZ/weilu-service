@@ -92,24 +92,28 @@ describe("线索显式命令事实链 HTTP 接口", () => {
     ).toBe(true);
   });
 
-  it("主演示线索保留既有跟进、唯一负责人历史和从新建到已转化的阶段事实", async () => {
+  it("主演示线索保留既有跟进、唯一负责人历史和从新建到已合格的阶段事实", async () => {
     const session = await createSalesSession();
     const listResponse = await fetch(
-      `${apiServer.baseUrl}/api/leads?stage=converted`,
+      `${apiServer.baseUrl}/api/leads?stage=qualified`,
       { headers: { cookie: session.cookie } },
     );
     const list = await listResponse.json();
-    expect(list.leads).toHaveLength(1);
+    const primaryLead = list.leads.find(
+      (lead: { organizationName: string }) =>
+        lead.organizationName === "青城云栖里民宿",
+    );
+    expect(primaryLead).toBeDefined();
 
     const detailResponse = await fetch(
-      `${apiServer.baseUrl}/api/leads/${list.leads[0].id}`,
+      `${apiServer.baseUrl}/api/leads/${primaryLead.id}`,
       { headers: { cookie: session.cookie } },
     );
     expect(detailResponse.status).toBe(200);
     const detail = await detailResponse.json();
     expect(detail.lead).toMatchObject({
       organizationName: "青城云栖里民宿",
-      stage: "converted",
+      stage: "qualified",
       owner: { key: "sales", displayName: "林夏" },
     });
     expect(detail.followUps).toEqual([
@@ -127,7 +131,7 @@ describe("线索显式命令事实链 HTTP 接口", () => {
     expect(detail.ownerHistory).toHaveLength(1);
     expect(
       detail.stageHistory.map((event: { toStage: string }) => event.toStage),
-    ).toEqual(["new", "contacted", "qualified", "converted"]);
+    ).toEqual(["new", "contacted", "qualified"]);
     expect(detail.timeline.length).toBeGreaterThanOrEqual(4);
   });
 

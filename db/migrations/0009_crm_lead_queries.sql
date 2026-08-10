@@ -285,7 +285,7 @@ begin
     v_anchor_at + make_interval(days => seed.created_day),
     v_anchor_at + make_interval(days => seed.updated_day)
   from (values
-    ('crm-lead-primary', 7, '青城云栖里民宿', '周岚', '成都 · 都江堰', '经营场所安装 4 台 7kW 交流充电设备', '合作伙伴转介', 'converted', 'sales', null::text, null::integer, 0, -181, -173, null::text),
+    ('crm-lead-primary', 7, '青城云栖里民宿', '周岚', '成都 · 都江堰', '经营场所安装 4 台 7kW 交流充电设备', '合作伙伴转介', 'qualified', 'sales', '准备线索转化资料', 1, 16, -181, -176, null::text),
     ('crm-lead-001', 1, '锦江合成设计工作室', '苏女士', '成都 · 锦江', '地下车位安装 2 台', '官网咨询', 'new', 'sales', '确认物业配电资料', 1, 10, -4, -1, null),
     ('crm-lead-002', 2, '高新合成科创中心', '魏先生', '成都 · 高新', '园区安装 6 台', '客户转介', 'contacted', 'sales', '回访容量评估结果', -1, 9, -12, -2, null),
     ('crm-lead-003', 3, '武侯合成公寓', '陈女士', '成都 · 武侯', '停车区安装 3 台', '合作伙伴转介', 'qualified', 'sales', '预约现场勘察', 0, 14, -18, -1, null),
@@ -300,7 +300,7 @@ begin
     ('crm-lead-013', 13, '新都合成家居馆', '沈女士', '成都 · 新都', '门店安装 2 台', '官网咨询', 'lost', 'sales-he', null, null, 0, -40, -6, '客户选择暂停安装计划'),
     ('crm-lead-014', 14, '青白江合成仓储点', '田先生', '成都 · 青白江', '仓储区安装 3 台', '合作伙伴转介', 'new', 'sales-liang', '完成首次联系', 5, 9, -2, -1, null),
     ('crm-lead-015', 15, '简阳合成服务区', '范女士', '成都 · 简阳', '停车区安装 5 台', '客户转介', 'contacted', 'sales-he', '回访场地资料', -1, 17, -15, -2, null),
-    ('crm-lead-016', 16, '蒲江合成果园民宿', '叶先生', '成都 · 蒲江', '民宿安装 2 台', '官网咨询', 'qualified', 'sales', '确认勘察授权', 6, 10, -19, -1, null),
+    ('crm-lead-016', 16, '蒲江合成果园民宿', '叶先生', '成都 · 蒲江', '民宿安装 2 台', '官网咨询', 'contacted', 'sales', '确认勘察授权', 6, 10, -19, -1, null),
     ('crm-lead-017', 17, '邛崃合成文旅中心', '吕女士', '成都 · 邛崃', '停车区安装 4 台', '活动登记', 'new', 'sales-liang', '发送首次沟通信息', 1, 15, -5, -1, null),
     ('crm-lead-018', 18, '大邑合成山居', '秦先生', '成都 · 大邑', '民宿安装 3 台', '合作伙伴转介', 'contacted', 'sales', '确认下一次沟通时间', -2, 11, -13, -2, null)
   ) as seed(
@@ -382,8 +382,7 @@ begin
   values
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-stage-new'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), null, 'new', '合作伙伴转介形成安装需求', 'sales', v_anchor_at - interval '181 days'),
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-stage-contacted'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'new', 'contacted', '完成首次需求沟通', 'sales', v_anchor_at - interval '178 days'),
-    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-stage-qualified'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'contacted', 'qualified', '确认经营客户、联系人和首个站点', 'sales', v_anchor_at - interval '176 days'),
-    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-stage-converted'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'qualified', 'converted', '原子转化为客户、联系人和站点', 'sales', v_anchor_at - interval '173 days')
+    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-stage-qualified'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'contacted', 'qualified', '确认线索资料齐全，等待后续转化票据建立客户关系', 'sales', v_anchor_at - interval '176 days')
   on conflict on constraint crm_lead_stage_events_pkey do nothing;
 
   insert into app.crm_lead_follow_ups (
@@ -418,9 +417,8 @@ begin
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-created'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'lead-created', '合作伙伴转介形成线索并指定林夏负责', jsonb_build_object('stage', 'new', 'ownerKey', 'sales'), 'sales', 'CRM-SEED-LEAD01', v_anchor_at - interval '181 days'),
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-follow-up-1'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'record-follow-up', '记录首次需求沟通与下一步', jsonb_build_object('resultVersion', 1), 'sales', 'CRM-SEED-LEAD02', v_anchor_at - interval '178 days'),
     (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-contacted'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'advance-stage', '线索阶段推进为已联系', jsonb_build_object('stage', 'contacted'), 'sales', 'CRM-SEED-LEAD03', v_anchor_at - interval '178 days' + interval '1 minute'),
-    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-follow-up-2'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'record-follow-up', '核对主体、联系人和站点资料', jsonb_build_object('resultVersion', 1), 'sales', 'CRM-SEED-LEAD04', v_anchor_at - interval '176 days'),
-    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-qualified'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'advance-stage', '线索阶段推进为已合格', jsonb_build_object('stage', 'qualified'), 'sales', 'CRM-SEED-LEAD05', v_anchor_at - interval '176 days' + interval '1 minute'),
-    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-converted'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'lead-converted', '原子创建客户、联系人和首个站点，原线索保留', jsonb_build_object('stage', 'converted'), 'sales', 'CRM-SEED-LEAD06', v_anchor_at - interval '173 days')
+    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-follow-up-2'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'record-follow-up', '核对线索主体称谓、联系人和拟建站点资料', jsonb_build_object('resultVersion', 1), 'sales', 'CRM-SEED-LEAD04', v_anchor_at - interval '176 days'),
+    (p_sandbox_id, app.demo_seed_uuid(p_sandbox_id, 'crm-primary-timeline-qualified'), app.demo_seed_uuid(p_sandbox_id, 'crm-lead-primary'), 'advance-stage', '线索阶段推进为已合格，等待后续转化票据', jsonb_build_object('stage', 'qualified'), 'sales', 'CRM-SEED-LEAD05', v_anchor_at - interval '176 days' + interval '1 minute')
   on conflict on constraint crm_lead_timeline_events_pkey do nothing;
 end
 $$;

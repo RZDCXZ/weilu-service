@@ -65,6 +65,46 @@ const commandLabels: Record<LeadCommandKey, string> = {
   "mark-lost": "标记已丢失",
 };
 
+type NextLeadStage = "contacted" | "qualified";
+
+const commandDefinitions: Record<
+  LeadCommandKey,
+  {
+    consequence(lead: LeadDetail["lead"], nextStage: NextLeadStage): string;
+    payload(
+      fields: FormData,
+      nextStage: NextLeadStage,
+    ): Record<string, unknown>;
+  }
+> = {
+  "record-follow-up": {
+    consequence: () => "追加沟通事实，并把当前下一步更新为本次记录中的下一步。",
+    payload: (fields) => ({
+      occurredAt: new Date(String(fields.get("occurredAt"))).toISOString(),
+      communicationFact: String(fields.get("communicationFact")),
+      outcome: String(fields.get("outcome")),
+      nextStep: String(fields.get("nextStep")),
+      nextStepAt: new Date(String(fields.get("nextStepAt"))).toISOString(),
+    }),
+  },
+  "change-owner": {
+    consequence: () => "结束当前负责人责任，保留历史，并建立新的唯一负责人。",
+    payload: (fields) => ({
+      targetOwnerKey: String(fields.get("targetOwnerKey")),
+      reason: String(fields.get("reason")),
+    }),
+  },
+  "advance-stage": {
+    consequence: (lead, nextStage) =>
+      `只允许从${stageLabels[lead.stage]}推进为${stageLabels[nextStage]}，不能跳级或后退。`,
+    payload: (_fields, nextStage) => ({ targetStage: nextStage }),
+  },
+  "mark-lost": {
+    consequence: () => "以明确原因结束当前推进；既有跟进和负责人历史继续保留。",
+    payload: (fields) => ({ reason: String(fields.get("reason")) }),
+  },
+};
+
 const shanghaiDateTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
   year: "numeric",
@@ -220,8 +260,8 @@ function LeadDashboard({
           <span className="eyebrow">林夏 / 销售 · 任务优先工作台</span>
           <h1>先处理到期跟进，再推进合格线索</h1>
           <p>
-            计数、排序和下钻均来自当前沙箱查询；更新于{" "}
-            {formatDateTime(list.asOf)}。
+            计数、排序和下钻均来自真实查询；范围为当前沙箱当前代次（创建至今），
+            截止并更新于 {formatDateTime(list.asOf)}。
           </p>
         </div>
         <Button onClick={onCreate}>
@@ -234,27 +274,27 @@ function LeadDashboard({
         <MetricButton
           label="全部线索"
           value={list.summary.all}
-          note="下钻全部事实"
+          note="本代次创建的全部线索"
           onClick={() => onDrillDown({})}
         />
         <MetricButton
           label="已到期跟进"
           value={list.summary.overdue}
-          note="按下一步时间"
+          note="未终结且下一步早于截止时间"
           tone="danger"
           onClick={() => onDrillDown({ next: "overdue" })}
         />
         <MetricButton
           label="今日到期"
           value={list.summary.dueToday}
-          note="Asia/Shanghai"
+          note="未终结且今日到期 · Asia/Shanghai"
           tone="accent"
           onClick={() => onDrillDown({ next: "today" })}
         />
         <MetricButton
           label="已合格"
           value={list.summary.qualified}
-          note="等待勘察衔接"
+          note="当前阶段为已合格的在途样本"
           onClick={() => onDrillDown({ stage: "qualified" })}
         />
       </section>
@@ -536,14 +576,10 @@ function LeadFactChain({ detail }: { detail: LeadDetail }) {
     ["当前阶段", stageLabels[detail.lead.stage], true],
     [
       "客户 / 站点",
-      detail.lead.stage === "converted" ? "已关联" : "待转化",
-      detail.lead.stage === "converted",
-    ],
-    [
-      "勘察版本",
-      detail.lead.stage === "converted" ? "查看下游" : "尚未开始",
+      detail.lead.stage === "converted" ? "关联结果需查询" : "待转化",
       false,
     ],
+    ["勘察版本", "尚未开始", false],
   ] as const;
   return (
     <div className="lead-fact-chain" aria-label="线索业务事实链">
@@ -1047,6 +1083,136 @@ function CreateLeadDialog({
   );
 }
 
+function LeadCommandFields({
+  command,
+  detail,
+  nextStage,
+  defaultOccurredAt,
+  defaultNextStepAt,
+}: {
+  command: LeadCommandKey;
+  detail: LeadDetail;
+  nextStage: NextLeadStage;
+  defaultOccurredAt: string;
+  defaultNextStepAt: string;
+}) {
+  const lead = detail.lead;
+
+  switch (command) {
+    case "record-follow-up":
+      return (
+        <>
+          <label>
+            <span>发生时间</span>
+            <input
+              data-initial-focus
+              name="occurredAt"
+              type="datetime-local"
+              required
+              defaultValue={defaultOccurredAt}
+            />
+          </label>
+          <label>
+            <span>下一步时间</span>
+            <input
+              name="nextStepAt"
+              type="datetime-local"
+              required
+              defaultValue={defaultNextStepAt}
+            />
+          </label>
+          <label className="is-wide">
+            <span>沟通事实</span>
+            <textarea
+              name="communicationFact"
+              required
+              minLength={4}
+              maxLength={800}
+              rows={4}
+              placeholder="只记录已经发生的沟通，不写推测。"
+            />
+          </label>
+          <label className="is-wide">
+            <span>结果</span>
+            <textarea
+              name="outcome"
+              required
+              minLength={2}
+              maxLength={400}
+              rows={2}
+            />
+          </label>
+          <label className="is-wide">
+            <span>下一步事项</span>
+            <input name="nextStep" required minLength={2} maxLength={160} />
+          </label>
+        </>
+      );
+    case "change-owner":
+      return (
+        <>
+          <label className="is-wide">
+            <span>新负责人</span>
+            <select
+              data-initial-focus
+              name="targetOwnerKey"
+              required
+              defaultValue=""
+            >
+              <option value="" disabled>
+                选择新负责人
+              </option>
+              {detail.owners
+                .filter((owner) => owner.key !== lead.owner.key)
+                .map((owner) => (
+                  <option value={owner.key} key={owner.key}>
+                    {owner.displayName}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="is-wide">
+            <span>变更原因</span>
+            <textarea
+              name="reason"
+              required
+              minLength={4}
+              maxLength={240}
+              rows={3}
+            />
+          </label>
+        </>
+      );
+    case "advance-stage":
+      return (
+        <div
+          className="lead-stage-confirm is-wide"
+          data-initial-focus
+          tabIndex={-1}
+        >
+          <span>{stageLabels[lead.stage]}</span>
+          <ArrowRight size={18} aria-hidden="true" />
+          <strong>{stageLabels[nextStage]}</strong>
+        </div>
+      );
+    case "mark-lost":
+      return (
+        <label className="is-wide">
+          <span>丢失原因</span>
+          <textarea
+            data-initial-focus
+            name="reason"
+            required
+            minLength={4}
+            maxLength={240}
+            rows={4}
+            placeholder="说明为什么不再推进，不能留空。"
+          />
+        </label>
+      );
+  }
+}
+
 function LeadCommandDialog({
   sandbox,
   detail,
@@ -1073,34 +1239,16 @@ function LeadCommandDialog({
   );
   useDialog(dialogRef, onClose);
   const lead = detail.lead;
-  const nextStage = lead.stage === "new" ? "contacted" : "qualified";
+  const nextStage: NextLeadStage =
+    lead.stage === "new" ? "contacted" : "qualified";
+  const definition = commandDefinitions[command];
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
     const fields = new FormData(form);
-    const payload: Record<string, unknown> =
-      command === "record-follow-up"
-        ? {
-            occurredAt: new Date(
-              String(fields.get("occurredAt")),
-            ).toISOString(),
-            communicationFact: String(fields.get("communicationFact")),
-            outcome: String(fields.get("outcome")),
-            nextStep: String(fields.get("nextStep")),
-            nextStepAt: new Date(
-              String(fields.get("nextStepAt")),
-            ).toISOString(),
-          }
-        : command === "change-owner"
-          ? {
-              targetOwnerKey: String(fields.get("targetOwnerKey")),
-              reason: String(fields.get("reason")),
-            }
-          : command === "advance-stage"
-            ? { targetStage: nextStage }
-            : { reason: String(fields.get("reason")) };
+    const payload = definition.payload(fields, nextStage);
     setPending(true);
     setError(undefined);
     try {
@@ -1123,14 +1271,7 @@ function LeadCommandDialog({
     }
   };
 
-  const consequence =
-    command === "record-follow-up"
-      ? "追加沟通事实，并把当前下一步更新为本次记录中的下一步。"
-      : command === "change-owner"
-        ? "结束当前负责人责任，保留历史，并建立新的唯一负责人。"
-        : command === "advance-stage"
-          ? `只允许从${stageLabels[lead.stage]}推进为${stageLabels[nextStage]}，不能跳级或后退。`
-          : "以明确原因结束当前推进；既有跟进和负责人历史继续保留。";
+  const consequence = definition.consequence(lead, nextStage);
 
   return (
     <div
@@ -1205,116 +1346,13 @@ function LeadCommandDialog({
         ) : null}
         <form onSubmit={(event) => void submit(event)}>
           <div className="lead-form-grid">
-            {command === "record-follow-up" ? (
-              <>
-                <label>
-                  <span>发生时间</span>
-                  <input
-                    data-initial-focus
-                    name="occurredAt"
-                    type="datetime-local"
-                    required
-                    defaultValue={defaultOccurredAt}
-                  />
-                </label>
-                <label>
-                  <span>下一步时间</span>
-                  <input
-                    name="nextStepAt"
-                    type="datetime-local"
-                    required
-                    defaultValue={defaultNextStepAt}
-                  />
-                </label>
-                <label className="is-wide">
-                  <span>沟通事实</span>
-                  <textarea
-                    name="communicationFact"
-                    required
-                    minLength={4}
-                    maxLength={800}
-                    rows={4}
-                    placeholder="只记录已经发生的沟通，不写推测。"
-                  />
-                </label>
-                <label className="is-wide">
-                  <span>结果</span>
-                  <textarea
-                    name="outcome"
-                    required
-                    minLength={2}
-                    maxLength={400}
-                    rows={2}
-                  />
-                </label>
-                <label className="is-wide">
-                  <span>下一步事项</span>
-                  <input
-                    name="nextStep"
-                    required
-                    minLength={2}
-                    maxLength={160}
-                  />
-                </label>
-              </>
-            ) : command === "change-owner" ? (
-              <>
-                <label className="is-wide">
-                  <span>新负责人</span>
-                  <select
-                    data-initial-focus
-                    name="targetOwnerKey"
-                    required
-                    defaultValue=""
-                  >
-                    {" "}
-                    <option value="" disabled>
-                      选择新负责人
-                    </option>
-                    {detail.owners
-                      .filter((owner) => owner.key !== lead.owner.key)
-                      .map((owner) => (
-                        <option value={owner.key} key={owner.key}>
-                          {owner.displayName}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="is-wide">
-                  <span>变更原因</span>
-                  <textarea
-                    name="reason"
-                    required
-                    minLength={4}
-                    maxLength={240}
-                    rows={3}
-                  />
-                </label>
-              </>
-            ) : command === "advance-stage" ? (
-              <div
-                className="lead-stage-confirm is-wide"
-                data-initial-focus
-                tabIndex={-1}
-              >
-                <span>{stageLabels[lead.stage]}</span>
-                <ArrowRight size={18} aria-hidden="true" />
-                <strong>{stageLabels[nextStage]}</strong>
-              </div>
-            ) : (
-              <label className="is-wide">
-                <span>丢失原因</span>
-                <textarea
-                  data-initial-focus
-                  name="reason"
-                  required
-                  minLength={4}
-                  maxLength={240}
-                  rows={4}
-                  placeholder="说明为什么不再推进，不能留空。"
-                />
-              </label>
-            )}
+            <LeadCommandFields
+              command={command}
+              detail={detail}
+              nextStage={nextStage}
+              defaultOccurredAt={defaultOccurredAt}
+              defaultNextStepAt={defaultNextStepAt}
+            />
           </div>
           <div className="lead-command-contract">
             <ShieldCheck size={18} weight="duotone" aria-hidden="true" />

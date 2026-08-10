@@ -2699,7 +2699,7 @@ small {
 .lead-filter-bar select,
 .lead-form-grid input,
 .lead-form-grid select {
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 12px;
 }
 
@@ -2713,8 +2713,8 @@ small {
 .lead-form-grid input:focus-visible,
 .lead-form-grid select:focus-visible,
 .lead-form-grid textarea:focus-visible {
-  border-color: var(--clay-dark);
-  outline: 3px solid color-mix(in srgb, var(--clay) 24%, transparent);
+  border-color: var(--focus);
+  outline: 3px solid var(--focus);
   outline-offset: 1px;
 }
 
