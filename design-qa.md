@@ -183,3 +183,47 @@ final result: passed
    - 复核：1 字符查询返回 200 和空的三类提示，不进入错误态。
 
 final result: passed
+
+---
+
+# Ticket 06 设计 QA
+
+- QA 日期：2026-08-10
+- 视觉方向：方案 1「现场账本」
+- 真实实现：`http://127.0.0.1:3210/sandbox/{sandboxId}?screen=WL-CUS14`
+- 浏览器：Codex Desktop 内置浏览器，DPR 1
+- 数据与时间：fresh PostgreSQL、真实同源 API、服务端身份与数据库事务；邀请、成员、权限解释和结果状态均未使用前端静态成功开关
+
+## 对照证据
+
+- source visual truth：`product-ui/visual-targets/option-1-field-ledger.png`
+- rendered implementation：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-sales-invitation-desktop-1440x1024.png`（CSS 视口 1440 × 1024，内置浏览器内容光栅 1425 × 1013）
+- same-input comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/comparison-source-implementation.png`（左侧批准方向、右侧 WL-SAL11 实现）
+- mobile membership：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-customer-members-mobile-390x844.png`（CSS 视口 390 × 844，内容光栅 375 × 812）
+- mobile confirmation：`.scratch/weilu-service-portfolio-rc/qa/ticket-06/actual-deactivate-dialog-mobile-360x800.png`
+
+最终并排输入确认暖白画布、深墨正文、陶土主动作、细线账本分隔、紧凑标题和低圆角与批准方向一致。成员为空时保留宽阔事实区，邀请表单保持唯一主动作；存在成员时列表、角色、状态、版本和最后管理员禁用原因形成高密度但可扫描的纵向账本。
+
+## 结果
+
+- WL-SAL11 从真实客户详情进入，销售只可在尚无有效管理员的已转化客户上发出首位管理员邀请；浏览器提交后显示 24 小时截止、待接受状态和 `tokenVisible: false` 边界，页面及响应均不出现令牌明文。
+- WL-CUS14 展示周岚与唐唯的真实成员关系，以及已接受、已过期、已撤销和新建待接受邀请；撤销确认明确说明原令牌立即失效，停用确认保留业务原因并说明历史关系与最后管理员事务复核。
+- 周岚作为唯一有效管理员时停用按钮禁用并说明“至少保留一名有效客户管理员”；唐唯停用成功后成员记录保留为已停用、版本递增，访问适配器同步失效。
+- 客户操作员导航不含“成员”；直接访问 WL-CUS14 时真实 API 返回 403，页面解释其仍可查看本客户资料、提交服务请求和执行服务验收，但不能管理成员。合同、安装、维修和成员直接命令边界另由真实 HTTP 集成测试覆盖。
+- WL-SUP03 只有客户恰好一名有效管理员时提供带原因的恢复管理员邀请；浏览器提交后显示原因、待接受与截止，不展示令牌，也没有代替接受或业务确认入口。
+- 1440 × 1024、390 × 844 和 360 × 800 均无页面级横向溢出；可见交互目标低于 44 px 的数量为 0，未命名按钮 0，缺少 `alt` 的图片 0，控制台 error/warning 0。
+- Prettier、ESLint、TypeScript、97 项全量测试和 Next.js 生产构建通过；其中 6 项 Ticket 06 集成测试覆盖 HTTP、真实 PostgreSQL、跨客户令牌、邀请终态、幂等重试、重置、单用户单客户约束、恢复邀请、操作员 403 和并发最后管理员保护。
+
+## 修复迭代
+
+1. [P1] 初版演示种子只有有效成员，WL-CUS14 无法在同一状态核对邀请的四种终态。
+   - 修复：在每个新代次和重置代次中确定性播种已接受、已过期和已撤销邀请；待接受状态由真实表单命令创建。
+   - 复核：客户管理员页面同屏显示四种状态，数据库令牌列只有 64 位散列且响应没有令牌字段。
+2. [P1] 初版成员头像用称谓首字生成圆形占位，违反既定真实资产边界。
+   - 修复：周岚与唐唯复用产品已有头像，其他受邀成员使用 Phosphor 标准人物图标，不绘制假头像资产。
+   - 复核：桌面与移动截图均无占位图、拉伸或缺失替代文本。
+3. [P2] 首轮 360 × 800 检查发现邀请记录“撤销”按钮高 40 px。
+   - 修复：邀请行命令统一提升到至少 44 px，并保留清楚的键盘焦点轮廓。
+   - 复核：移动端所有可见按钮、链接与输入的宽高门槛检查返回 0 项。
+
+final result: passed

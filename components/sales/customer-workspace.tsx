@@ -827,11 +827,13 @@ export function CustomerDetailScreen({
   conversionResult,
   onBack,
   onNavigateContract,
+  onInviteAdministrator,
 }: {
   customerKey: string;
   conversionResult?: LeadConversionResult;
   onBack(): void;
   onNavigateContract(): void;
+  onInviteAdministrator(): void;
 }) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<LoadState<CustomerDetail>>({
@@ -902,9 +904,14 @@ export function CustomerDetailScreen({
           <h1>{detail.customer.displayName}</h1>
           <p>联系人、站点、来源、合同与服务事实来自当前沙箱真实关系。</p>
         </div>
-        <Button onClick={onNavigateContract}>
-          <FilePlus size={18} aria-hidden="true" /> 新建安装合同
-        </Button>
+        <div className="customer-header-actions">
+          <Button variant="secondary" onClick={onInviteAdministrator}>
+            <UserCircle size={18} aria-hidden="true" /> 邀请首位管理员
+          </Button>
+          <Button onClick={onNavigateContract}>
+            <FilePlus size={18} aria-hidden="true" /> 新建安装合同
+          </Button>
+        </div>
       </header>
 
       {isFreshConversion ? (

@@ -1,16 +1,21 @@
 import type { SQL } from "drizzle-orm";
 
 import {
+  acceptPortalInvitationStatement,
   commandResultFromResult,
   consumeWritePermitStatement,
   convertLeadStatement,
   createLeadStatement,
+  createPortalInvitationStatement,
+  customerPortalAccessFromResult,
+  deactivatePortalMembershipStatement,
   customerDetailFromResult,
   customerListFromResult,
   currentSandboxStatement,
   executeCommandStatement,
   executeLeadCommandStatement,
   getCustomerStatement,
+  getCustomerPortalAccessStatement,
   getLeadStatement,
   getLeadConversionOptionsStatement,
   leadCommandFromResult,
@@ -22,9 +27,14 @@ import {
   listCustomersStatement,
   listObjectsStatement,
   objectListFromResult,
+  portalInvitationCommandFromResult,
+  portalInvitationAcceptanceFromResult,
+  portalInvitationMutationFromResult,
+  portalMembershipCommandFromResult,
   provisionSandboxStatement,
   resetSandboxStatement,
   recordCommandDenialStatement,
+  revokePortalInvitationStatement,
   rowsFromResult,
   snapshotFromRow,
   switchIdentityStatement,
@@ -45,6 +55,11 @@ import {
   LeadOwnerInvalidError,
   LeadTransitionInvalidError,
   ObjectVersionMismatchError,
+  PortalAccessForbiddenError,
+  PortalCustomerNotFoundError,
+  PortalIdempotencyMismatchError,
+  PortalInvitationInvalidError,
+  PortalUserAlreadyAssignedError,
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
@@ -99,6 +114,28 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_CUSTOMER_ASSOCIATION_INVALID")) {
     throw new CustomerAssociationInvalidError();
+  }
+  if (errorChainIncludes(error, "WEILU_PORTAL_ACCESS_FORBIDDEN")) {
+    throw new PortalAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_PORTAL_CUSTOMER_NOT_FOUND")) {
+    throw new PortalCustomerNotFoundError();
+  }
+  if (errorChainIncludes(error, "WEILU_PORTAL_IDEMPOTENCY_MISMATCH")) {
+    throw new PortalIdempotencyMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_INITIAL_ADMIN_EXISTS")) {
+    throw new PortalInvitationInvalidError(
+      "该客户已有有效管理员，销售不能再次发出首位管理员邀请",
+    );
+  }
+  if (errorChainIncludes(error, "WEILU_RECOVERY_INVITATION_INVALID")) {
+    throw new PortalInvitationInvalidError(
+      "恢复邀请要求客户当前只有一名有效管理员并填写原因",
+    );
+  }
+  if (errorChainIncludes(error, "WEILU_PORTAL_USER_ALREADY_ASSIGNED")) {
+    throw new PortalUserAlreadyAssignedError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -254,6 +291,56 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return customerListFromResult(
           await execute(listCustomersStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async createPortalInvitation(input) {
+      try {
+        return portalInvitationCommandFromResult(
+          await execute(createPortalInvitationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async acceptPortalInvitation(input) {
+      try {
+        return portalInvitationAcceptanceFromResult(
+          await execute(acceptPortalInvitationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async revokePortalInvitation(input) {
+      try {
+        return portalInvitationMutationFromResult(
+          await execute(revokePortalInvitationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getCustomerPortalAccess(input) {
+      try {
+        return customerPortalAccessFromResult(
+          await execute(getCustomerPortalAccessStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async deactivatePortalMembership(input) {
+      try {
+        return portalMembershipCommandFromResult(
+          await execute(deactivatePortalMembershipStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

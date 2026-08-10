@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
@@ -28,15 +28,27 @@ import {
   IdempotencyPayloadMismatchError,
   JourneyRevisionMismatchError,
   JourneyStepInvalidError,
+  LastPortalAdministratorError,
   LeadAccessForbiddenError,
   LeadIdempotencyMismatchError,
   LeadNotFoundError,
   LeadOwnerInvalidError,
   LeadTransitionInvalidError,
   ObjectVersionMismatchError,
+  PortalAccessForbiddenError,
+  PortalCustomerNotFoundError,
+  PortalIdempotencyMismatchError,
+  PortalInvitationExpiredError,
+  PortalInvitationInvalidError,
+  PortalInvitationNotFoundError,
+  PortalInvitationUnavailableError,
+  PortalMembershipNotFoundError,
+  PortalMembershipUnavailableError,
+  PortalUserAlreadyAssignedError,
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
+  type PortalInvitation,
   type SandboxStore,
 } from "@/src/server/sandbox/types";
 
@@ -284,6 +296,41 @@ const customerListQuery = z
   })
   .strict();
 
+const createPortalInvitationBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    inviteeName: z.string().trim().min(2).max(40),
+    inviteeEmail: z.email().max(120),
+    reason: z.string().trim().min(4).max(240).optional(),
+  })
+  .strict();
+
+const acceptPortalInvitationBody = z
+  .object({
+    customerKey: z.string().regex(/^[a-z0-9-]{3,80}$/),
+    token: z.string().min(40).max(200),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const portalVersionedCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const deactivatePortalMembershipBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    reason: z.string().trim().min(4).max(240),
+  })
+  .strict();
+
 const leadCommandBodies = {
   "record-follow-up": recordFollowUpBody,
   "change-owner": changeLeadOwnerBody,
@@ -300,6 +347,10 @@ type SandboxApiOptions = {
     maxRequests: number;
     windowMs: number;
   };
+  deliverPortalInvitation?: (input: {
+    invitation: PortalInvitation;
+    token: string;
+  }) => void | Promise<void>;
   cleanup?: {
     store: SandboxCleanupStore;
     fileCleaner: PrivateFileCleaner;
@@ -361,6 +412,14 @@ function jsonError(
   headers?: HeadersInit,
 ) {
   return Response.json({ error, message, ...extra }, { status, headers });
+}
+
+function createPortalInvitationToken() {
+  return randomBytes(32).toString("base64url");
+}
+
+function hashPortalInvitationToken(token: string) {
+  return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
 async function prepareLeadJsonWrite(
@@ -1390,6 +1449,507 @@ export function createSandboxApi(options: SandboxApiOptions) {
       );
     }
   });
+
+  app.post("/customers/:customerKey/portal-invitations", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源门户邀请请求",
+        csrf: "门户邀请请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+
+    const customerKey = z
+      .string()
+      .regex(/^[a-z0-9-]{3,80}$/)
+      .safeParse(c.req.param("customerKey"));
+    const parsed = createPortalInvitationBody.safeParse(context.json);
+    if (!customerKey.success || !parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "门户邀请资料或命令标识无效" },
+        422,
+      );
+    }
+
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+
+      const invitationToken = createPortalInvitationToken();
+      const result = await options.sandboxStore.createPortalInvitation({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        customerKey: customerKey.data,
+        tokenHash: hashPortalInvitationToken(invitationToken),
+        ...parsed.data,
+      });
+      if (!result.replayed && options.deliverPortalInvitation) {
+        try {
+          await options.deliverPortalInvitation({
+            invitation: result.invitation,
+            token: invitationToken,
+          });
+        } catch {
+          const deliveryCorrelationId = randomUUID();
+          console.error("portal_invitation_delivery_failed", {
+            correlationId: deliveryCorrelationId,
+            invitationId: result.invitation.id,
+          });
+        }
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      if (error instanceof IdentityRevisionMismatchError) {
+        return c.json(
+          { error: "identity_changed", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof PortalIdempotencyMismatchError) {
+        return c.json(
+          { error: "idempotency_payload_mismatch", message: error.message },
+          409,
+        );
+      }
+      if (
+        error instanceof PortalInvitationInvalidError ||
+        error instanceof PortalUserAlreadyAssignedError
+      ) {
+        return c.json(
+          { error: "portal_invitation_conflict", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof PortalAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof PortalCustomerNotFoundError) {
+        return c.json(
+          { error: "customer_not_found", message: error.message },
+          404,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("portal_invitation_create_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "portal_invitation_create_failed",
+          message: "门户邀请暂时无法创建，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/portal-invitations/accept", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源门户邀请接受请求",
+        csrf: "门户邀请接受请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+
+    const parsed = acceptPortalInvitationBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "门户邀请令牌或命令标识无效" },
+        422,
+      );
+    }
+
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+
+      const result = await options.sandboxStore.acceptPortalInvitation({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        customerKey: parsed.data.customerKey,
+        idempotencyKey: parsed.data.idempotencyKey,
+        tokenHash: hashPortalInvitationToken(parsed.data.token),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      if (error instanceof PortalInvitationNotFoundError) {
+        return c.json(
+          { error: "invitation_not_found", message: error.message },
+          404,
+        );
+      }
+      if (error instanceof PortalInvitationExpiredError) {
+        return c.json(
+          { error: "invitation_expired", message: error.message },
+          410,
+        );
+      }
+      if (error instanceof PortalInvitationUnavailableError) {
+        return c.json(
+          {
+            error: error.message.includes("接受")
+              ? "invitation_already_accepted"
+              : "invitation_revoked",
+            message: error.message,
+          },
+          409,
+        );
+      }
+      if (
+        error instanceof PortalIdempotencyMismatchError ||
+        error instanceof PortalUserAlreadyAssignedError
+      ) {
+        return c.json(
+          { error: "portal_invitation_conflict", message: error.message },
+          409,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("portal_invitation_accept_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "portal_invitation_accept_failed",
+          message: "门户邀请暂时无法接受，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/customers/:customerKey/portal-invitations/:invitationId/commands/revoke",
+    async (c) => {
+      const sessionSecret = resolveSessionSecret(options.sessionSecret);
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        sessionSecret,
+        {
+          crossOrigin: "只接受同源门户邀请撤销请求",
+          csrf: "门户邀请撤销请求校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+
+      const customerKey = z
+        .string()
+        .regex(/^[a-z0-9-]{3,80}$/)
+        .safeParse(c.req.param("customerKey"));
+      const invitationId = z.uuid().safeParse(c.req.param("invitationId"));
+      const parsed = portalVersionedCommandBody.safeParse(context.json);
+      if (!customerKey.success || !invitationId.success || !parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "门户邀请撤销命令无效" },
+          422,
+        );
+      }
+
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+
+        const result = await options.sandboxStore.revokePortalInvitation({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          customerKey: customerKey.data,
+          invitationId: invitationId.data,
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        if (error instanceof IdentityRevisionMismatchError) {
+          return c.json(
+            { error: "identity_changed", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof ObjectVersionMismatchError) {
+          return c.json(
+            { error: "version_conflict", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof PortalInvitationNotFoundError) {
+          return c.json(
+            { error: "invitation_not_found", message: error.message },
+            404,
+          );
+        }
+        if (error instanceof PortalInvitationExpiredError) {
+          return c.json(
+            { error: "invitation_expired", message: error.message },
+            410,
+          );
+        }
+        if (error instanceof PortalInvitationUnavailableError) {
+          return c.json(
+            { error: "invitation_unavailable", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof PortalIdempotencyMismatchError) {
+          return c.json(
+            { error: "idempotency_payload_mismatch", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof PortalAccessForbiddenError) {
+          return c.json(
+            { error: "action_forbidden", message: error.message },
+            403,
+          );
+        }
+        if (error instanceof SandboxNotFoundError) {
+          return c.json(
+            { error: "sandbox_not_found", message: error.message },
+            404,
+          );
+        }
+        const correlationId = randomUUID();
+        console.error("portal_invitation_revoke_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "portal_invitation_revoke_failed",
+            message: "门户邀请暂时无法撤销，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.get("/customers/:customerKey/portal-access", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const sandboxId = readSessionToken(sessionToken, sessionSecret);
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    const customerKey = z
+      .string()
+      .regex(/^[a-z0-9-]{3,80}$/)
+      .safeParse(c.req.param("customerKey"));
+    if (!customerKey.success) {
+      return c.json(
+        {
+          error: "customer_not_found",
+          message: "客户不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+
+    try {
+      const access = await options.sandboxStore.getCustomerPortalAccess({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        customerKey: customerKey.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(access);
+    } catch (error) {
+      if (error instanceof PortalAccessForbiddenError) {
+        return c.json(
+          { error: "action_forbidden", message: error.message },
+          403,
+        );
+      }
+      if (error instanceof PortalCustomerNotFoundError) {
+        return c.json(
+          { error: "customer_not_found", message: error.message },
+          404,
+        );
+      }
+      if (error instanceof SandboxNotFoundError) {
+        return c.json(
+          { error: "sandbox_not_found", message: error.message },
+          404,
+        );
+      }
+      const correlationId = randomUUID();
+      console.error("customer_portal_access_read_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "customer_portal_access_read_failed",
+          message: "暂时无法读取客户成员与邀请",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/customers/:customerKey/portal-memberships/:membershipId/commands/deactivate",
+    async (c) => {
+      const sessionSecret = resolveSessionSecret(options.sessionSecret);
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        sessionSecret,
+        {
+          crossOrigin: "只接受同源客户成员停用请求",
+          csrf: "客户成员停用请求校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+
+      const customerKey = z
+        .string()
+        .regex(/^[a-z0-9-]{3,80}$/)
+        .safeParse(c.req.param("customerKey"));
+      const membershipId = z.uuid().safeParse(c.req.param("membershipId"));
+      const parsed = deactivatePortalMembershipBody.safeParse(context.json);
+      if (!customerKey.success || !membershipId.success || !parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "客户成员停用命令无效" },
+          422,
+        );
+      }
+
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+
+        const result = await options.sandboxStore.deactivatePortalMembership({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          customerKey: customerKey.data,
+          membershipId: membershipId.data,
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        if (error instanceof IdentityRevisionMismatchError) {
+          return c.json(
+            { error: "identity_changed", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof ObjectVersionMismatchError) {
+          return c.json(
+            { error: "version_conflict", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof PortalMembershipNotFoundError) {
+          return c.json(
+            { error: "membership_not_found", message: error.message },
+            404,
+          );
+        }
+        if (error instanceof PortalMembershipUnavailableError) {
+          return c.json(
+            { error: "membership_inactive", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof LastPortalAdministratorError) {
+          return c.json(
+            { error: "last_administrator_required", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof PortalIdempotencyMismatchError) {
+          return c.json(
+            { error: "idempotency_payload_mismatch", message: error.message },
+            409,
+          );
+        }
+        if (error instanceof PortalAccessForbiddenError) {
+          return c.json(
+            { error: "action_forbidden", message: error.message },
+            403,
+          );
+        }
+        if (error instanceof SandboxNotFoundError) {
+          return c.json(
+            { error: "sandbox_not_found", message: error.message },
+            404,
+          );
+        }
+        const correlationId = randomUUID();
+        console.error("portal_membership_deactivate_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "portal_membership_deactivate_failed",
+            message: "客户成员暂时无法停用，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
 
   app.get("/customers/:customerKey", async (c) => {
     const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);

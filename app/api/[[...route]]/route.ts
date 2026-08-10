@@ -72,6 +72,16 @@ const lazyStore: SandboxStore = {
     databaseStore().getLeadConversionOptions(input),
   getCustomer: (input) => databaseStore().getCustomer(input),
   listCustomers: (input) => databaseStore().listCustomers(input),
+  createPortalInvitation: (input) =>
+    databaseStore().createPortalInvitation(input),
+  acceptPortalInvitation: (input) =>
+    databaseStore().acceptPortalInvitation(input),
+  revokePortalInvitation: (input) =>
+    databaseStore().revokePortalInvitation(input),
+  getCustomerPortalAccess: (input) =>
+    databaseStore().getCustomerPortalAccess(input),
+  deactivatePortalMembership: (input) =>
+    databaseStore().deactivatePortalMembership(input),
   getObject: (input) => databaseStore().getObject(input),
   executeCommand: (input) => databaseStore().executeCommand(input),
   recordCommandDenial: (input) => databaseStore().recordCommandDenial(input),

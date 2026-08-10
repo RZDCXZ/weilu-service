@@ -3769,3 +3769,321 @@ small {
     width: 100%;
   }
 }
+
+/* Ticket 06 · customer portal membership ledger */
+.customer-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.portal-access-screen {
+  gap: 18px;
+}
+
+.portal-rule-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.portal-rule-strip > span {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  align-items: center;
+  min-height: 76px;
+  border-right: 1px solid var(--line);
+  padding: 14px 18px;
+}
+
+.portal-rule-strip > span:last-child {
+  border-right: 0;
+}
+
+.portal-rule-strip svg {
+  grid-row: 1 / span 2;
+  color: var(--clay);
+}
+
+.portal-rule-strip small,
+.portal-member-list small,
+.portal-invitation-list small,
+.portal-permission-explanation small,
+.portal-command-consequence small,
+.portal-token-boundary small,
+.portal-disabled-reason small {
+  color: var(--muted);
+}
+
+.portal-access-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.75fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.portal-members-panel,
+.portal-invite-form,
+.portal-invitations-panel {
+  padding: 22px;
+}
+
+.portal-member-list,
+.portal-invitation-list {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.portal-member-list > article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  min-height: 84px;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+
+.portal-member-list > article > span,
+.portal-invitation-list > article > span,
+.portal-member-state,
+.portal-permission-explanation > span,
+.portal-command-consequence > span,
+.portal-token-boundary > span,
+.portal-disabled-reason > span {
+  display: grid;
+  gap: 4px;
+}
+
+.portal-member-avatar {
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.portal-member-avatar--icon {
+  padding: 5px;
+  color: var(--clay-dark);
+  background: var(--surface-2);
+}
+
+.portal-member-state {
+  justify-items: end;
+}
+
+.portal-row-command {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0 12px;
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+  cursor: pointer;
+}
+
+.portal-row-command:hover:not(:disabled) {
+  border-color: var(--clay);
+  color: var(--clay-dark);
+}
+
+.portal-row-command:disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+
+.portal-access-aside {
+  display: grid;
+  gap: 18px;
+}
+
+.portal-invite-form {
+  display: grid;
+  gap: 14px;
+}
+
+.portal-invite-form h2,
+.portal-invitations-panel h2 {
+  margin: 0;
+  font-family: var(--font-display), serif;
+  font-size: 22px;
+}
+
+.portal-invite-form > label,
+.portal-reason-field {
+  display: grid;
+  gap: 7px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.portal-invite-form input,
+.portal-invite-form textarea,
+.portal-reason-field textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  resize: vertical;
+}
+
+.portal-invite-form input:focus-visible,
+.portal-invite-form textarea:focus-visible,
+.portal-reason-field textarea:focus-visible,
+.portal-row-command:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--clay) 28%, transparent);
+  outline-offset: 2px;
+}
+
+.portal-token-boundary,
+.portal-disabled-reason,
+.portal-command-consequence,
+.portal-permission-explanation,
+.portal-loading {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  padding: 13px 14px;
+  background: var(--surface-2);
+}
+
+.portal-token-boundary svg,
+.portal-disabled-reason svg,
+.portal-command-consequence svg,
+.portal-permission-explanation svg,
+.portal-loading svg {
+  flex: 0 0 auto;
+  color: var(--clay);
+}
+
+.portal-invitation-list > article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+
+.portal-invitation-list .portal-row-command {
+  grid-column: 1 / -1;
+  justify-self: end;
+  min-height: 44px;
+}
+
+.portal-empty-copy {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  color: var(--muted);
+}
+
+.portal-permission-explanation {
+  align-items: center;
+  max-width: 760px;
+  padding: 20px;
+}
+
+.portal-permission-explanation > span {
+  flex: 1;
+}
+
+.portal-command-dialog {
+  max-width: 560px;
+}
+
+.portal-command-consequence {
+  margin-top: 16px;
+}
+
+.portal-reason-field {
+  margin-top: 16px;
+}
+
+.portal-loading {
+  align-items: center;
+  max-width: 680px;
+}
+
+@media (max-width: 980px) {
+  .portal-access-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .customer-header-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr;
+  }
+
+  .customer-header-actions button {
+    width: 100%;
+  }
+
+  .portal-rule-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .portal-rule-strip > span {
+    min-height: 68px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 12px 15px;
+  }
+
+  .portal-rule-strip > span:last-child {
+    border-bottom: 0;
+  }
+
+  .portal-members-panel,
+  .portal-invite-form,
+  .portal-invitations-panel {
+    padding: 17px;
+  }
+
+  .portal-member-list > article {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+
+  .portal-member-state {
+    grid-column: 2;
+    justify-items: start;
+  }
+
+  .portal-member-list .portal-row-command {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .portal-permission-explanation {
+    display: grid;
+    grid-template-columns: auto 1fr;
+  }
+
+  .portal-permission-explanation button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}

@@ -1,7 +1,21 @@
 import { sql } from "drizzle-orm";
 
+import {
+  LastPortalAdministratorError,
+  ObjectVersionMismatchError,
+  PortalAccessForbiddenError,
+  PortalIdempotencyMismatchError,
+  PortalInvitationExpiredError,
+  PortalInvitationNotFoundError,
+  PortalInvitationUnavailableError,
+  PortalMembershipNotFoundError,
+  PortalMembershipUnavailableError,
+  PortalUserAlreadyAssignedError,
+} from "@/src/server/sandbox/types";
+
 import type {
   AuthorizedObjectList,
+  CustomerPortalAccess,
   CustomerDetail,
   CustomerList,
   DemoCommandResult,
@@ -13,6 +27,11 @@ import type {
   LeadList,
   LeadSummary,
   LeadStage,
+  PortalInvitation,
+  PortalInvitationAcceptanceResult,
+  PortalInvitationCommandResult,
+  PortalMembership,
+  PortalMembershipCommandResult,
   ProvisionSandboxInput,
   ResetSandboxInput,
   SandboxSnapshot,
@@ -44,11 +63,120 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v6(
+    from app.provision_demo_sandbox_v7(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
       ${input.mode}
+    )
+  `;
+}
+
+export function createPortalInvitationStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  customerKey: string;
+  idempotencyKey: string;
+  inviteeName: string;
+  inviteeEmail: string;
+  reason?: string;
+  tokenHash: string;
+}) {
+  return sql`
+    select *
+    from app.create_customer_portal_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.customerKey},
+      ${input.idempotencyKey}::uuid,
+      ${input.inviteeName},
+      ${input.inviteeEmail},
+      ${input.reason ?? null}::text,
+      ${input.tokenHash}
+    )
+  `;
+}
+
+export function acceptPortalInvitationStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  customerKey: string;
+  idempotencyKey: string;
+  tokenHash: string;
+}) {
+  return sql`
+    select *
+    from app.accept_customer_portal_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.customerKey},
+      ${input.idempotencyKey}::uuid,
+      ${input.tokenHash}
+    )
+  `;
+}
+
+export function revokePortalInvitationStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  customerKey: string;
+  invitationId: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}) {
+  return sql`
+    select *
+    from app.revoke_customer_portal_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.customerKey},
+      ${input.invitationId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid
+    )
+  `;
+}
+
+export function getCustomerPortalAccessStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  customerKey: string;
+}) {
+  return sql`
+    select *
+    from app.get_customer_portal_access(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.customerKey}
+    )
+  `;
+}
+
+export function deactivatePortalMembershipStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  identityRevision: number;
+  customerKey: string;
+  membershipId: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+  reason: string;
+}) {
+  return sql`
+    select *
+    from app.deactivate_customer_portal_membership(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.customerKey},
+      ${input.membershipId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.reason}
     )
   `;
 }
@@ -653,6 +781,220 @@ export function customerListFromResult(result: unknown): CustomerList {
         activeServiceCount: Number(customer.activeServiceCount),
       }),
     ),
+  };
+}
+
+type RawPortalInvitationCommandRow = {
+  result_snapshot: PortalInvitation | string;
+  replayed: boolean;
+  completed_at: Date | string;
+};
+
+export function portalInvitationCommandFromResult(
+  result: unknown,
+): PortalInvitationCommandResult {
+  const rows = Array.isArray(result)
+    ? (result as RawPortalInvitationCommandRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawPortalInvitationCommandRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("门户邀请命令事务没有返回结果");
+  const invitation = jsonValue(row.result_snapshot);
+  return {
+    invitation: {
+      ...invitation,
+      version: Number(invitation.version),
+      createdAt: iso(invitation.createdAt),
+      expiresAt: iso(invitation.expiresAt),
+      acceptedAt: isoOrNull(invitation.acceptedAt),
+      revokedAt: isoOrNull(invitation.revokedAt),
+    },
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+type RawPortalInvitationMutationRow = RawPortalInvitationCommandRow & {
+  error_code: string | null;
+};
+
+export function portalInvitationMutationFromResult(
+  result: unknown,
+): PortalInvitationCommandResult {
+  const rows = Array.isArray(result)
+    ? (result as RawPortalInvitationMutationRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawPortalInvitationMutationRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("门户邀请状态命令事务没有返回结果");
+  if (row.error_code === "WEILU_PORTAL_INVITATION_NOT_FOUND") {
+    throw new PortalInvitationNotFoundError();
+  }
+  if (row.error_code === "WEILU_PORTAL_INVITATION_EXPIRED") {
+    throw new PortalInvitationExpiredError();
+  }
+  if (row.error_code === "WEILU_PORTAL_INVITATION_REVOKED") {
+    throw new PortalInvitationUnavailableError("门户邀请已经撤销");
+  }
+  if (row.error_code === "WEILU_PORTAL_INVITATION_ACCEPTED") {
+    throw new PortalInvitationUnavailableError("门户邀请已经接受");
+  }
+  if (row.error_code === "WEILU_PORTAL_IDEMPOTENCY_MISMATCH") {
+    throw new PortalIdempotencyMismatchError();
+  }
+  if (row.error_code === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  if (row.error_code === "WEILU_PORTAL_ACCESS_FORBIDDEN") {
+    throw new PortalAccessForbiddenError();
+  }
+  return portalInvitationCommandFromResult(result);
+}
+
+type RawPortalInvitationAcceptanceRow = {
+  result_snapshot:
+    | { invitation: PortalInvitation; membership: PortalMembership }
+    | string
+    | null;
+  replayed: boolean;
+  completed_at: Date | string;
+  error_code: string | null;
+};
+
+export function portalInvitationAcceptanceFromResult(
+  result: unknown,
+): PortalInvitationAcceptanceResult {
+  const rows = Array.isArray(result)
+    ? (result as RawPortalInvitationAcceptanceRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawPortalInvitationAcceptanceRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("门户邀请接受事务没有返回结果");
+  if (row.error_code === "WEILU_PORTAL_INVITATION_NOT_FOUND") {
+    throw new PortalInvitationNotFoundError();
+  }
+  if (row.error_code === "WEILU_PORTAL_INVITATION_EXPIRED") {
+    throw new PortalInvitationExpiredError();
+  }
+  if (row.error_code === "WEILU_PORTAL_INVITATION_REVOKED") {
+    throw new PortalInvitationUnavailableError("门户邀请已经撤销");
+  }
+  if (row.error_code === "WEILU_PORTAL_INVITATION_ACCEPTED") {
+    throw new PortalInvitationUnavailableError(
+      "门户邀请已经接受，不能再次使用",
+    );
+  }
+  if (row.error_code === "WEILU_PORTAL_IDEMPOTENCY_MISMATCH") {
+    throw new PortalIdempotencyMismatchError();
+  }
+  if (row.error_code === "WEILU_PORTAL_USER_ALREADY_ASSIGNED") {
+    throw new PortalUserAlreadyAssignedError();
+  }
+  if (!row.result_snapshot) {
+    throw new Error("门户邀请接受事务缺少结果");
+  }
+  const snapshot = jsonValue(row.result_snapshot);
+  return {
+    invitation: {
+      ...snapshot.invitation,
+      version: Number(snapshot.invitation.version),
+      createdAt: iso(snapshot.invitation.createdAt),
+      expiresAt: iso(snapshot.invitation.expiresAt),
+      acceptedAt: isoOrNull(snapshot.invitation.acceptedAt),
+      revokedAt: isoOrNull(snapshot.invitation.revokedAt),
+    },
+    membership: {
+      ...snapshot.membership,
+      version: Number(snapshot.membership.version),
+      activatedAt: iso(snapshot.membership.activatedAt),
+      deactivatedAt: isoOrNull(snapshot.membership.deactivatedAt),
+    },
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+type RawCustomerPortalAccessRow = { access: CustomerPortalAccess | string };
+
+export function customerPortalAccessFromResult(
+  result: unknown,
+): CustomerPortalAccess {
+  const rows = Array.isArray(result)
+    ? (result as RawCustomerPortalAccessRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawCustomerPortalAccessRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("客户门户访问查询没有返回结果");
+  const access = jsonValue(row.access);
+  return {
+    ...access,
+    members: access.members.map((membership) => ({
+      ...membership,
+      version: Number(membership.version),
+      activatedAt: iso(membership.activatedAt),
+      deactivatedAt: isoOrNull(membership.deactivatedAt),
+    })),
+    invitations: access.invitations.map((invitation) => ({
+      ...invitation,
+      version: Number(invitation.version),
+      createdAt: iso(invitation.createdAt),
+      expiresAt: iso(invitation.expiresAt),
+      acceptedAt: isoOrNull(invitation.acceptedAt),
+      revokedAt: isoOrNull(invitation.revokedAt),
+    })),
+  };
+}
+
+type RawPortalMembershipCommandRow = {
+  result_snapshot: PortalMembership | string | null;
+  replayed: boolean;
+  completed_at: Date | string;
+  error_code: string | null;
+};
+
+export function portalMembershipCommandFromResult(
+  result: unknown,
+): PortalMembershipCommandResult {
+  const rows = Array.isArray(result)
+    ? (result as RawPortalMembershipCommandRow[])
+    : result && typeof result === "object" && "rows" in result
+      ? ((result as { rows?: RawPortalMembershipCommandRow[] }).rows ?? [])
+      : [];
+  const row = rows[0];
+  if (!row) throw new Error("客户成员命令事务没有返回结果");
+  if (row.error_code === "WEILU_PORTAL_MEMBERSHIP_NOT_FOUND") {
+    throw new PortalMembershipNotFoundError();
+  }
+  if (row.error_code === "WEILU_PORTAL_MEMBERSHIP_INACTIVE") {
+    throw new PortalMembershipUnavailableError();
+  }
+  if (row.error_code === "WEILU_LAST_ADMINISTRATOR") {
+    throw new LastPortalAdministratorError();
+  }
+  if (row.error_code === "WEILU_PORTAL_IDEMPOTENCY_MISMATCH") {
+    throw new PortalIdempotencyMismatchError();
+  }
+  if (row.error_code === "WEILU_OBJECT_VERSION_MISMATCH") {
+    throw new ObjectVersionMismatchError();
+  }
+  if (row.error_code === "WEILU_PORTAL_ACCESS_FORBIDDEN") {
+    throw new PortalAccessForbiddenError();
+  }
+  if (!row.result_snapshot) throw new Error("客户成员命令事务缺少结果");
+  const membership = jsonValue(row.result_snapshot);
+  return {
+    membership: {
+      ...membership,
+      version: Number(membership.version),
+      activatedAt: iso(membership.activatedAt),
+      deactivatedAt: isoOrNull(membership.deactivatedAt),
+    },
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
   };
 }
 

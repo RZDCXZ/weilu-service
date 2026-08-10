@@ -1579,6 +1579,9 @@ export function LeadWorkspace({
         conversionResult={conversionResult}
         onBack={() => onNavigate("WL-SAL05")}
         onNavigateContract={() => onNavigate("WL-SAL07")}
+        onInviteAdministrator={() =>
+          onNavigate("WL-SAL11", { customerKey: selectedCustomerKey })
+        }
       />
     );
   } else if (!detailLeadId || detailState.status === "loading") {

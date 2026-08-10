@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
+import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -813,6 +814,9 @@ export function SandboxShell({
     useState<ExpiryVerification>("idle");
   const [expiryCheckRevision, setExpiryCheckRevision] = useState(0);
   const [selectedScreen, setSelectedScreen] = useState(initialScreen);
+  const [selectedCustomerKey, setSelectedCustomerKey] = useState(
+    initialCustomerKey ?? "qingcheng-yunqili",
+  );
   const [switcherOpen, setSwitcherOpen] = useState(initialScreen === "WL-G05");
   const [switchError, setSwitchError] = useState<ApiError>();
   const [switchingIdentity, setSwitchingIdentity] = useState<string>();
@@ -990,8 +994,10 @@ export function SandboxShell({
         step.relatedScreens.includes(selectedScreen ?? "")),
   );
   const selectedIdentityWorkflowScreen =
-    identity.identityKey === "sales" &&
-    ["WL-SAL03", "WL-SAL04"].includes(selectedScreen ?? "");
+    (identity.identityKey === "sales" &&
+      ["WL-SAL03", "WL-SAL04", "WL-SAL11"].includes(selectedScreen ?? "")) ||
+    (identity.identityKey === "customer_operator" &&
+      selectedScreen === "WL-CUS14");
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
@@ -1030,6 +1036,9 @@ export function SandboxShell({
     routeState?: { customerKey?: string },
   ) => {
     setSelectedScreen(screen);
+    if (routeState?.customerKey) {
+      setSelectedCustomerKey(routeState.customerKey);
+    }
     const query = new URLSearchParams({ screen });
     if (routeState?.customerKey) query.set("customer", routeState.customerKey);
     window.history.pushState(
@@ -1535,6 +1544,32 @@ export function SandboxShell({
               onSwitchIdentity={(trigger) => openSwitcher(trigger)}
               onReturn={() => navigateScreen(identity.landingScreen)}
             />
+          ) : activeScreen === "WL-SAL11" &&
+            identity.identityKey === "sales" ? (
+            <MembershipWorkspace
+              sandbox={sandbox}
+              customerKey={selectedCustomerKey}
+              screenId="WL-SAL11"
+              onOpenRoleSwitcher={() => openSwitcher()}
+            />
+          ) : activeScreen === "WL-CUS14" &&
+            ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) ? (
+            <MembershipWorkspace
+              sandbox={sandbox}
+              customerKey="qingcheng-yunqili"
+              screenId="WL-CUS14"
+              onOpenRoleSwitcher={() => openSwitcher()}
+            />
+          ) : activeScreen === "WL-SUP03" &&
+            identity.identityKey === "supervisor" ? (
+            <MembershipWorkspace
+              sandbox={sandbox}
+              customerKey="qingcheng-yunqili"
+              screenId="WL-SUP03"
+              onOpenRoleSwitcher={() => openSwitcher()}
+            />
           ) : identity.identityKey === "sales" &&
             [
               "WL-SAL01",
@@ -1556,7 +1591,7 @@ export function SandboxShell({
                   | "WL-SAL06"
               }
               primaryLeadReference={sandbox.seed.referenceNumbers.lead}
-              initialCustomerKey={initialCustomerKey}
+              initialCustomerKey={selectedCustomerKey}
               onNavigate={navigateScreen}
             />
           ) : activeScreen === "WL-CUS04" ? (

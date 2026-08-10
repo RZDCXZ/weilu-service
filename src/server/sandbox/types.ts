@@ -302,6 +302,80 @@ export type CustomerList = {
   customers: CustomerSummary[];
 };
 
+export type PortalMembershipRole = "customer_admin" | "customer_operator";
+
+export type PortalInvitationStatus =
+  "pending" | "accepted" | "expired" | "revoked";
+
+export type PortalInvitation = {
+  id: string;
+  customerKey: string;
+  inviteeName: string;
+  inviteeEmail: string;
+  membershipRole: PortalMembershipRole;
+  invitationKind: "initial_admin" | "member" | "recovery";
+  status: PortalInvitationStatus;
+  version: number;
+  reason: string | null;
+  createdAt: string;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  tokenVisible: false;
+  invitedBy: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+  };
+};
+
+export type PortalInvitationCommandResult = {
+  invitation: PortalInvitation;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type PortalMembership = {
+  id: string;
+  customerKey: string;
+  displayName: string;
+  email: string;
+  membershipRole: PortalMembershipRole;
+  status: "active" | "inactive";
+  version: number;
+  activatedAt: string;
+  deactivatedAt: string | null;
+  deactivationReason: string | null;
+};
+
+export type PortalInvitationAcceptanceResult = {
+  invitation: PortalInvitation;
+  membership: PortalMembership;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type CustomerPortalAccess = {
+  customer: { key: string; displayName: string };
+  identity: { identityKey: string; displayName: string; role: string };
+  capabilities: {
+    canInviteFirstAdmin: boolean;
+    canInviteOperator: boolean;
+    canDeactivateMember: boolean;
+    canRecoverAdministrator: boolean;
+    lastAdministratorProtected: true;
+    plainTokenVisible: false;
+  };
+  members: PortalMembership[];
+  invitations: PortalInvitation[];
+};
+
+export type PortalMembershipCommandResult = {
+  membership: PortalMembership;
+  replayed: boolean;
+  completedAt: string;
+};
+
 export interface SandboxStore {
   provision(input: ProvisionSandboxInput): Promise<SandboxSnapshot>;
   reset(input: ResetSandboxInput): Promise<SandboxSnapshot>;
@@ -385,6 +459,48 @@ export interface SandboxStore {
     query?: string;
     customerType?: CustomerType;
   }): Promise<CustomerList>;
+  createPortalInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    customerKey: string;
+    idempotencyKey: string;
+    inviteeName: string;
+    inviteeEmail: string;
+    reason?: string;
+    tokenHash: string;
+  }): Promise<PortalInvitationCommandResult>;
+  acceptPortalInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    customerKey: string;
+    idempotencyKey: string;
+    tokenHash: string;
+  }): Promise<PortalInvitationAcceptanceResult>;
+  revokePortalInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    customerKey: string;
+    invitationId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+  }): Promise<PortalInvitationCommandResult>;
+  getCustomerPortalAccess(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    customerKey: string;
+  }): Promise<CustomerPortalAccess>;
+  deactivatePortalMembership(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    customerKey: string;
+    membershipId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    reason: string;
+  }): Promise<PortalMembershipCommandResult>;
   getObject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -491,6 +607,83 @@ export class CustomerAssociationInvalidError extends Error {
   constructor() {
     super("客户、联系人或站点不存在，或不属于当前沙箱与所选客户");
     this.name = "CustomerAssociationInvalidError";
+  }
+}
+
+export class PortalAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能管理客户门户邀请或成员关系");
+    this.name = "PortalAccessForbiddenError";
+  }
+}
+
+export class PortalCustomerNotFoundError extends Error {
+  constructor() {
+    super("客户不存在或不在当前身份可见范围内");
+    this.name = "PortalCustomerNotFoundError";
+  }
+}
+
+export class PortalInvitationInvalidError extends Error {
+  constructor(message = "当前客户状态不允许发出此门户邀请") {
+    super(message);
+    this.name = "PortalInvitationInvalidError";
+  }
+}
+
+export class PortalIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的门户邀请或成员命令");
+    this.name = "PortalIdempotencyMismatchError";
+  }
+}
+
+export class PortalUserAlreadyAssignedError extends Error {
+  constructor() {
+    super("该门户用户已经在当前沙箱代表一个客户");
+    this.name = "PortalUserAlreadyAssignedError";
+  }
+}
+
+export class PortalInvitationNotFoundError extends Error {
+  constructor() {
+    super("门户邀请不存在或不属于当前客户");
+    this.name = "PortalInvitationNotFoundError";
+  }
+}
+
+export class PortalInvitationExpiredError extends Error {
+  constructor() {
+    super("门户邀请已经超过二十四小时有效期");
+    this.name = "PortalInvitationExpiredError";
+  }
+}
+
+export class PortalInvitationUnavailableError extends Error {
+  constructor(message = "门户邀请已经失效") {
+    super(message);
+    this.name = "PortalInvitationUnavailableError";
+  }
+}
+
+export class PortalMembershipNotFoundError extends Error {
+  constructor() {
+    super("客户成员关系不存在或不属于当前客户");
+    this.name = "PortalMembershipNotFoundError";
+  }
+}
+
+export class PortalMembershipUnavailableError extends Error {
+  constructor() {
+    super("客户成员关系已经停用");
+    this.name = "PortalMembershipUnavailableError";
+  }
+}
+
+export class LastPortalAdministratorError extends Error {
+  constructor() {
+    super("不能停用最后一名有效客户管理员");
+    this.name = "LastPortalAdministratorError";
   }
 }
 
