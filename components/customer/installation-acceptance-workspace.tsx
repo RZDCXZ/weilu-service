@@ -232,7 +232,10 @@ function AcceptanceDecisionDialog({
           </button>
         </div>
         <div className="contract-dialog__amount">
-          <span>{project.customer.displayName} · 四台设备整体决定</span>
+          <span>
+            {project.customer.displayName} · {project.devices.length}{" "}
+            台设备整体决定
+          </span>
           <strong>
             {formatRenminbi(project.contractScope.totalAmountMinor)}
           </strong>
@@ -291,7 +294,10 @@ function AcceptanceDecisionDialog({
             checked={acknowledged}
             onChange={(event) => setAcknowledged(event.target.checked)}
           />
-          <span>我已核对四台设备、测试版本、合同金额和上述业务后果</span>
+          <span>
+            我已核对 {project.devices.length}{" "}
+            台设备、测试版本、合同金额和上述业务后果
+          </span>
         </label>
         <AcceptanceErrorNotice error={error} />
         <div className="contract-dialog__actions">
@@ -821,7 +827,10 @@ export function InstallationAcceptanceWorkspace({
         <div>
           <span className="eyebrow">WL-CUS12 · 客户安装验收</span>
           <h1>{project.customer.displayName}安装交付</h1>
-          <p>一次核对整个项目的合同范围、四台设备与不可变技术证据。</p>
+          <p>
+            一次核对整个项目的合同范围、{project.devices.length}
+            台设备与不可变技术证据。
+          </p>
         </div>
         <Badge
           tone={
