@@ -4371,6 +4371,73 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
     });
   });
 
+  it("已有远程记录再升级安全危险后从三个远程待办投影中关闭", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    const recorded = await submitRemoteServiceRecord(session, triaged);
+    await switchIdentity(session, "customer_admin");
+    const escalation = await jsonCommand(
+      session,
+      `/api/service-requests/${triaged.request.id}/supplements`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: recorded.request.stateVersion,
+        symptoms: ["burning_smell"],
+        description: "远程记录提交后再次尝试时闻到明显焦味，已停用设备并远离。",
+        attachments: [],
+      },
+    );
+    expect(escalation.status).toBe(200);
+    const escalated = await escalation.json();
+    expect(escalated).toMatchObject({
+      request: { id: triaged.request.id, severity: "safety_hazard" },
+      device: { status: "inactive_pending_inspection" },
+      workOrder: { emergency: true },
+    });
+
+    const customerDetailResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests/${triaged.request.id}`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(customerDetailResponse.status).toBe(200);
+    await expect(customerDetailResponse.json()).resolves.toMatchObject({
+      request: { severity: "safety_hazard" },
+      workOrder: { emergency: true },
+      remoteServiceRecords: [expect.objectContaining({ version: 1 })],
+      customerConfirmation: null,
+    });
+
+    await switchIdentity(session, "engineer");
+    const engineerResponse = await fetch(
+      `${apiServer.baseUrl}/api/engineer/remote-service-requests`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(engineerResponse.status).toBe(200);
+    const engineerWorkspace = await engineerResponse.json();
+    expect(engineerWorkspace.items).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          request: expect.objectContaining({ id: triaged.request.id }),
+        }),
+      ]),
+    );
+
+    await switchIdentity(session, "dispatch");
+    const dispatchResponse = await fetch(
+      `${apiServer.baseUrl}/api/dispatch/service-requests?filter=all`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(dispatchResponse.status).toBe(200);
+    const dispatchQueue = await dispatchResponse.json();
+    expect(dispatchQueue.remoteFollowups).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          request: expect.objectContaining({ id: triaged.request.id }),
+        }),
+      ]),
+    );
+  });
+
   it("远程记录的业务事实、时间线、审计和幂等结果原子提交", async () => {
     const session = await createSession();
     const triaged = await createRemoteServiceRequest(session);

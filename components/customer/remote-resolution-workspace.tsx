@@ -7,6 +7,7 @@ import {
   Clock,
   Headset,
   Info,
+  ShieldWarning,
   SpinnerGap,
   Wrench,
 } from "@phosphor-icons/react";
@@ -67,7 +68,9 @@ export function CustomerRemoteResolutionWorkspace({
             (request) =>
               request.remoteServiceRecords.length > 0 &&
               !request.customerConfirmation &&
-              !request.remoteOnsiteFallback,
+              !request.remoteOnsiteFallback &&
+              request.request.severity !== "safety_hazard" &&
+              !request.workOrder,
           ) ??
           requests.find(
             (request) =>
@@ -98,6 +101,11 @@ export function CustomerRemoteResolutionWorkspace({
   const record = detail ? latestRecord(detail) : undefined;
   const confirmed = detail?.customerConfirmation?.result === "accepted";
   const movedOnsite = Boolean(detail?.remoteOnsiteFallback);
+  const safetyEscalated = Boolean(
+    detail?.request.severity === "safety_hazard" ||
+    detail?.workOrder?.emergency,
+  );
+  const remoteConfirmationClosed = movedOnsite || safetyEscalated;
 
   async function confirmRestored() {
     if (!detail || !record) return;
@@ -194,16 +202,32 @@ export function CustomerRemoteResolutionWorkspace({
           <h1>
             {confirmed
               ? "功能已确认恢复"
-              : movedOnsite
-                ? "已转入现场服务"
-                : "请确认设备是否恢复"}
+              : safetyEscalated
+                ? "安全升级，已转现场处置"
+                : movedOnsite
+                  ? "已转入现场服务"
+                  : "请确认设备是否恢复"}
           </h1>
           <p>
             {detail.request.reference} · {detail.device.productModel}
           </p>
         </div>
-        <Badge tone={confirmed || movedOnsite ? "success" : "accent"}>
-          {confirmed ? "已完成" : movedOnsite ? "现场履约中" : "等待你的确认"}
+        <Badge
+          tone={
+            safetyEscalated
+              ? "danger"
+              : confirmed || movedOnsite
+                ? "success"
+                : "accent"
+          }
+        >
+          {confirmed
+            ? "已完成"
+            : safetyEscalated
+              ? "安全现场处置"
+              : movedOnsite
+                ? "现场履约中"
+                : "等待你的确认"}
         </Badge>
       </header>
 
@@ -229,6 +253,12 @@ export function CustomerRemoteResolutionWorkspace({
               工单已创建，原远程记录继续保留。
             </span>
           </div>
+        </div>
+      ) : null}
+      {safetyEscalated ? (
+        <div className="remote-alert is-error" role="status">
+          <ShieldWarning size={22} weight="duotone" aria-hidden="true" />
+          已补报安全危险，远程恢复确认关闭；请保持设备停用并等待现场处置。
         </div>
       ) : null}
 
@@ -321,7 +351,7 @@ export function CustomerRemoteResolutionWorkspace({
           </section>
         ) : null}
 
-        {!movedOnsite ? (
+        {!remoteConfirmationClosed ? (
           <section className="remote-consequence-card">
             <Info size={22} weight="duotone" aria-hidden="true" />
             <div>
@@ -345,20 +375,26 @@ export function CustomerRemoteResolutionWorkspace({
             <strong>
               {detail.fulfillmentResult?.type === "remote_resolution"
                 ? "远程解决"
-                : movedOnsite
-                  ? "现场履约中"
-                  : "等待确认"}
+                : safetyEscalated
+                  ? "安全现场履约"
+                  : movedOnsite
+                    ? "现场履约中"
+                    : "等待确认"}
             </strong>
           </article>
           <article>
             <small>客户恢复确认</small>
             <strong>
-              {confirmed ? "已确认恢复" : movedOnsite ? "已关闭" : "尚未确认"}
+              {confirmed
+                ? "已确认恢复"
+                : remoteConfirmationClosed
+                  ? "已关闭"
+                  : "尚未确认"}
             </strong>
           </article>
         </section>
 
-        {!confirmed && !movedOnsite ? (
+        {!confirmed && !remoteConfirmationClosed ? (
           <div className="remote-customer-action">
             <label className="remote-confirm-check">
               <input

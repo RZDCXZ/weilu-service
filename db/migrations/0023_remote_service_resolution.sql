@@ -375,6 +375,12 @@ begin
       where assignment.sandbox_id = p_sandbox_id
         and assignment.engineer_key = v_engineer_key
         and request.status in ('in_progress', 'resolved')
+        and not exists (
+          select 1
+          from app.service_request_triage_supersessions supersession
+          where supersession.sandbox_id = assignment.sandbox_id
+            and supersession.request_id = assignment.request_id
+        )
     ), '[]'::jsonb)
   );
 end
@@ -1218,6 +1224,7 @@ begin
   from app.service_requests request
   where request.sandbox_id = p_sandbox_id
     and request.status = 'in_progress'
+    and request.severity <> 'safety_hazard'
     and exists (
       select 1
       from app.service_request_triage_decisions decision
@@ -1242,6 +1249,18 @@ begin
       from app.service_request_remote_onsite_fallbacks fallback
       where fallback.sandbox_id = request.sandbox_id
         and fallback.request_id = request.id
+    )
+    and not exists (
+      select 1
+      from app.service_request_triage_supersessions supersession
+      where supersession.sandbox_id = request.sandbox_id
+        and supersession.request_id = request.id
+    )
+    and not exists (
+      select 1
+      from app.service_work_orders work_order
+      where work_order.sandbox_id = request.sandbox_id
+        and work_order.request_id = request.id
     );
   return v_result || jsonb_build_object(
     'remoteFollowups', v_remote_followups
