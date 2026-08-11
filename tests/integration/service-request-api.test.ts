@@ -4016,11 +4016,13 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
     });
   });
 
-  it("客户未确认恢复时调度沿原服务请求转现场且不复制权益快照", async () => {
+  it("调度沿原请求转现场且不复制权益或向客户泄露内部原因", async () => {
     const session = await createSession();
     const triaged = await createRemoteServiceRequest(session);
     const recorded = await submitRemoteServiceRecord(session, triaged);
     await switchIdentity(session, "dispatch");
+    const internalFallbackReason =
+      "内部排班备注：明日上午由值班工程师携带测试仪到场，客户无需知晓人员安排。";
 
     const response = await jsonCommand(
       session,
@@ -4028,7 +4030,7 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
       {
         idempotencyKey: randomUUID(),
         expectedVersion: recorded.request.stateVersion,
-        reason: "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+        reason: internalFallbackReason,
       },
     );
 
@@ -4048,7 +4050,8 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
       },
       triageDecision: { decision: "remote", workOrderId: null },
       remoteOnsiteFallback: {
-        reason: "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+        customerSummary: "远程路径未完成，服务已沿同一请求转入现场履约。",
+        reason: internalFallbackReason,
         transitionedBy: { identityKey: "dispatch", displayName: "罗宁" },
         immutable: true,
       },
@@ -4129,8 +4132,11 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
     const customerDetail = await customerDetailResponse.json();
     expect(customerDetail.remoteOnsiteFallback).toMatchObject({
       workOrderId: result.workOrder.id,
-      reason: "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+      customerSummary: "远程路径未完成，服务已沿同一请求转入现场履约。",
+      reason: null,
+      transitionedBy: null,
     });
+    expect(JSON.stringify(customerDetail)).not.toContain("内部排班备注");
   });
 
   it("远程待确认请求进入调度跟进列表并可从工作台转现场", async () => {

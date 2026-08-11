@@ -358,7 +358,9 @@ export function EngineerRemoteServiceWorkspace({
       {detail.remoteOnsiteFallback ? (
         <div className="remote-alert is-success" role="status">
           <Wrench size={20} weight="duotone" aria-hidden="true" />
-          已沿同一服务请求转入现场履约：{detail.remoteOnsiteFallback.reason}
+          已沿同一服务请求转入现场履约：
+          {detail.remoteOnsiteFallback.reason ??
+            detail.remoteOnsiteFallback.customerSummary}
         </div>
       ) : null}
 

@@ -1056,12 +1056,13 @@ export type ServiceRequestDetail = {
   remoteOnsiteFallback: {
     id: string;
     workOrderId: string;
-    reason: string;
+    customerSummary: string;
+    reason: string | null;
     transitionedBy: {
       identityKey: "dispatch";
       displayName: string;
       role: string;
-    };
+    } | null;
     transitionedAt: string;
     immutable: true;
   } | null;

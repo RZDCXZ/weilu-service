@@ -249,7 +249,7 @@ export function CustomerRemoteResolutionWorkspace({
           <div>
             <strong>远程确认已关闭，沿同一请求转入现场服务</strong>
             <span>
-              {detail.remoteOnsiteFallback.reason} ·
+              {detail.remoteOnsiteFallback.customerSummary} ·
               工单已创建，原远程记录继续保留。
             </span>
           </div>

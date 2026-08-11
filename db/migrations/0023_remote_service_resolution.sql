@@ -1101,7 +1101,8 @@ for each row execute function app.protect_remote_service_fact();
 
 create function app.remote_onsite_fallback_json(
   p_sandbox_id uuid,
-  p_request_id uuid
+  p_request_id uuid,
+  p_include_internal boolean
 )
 returns jsonb
 language sql
@@ -1112,8 +1113,11 @@ as $$
   select case when fallback.id is null then null else jsonb_build_object(
     'id', fallback.id,
     'workOrderId', fallback.work_order_id,
-    'reason', fallback.reason,
-    'transitionedBy', fallback.transitioned_by_snapshot,
+    'customerSummary',
+      '远程路径未完成，服务已沿同一请求转入现场履约。',
+    'reason', case when p_include_internal then fallback.reason else null end,
+    'transitionedBy', case when p_include_internal
+      then fallback.transitioned_by_snapshot else null end,
     'transitionedAt', fallback.transitioned_at,
     'immutable', true
   ) end
@@ -1140,7 +1144,7 @@ as $$
     p_sandbox_id, p_request_id
   ) || jsonb_build_object(
     'remoteOnsiteFallback', app.remote_onsite_fallback_json(
-      p_sandbox_id, p_request_id
+      p_sandbox_id, p_request_id, false
     )
   )
 $$;
@@ -1161,6 +1165,9 @@ as $$
         p_sandbox_id, p_request_id
       ),
       'remoteServiceRecords', app.remote_service_records_json(
+        p_sandbox_id, p_request_id, true
+      ),
+      'remoteOnsiteFallback', app.remote_onsite_fallback_json(
         p_sandbox_id, p_request_id, true
       )
     )
@@ -1189,7 +1196,7 @@ as $$
         p_sandbox_id, p_request_id, true
       ),
       'remoteOnsiteFallback', app.remote_onsite_fallback_json(
-        p_sandbox_id, p_request_id
+        p_sandbox_id, p_request_id, true
       )
     )
 $$;
@@ -1487,7 +1494,7 @@ revoke all on function app.service_request_outcome_detail_json_v3(uuid, uuid)
   from public;
 revoke all on function app.service_request_outcome_detail_json(uuid, uuid)
   from public;
-revoke all on function app.remote_onsite_fallback_json(uuid, uuid)
+revoke all on function app.remote_onsite_fallback_json(uuid, uuid, boolean)
   from public;
 revoke all on function app.list_dispatch_triage_queue_v2(
   uuid, text, text, timestamptz
@@ -1504,7 +1511,7 @@ grant execute on function app.dispatch_service_request_detail_json(uuid, uuid)
   to weilu_app;
 grant execute on function app.service_request_outcome_detail_json(uuid, uuid)
   to weilu_app;
-grant execute on function app.remote_onsite_fallback_json(uuid, uuid)
+grant execute on function app.remote_onsite_fallback_json(uuid, uuid, boolean)
   to weilu_app;
 grant execute on function app.engineer_remote_service_detail_json(uuid, uuid)
   to weilu_app;

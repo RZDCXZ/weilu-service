@@ -1366,7 +1366,10 @@ function DispatchDetail(props: DispatchDetailProps) {
               <div className="dispatch-decision-result">
                 <Wrench size={26} weight="duotone" aria-hidden />
                 <strong>已沿同一请求转入现场履约</strong>
-                <p>{detail.remoteOnsiteFallback.reason}</p>
+                <p>
+                  {detail.remoteOnsiteFallback.reason ??
+                    detail.remoteOnsiteFallback.customerSummary}
+                </p>
                 <small>
                   {formatServiceRequestDate(
                     detail.remoteOnsiteFallback.transitionedAt,
