@@ -880,6 +880,68 @@ export type ServiceRequestSymptom =
   | "connector_problem"
   | "other";
 
+export type ServiceSlaPauseReason =
+  | "customer_access_unavailable"
+  | "customer_rescheduled"
+  | "awaiting_paid_repair_decision"
+  | "external_power_outage";
+
+export type ServiceSlaPause = {
+  id: string;
+  requestId: string;
+  cycleNumber: number;
+  stateVersion: number;
+  status: "pending" | "approved" | "rejected" | "ended";
+  reasonCode: ServiceSlaPauseReason;
+  evidence: string;
+  requestedBy: {
+    identityKey: "dispatch";
+    displayName: string;
+    role: string;
+  };
+  requestedAt: string;
+  startsAt: string;
+  reviewedBy: {
+    identityKey: "supervisor";
+    displayName: string;
+    role: string;
+  } | null;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+  endedBy: {
+    identityKey: "dispatch" | "supervisor";
+    displayName: string;
+    role: string;
+  } | null;
+  endedAt: string | null;
+};
+
+export type ServiceSlaThresholdEvent = {
+  id: string;
+  kind: "warning" | "breach";
+  thresholdPercent: 75 | 100;
+  occurredAt: string;
+  detectedAt: string;
+  immutable: true;
+};
+
+export type ServiceSlaClock = {
+  kind: "response" | "restoration";
+  targetMinutes: number;
+  startedAt: string;
+  calendarVersion: "standard-v1" | "priority-v1" | "safety-24x7-v1";
+  elapsedMinutes: number;
+  remainingMinutes: number;
+  pausedMinutes: number;
+  dueAt: string;
+  status: "on_track" | "warning" | "paused" | "met" | "breached" | "cancelled";
+  warning: ServiceSlaThresholdEvent | null;
+  breach: ServiceSlaThresholdEvent | null;
+  result: "met" | "breached" | "cancelled" | null;
+  stoppedAt: string | null;
+  activePause: ServiceSlaPause | null;
+};
+
 export type ServiceRequestDetail = {
   request: {
     id: string;
@@ -991,6 +1053,9 @@ export type ServiceRequestDetail = {
     restorationStoppedAt: string | null;
     responseResult: "met" | "breached" | "cancelled" | null;
     restorationResult: "met" | "breached" | "cancelled" | null;
+    response?: ServiceSlaClock;
+    restoration?: ServiceSlaClock | null;
+    pauses?: ServiceSlaPause[];
   };
   safetyHazard: {
     id: string;
@@ -1255,6 +1320,43 @@ export type DispatchTriageQueue = {
     };
   }>;
   remoteFollowups: DispatchServiceRequestDetail[];
+};
+
+export type SlaPauseCommandResult = {
+  pause: ServiceSlaPause;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type SlaSupervision = {
+  asOf: string;
+  identity: {
+    identityKey: "supervisor";
+    displayName: string;
+    role: string;
+  };
+  counts: {
+    pendingApprovals: number;
+    activePauses: number;
+    warnings: number;
+    breaches: number;
+  };
+  items: Array<{
+    request: Pick<
+      ServiceRequestDetail["request"],
+      "id" | "reference" | "status" | "severity" | "priority" | "acceptedAt"
+    >;
+    customer: { key: string; displayName: string };
+    site: { id: string; name: string };
+    device: {
+      id: string;
+      serialNumber: string;
+      location: string;
+      status: InstallationDevice["status"];
+    };
+    currentResponsibility: string;
+    sla: ServiceRequestDetail["sla"];
+  }>;
 };
 
 export type AssistedServiceRequestOptions = {
@@ -1726,6 +1828,7 @@ export interface SandboxStore {
     sandboxId: string;
     sessionTokenHash: string;
     requestId: string;
+    asOf: string;
   }): Promise<ServiceRequestDetail | null>;
   submitServiceRequest(input: {
     sandboxId: string;
@@ -1837,6 +1940,43 @@ export interface SandboxStore {
     rejectionReasonDetail: string | null;
     now: string;
   }): Promise<DispatchServiceRequestCommandResult>;
+  proposeServiceSlaPause(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedCycleNumber: number;
+    reasonCode: ServiceSlaPauseReason;
+    evidence: string;
+    startsAt: string;
+    now: string;
+  }): Promise<SlaPauseCommandResult>;
+  decideServiceSlaPause(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    pauseId: string;
+    expectedVersion: number;
+    decision: "approve" | "reject";
+    rejectionReason: string | null;
+    now: string;
+  }): Promise<SlaPauseCommandResult>;
+  endServiceSlaPause(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    pauseId: string;
+    expectedVersion: number;
+    now: string;
+  }): Promise<SlaPauseCommandResult>;
+  getSlaSupervision(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<SlaSupervision>;
   submitEngineerRemoteServiceRecord(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2443,6 +2583,27 @@ export class ServiceRequestFulfillmentPathInvalidError extends Error {
   constructor() {
     super("安全请求必须沿既有紧急工单继续，不能选择远程或拒绝路径");
     this.name = "ServiceRequestFulfillmentPathInvalidError";
+  }
+}
+
+export class SlaPauseInputInvalidError extends Error {
+  constructor() {
+    super("恢复 SLA 暂停理由、证据或开始时间无效");
+    this.name = "SlaPauseInputInvalidError";
+  }
+}
+
+export class SlaPauseStateInvalidError extends Error {
+  constructor() {
+    super("SLA 周期或暂停审批状态已经变化，请刷新后继续");
+    this.name = "SlaPauseStateInvalidError";
+  }
+}
+
+export class SlaPauseNotFoundError extends Error {
+  constructor() {
+    super("SLA 暂停申请不存在或不在当前沙箱范围内");
+    this.name = "SlaPauseNotFoundError";
   }
 }
 

@@ -1,6 +1,7 @@
 import type { SQL } from "drizzle-orm";
 
 import {
+  advanceServiceSlaEventsStatement,
   advanceInstallationContractExpirationsStatement,
   advancePortalInvitationExpirationsStatement,
   advanceServiceContractExpirationsStatement,
@@ -28,6 +29,12 @@ type RawExpirationCountRow = {
 
 type RawDeliveryCountRow = {
   delivered_count: number | string;
+};
+
+type RawSlaEventAdvancementRow = {
+  payload:
+    | string
+    | { warningsCreated: number | string; breachesCreated: number | string };
 };
 
 type RawCleanupJobRow = {
@@ -72,6 +79,31 @@ export function createSqlSandboxCleanupStore(
   execute: ExecuteStatement,
 ): SandboxCleanupStore {
   return {
+    async advanceServiceSlaEvents(input) {
+      const row = rowsFromResult<RawSlaEventAdvancementRow>(
+        await execute(advanceServiceSlaEventsStatement(input)),
+      )[0];
+      if (!row) throw new Error("SLA 时间事件任务没有返回结果");
+      const payload =
+        typeof row.payload === "string"
+          ? (JSON.parse(row.payload) as {
+              warningsCreated: number | string;
+              breachesCreated: number | string;
+            })
+          : row.payload;
+      const warningsCreated = Number(payload.warningsCreated);
+      const breachesCreated = Number(payload.breachesCreated);
+      if (
+        !Number.isSafeInteger(warningsCreated) ||
+        warningsCreated < 0 ||
+        !Number.isSafeInteger(breachesCreated) ||
+        breachesCreated < 0
+      ) {
+        throw new Error("SLA 时间事件任务返回了无效数量");
+      }
+      return { warningsCreated, breachesCreated };
+    },
+
     async deliverPendingServiceRequestNotifications(input) {
       const row = rowsFromResult<RawDeliveryCountRow>(
         await execute(

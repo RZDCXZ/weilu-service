@@ -99,6 +99,9 @@ import {
   ServiceRequestSafetyDowngradeForbiddenError,
   ServiceRequestTriageStateInvalidError,
   ServiceRequestVersionMismatchError,
+  SlaPauseInputInvalidError,
+  SlaPauseNotFoundError,
+  SlaPauseStateInvalidError,
   RetiredDeviceServiceRequestError,
   SurveyAccessForbiddenError,
   SurveyAttachmentIdempotencyMismatchError,
@@ -627,6 +630,41 @@ const dispatchTriageBody = z
       z.object({ kind: z.literal("remote") }).strict(),
       z.object({ kind: z.literal("onsite") }).strict(),
     ]),
+  })
+  .strict();
+
+const serviceSlaPauseReason = z.enum([
+  "customer_access_unavailable",
+  "customer_rescheduled",
+  "awaiting_paid_repair_decision",
+  "external_power_outage",
+]);
+
+const proposeServiceSlaPauseBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedCycleNumber: z.int().positive(),
+    reasonCode: serviceSlaPauseReason,
+    evidence: z.string().trim().min(8).max(1200),
+    startsAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+const decideServiceSlaPauseBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    rejectionReason: z.string().trim().min(5).max(600).nullable().optional(),
+  })
+  .strict();
+
+const endServiceSlaPauseBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
   })
   .strict();
 
@@ -1403,6 +1441,15 @@ function serviceRequestDomainError(
   if (error instanceof ServiceRequestVersionMismatchError) {
     return jsonError(409, "service_request_changed", error.message);
   }
+  if (error instanceof SlaPauseInputInvalidError) {
+    return jsonError(422, "invalid_sla_pause", error.message);
+  }
+  if (error instanceof SlaPauseStateInvalidError) {
+    return jsonError(409, "sla_pause_changed", error.message);
+  }
+  if (error instanceof SlaPauseNotFoundError) {
+    return jsonError(404, "sla_pause_not_found", error.message);
+  }
   if (error instanceof RemoteServiceRecordStaleError) {
     return jsonError(409, "remote_service_record_changed", error.message);
   }
@@ -1592,6 +1639,36 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "service_contract_expiration_job_failed",
             message: "服务合同到期任务暂时无法执行",
+            correlationId,
+          },
+          503,
+        );
+      }
+    });
+
+    app.post("/jobs/sla-events", async (c) => {
+      try {
+        const result = await cleanupOptions.store.advanceServiceSlaEvents?.({
+          asOf: options.now?.() ?? cleanupOptions.now?.() ?? new Date(),
+          limit: 1000,
+        });
+        if (!result) throw new Error("SLA 时间事件任务未配置");
+        await cleanupOptions.store.deliverPendingServiceRequestNotifications?.({
+          asOf: options.now?.() ?? cleanupOptions.now?.() ?? new Date(),
+          limit: 1000,
+        });
+        c.header("Cache-Control", "no-store");
+        return c.json(result);
+      } catch (error) {
+        const correlationId = randomUUID();
+        console.error("service_sla_event_job_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "service_sla_event_job_failed",
+            message: "SLA 预警与超时任务暂时无法执行",
             correlationId,
           },
           503,
@@ -2360,6 +2437,160 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "dispatch_triage_failed",
           message: "分诊决定暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/sla/service-requests/:requestId/pauses", async (c) => {
+    const requestId = z.uuid().safeParse(c.req.param("requestId"));
+    if (!requestId.success) {
+      return c.json(
+        { error: "service_request_not_found", message: "服务请求不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源 SLA 暂停申请",
+        csrf: "SLA 暂停申请校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = proposeServiceSlaPauseBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: "invalid_sla_pause",
+          message:
+            "只允许客户进入/改期、付费维修决定或外部供电故障形成有据暂停",
+        },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.proposeServiceSlaPause({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        requestId: requestId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(
+        error,
+        "service_request_not_found",
+      );
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_sla_pause_proposal_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "service_sla_pause_proposal_failed",
+          message: "恢复 SLA 暂停申请暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/sla/pauses/:pauseId/commands/:command", async (c) => {
+    const pauseId = z.uuid().safeParse(c.req.param("pauseId"));
+    const command = z
+      .enum(["approve", "reject", "end"])
+      .safeParse(c.req.param("command"));
+    if (!pauseId.success || !command.success) {
+      return c.json(
+        { error: "sla_pause_not_found", message: "SLA 暂停申请不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源 SLA 暂停命令",
+        csrf: "SLA 暂停命令校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = (
+      command.data === "end"
+        ? endServiceSlaPauseBody
+        : decideServiceSlaPauseBody
+    ).safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_sla_pause", message: "暂停命令或版本无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const now = (options.now?.() ?? new Date()).toISOString();
+      const result =
+        command.data === "end"
+          ? await options.sandboxStore.endServiceSlaPause({
+              sandboxId: context.sandboxId,
+              sessionTokenHash: context.sessionTokenHash,
+              pauseId: pauseId.data,
+              now,
+              identityRevision: parsed.data.identityRevision,
+              idempotencyKey: parsed.data.idempotencyKey,
+              expectedVersion: parsed.data.expectedVersion,
+            })
+          : await options.sandboxStore.decideServiceSlaPause({
+              sandboxId: context.sandboxId,
+              sessionTokenHash: context.sessionTokenHash,
+              pauseId: pauseId.data,
+              now,
+              identityRevision: parsed.data.identityRevision,
+              idempotencyKey: parsed.data.idempotencyKey,
+              expectedVersion: parsed.data.expectedVersion,
+              decision: command.data,
+              rejectionReason:
+                "rejectionReason" in parsed.data &&
+                typeof parsed.data.rejectionReason === "string"
+                  ? parsed.data.rejectionReason
+                  : null,
+            });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_sla_pause_command_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "service_sla_pause_command_failed",
+          message: "SLA 暂停命令暂时无法提交，请安全重试",
           correlationId,
         },
         503,
@@ -3952,6 +4183,44 @@ export function createSandboxApi(options: SandboxApiOptions) {
     }
   });
 
+  app.get("/sla/supervision", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.getSlaSupervision({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("sla_supervision_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "sla_supervision_failed",
+          message: "暂时无法读取安全与 SLA 监督事实",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
   app.get("/dispatch/service-requests/:requestId", async (c) => {
     const requestId = z.uuid().safeParse(c.req.param("requestId"));
     const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
@@ -4069,6 +4338,7 @@ export function createSandboxApi(options: SandboxApiOptions) {
         sandboxId,
         sessionTokenHash: hashSessionToken(sessionToken),
         requestId: requestId.data,
+        asOf: (options.now?.() ?? new Date()).toISOString(),
       });
       if (!detail) {
         return c.json(

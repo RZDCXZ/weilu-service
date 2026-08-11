@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Camera,
   CheckCircle,
-  ClockCountdown,
   FileImage,
   MapPin,
   ShieldCheck,
@@ -17,13 +16,13 @@ import {
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { SlaClockPair } from "@/components/sla/sla-clock-pair";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { normalizeApiError, type SandboxResponse } from "@/lib/demo-api";
 import {
   addServiceRequestSupplement,
   cancelServiceRequest,
-  formatServiceMinutes,
   formatServiceRequestDate,
   includesSafetySymptom,
   isManageableServiceRequestStatus,
@@ -1546,90 +1545,11 @@ export function ServiceRequestWorkspace({
               <p>不会由履约结果自动代替</p>
             </article>
           </section>
-          <section className="service-request-sla">
-            <header>
-              <div>
-                <span className="eyebrow">
-                  双 SLA 时钟 · 第 {detail.sla.cycleNumber} 周期
-                </span>
-                <h2>响应与恢复分别计时</h2>
-              </div>
-              <Badge>{detail.sla.appliedCalendarVersion}</Badge>
-            </header>
-            <div>
-              <article>
-                <ClockCountdown size={25} weight="duotone" aria-hidden />
-                <span>响应目标</span>
-                <strong>
-                  {formatServiceMinutes(detail.sla.responseTargetMinutes)}
-                </strong>
-                <dl>
-                  <div>
-                    <dt>起算</dt>
-                    <dd>
-                      {formatServiceRequestDate(detail.sla.responseStartedAt)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>截止</dt>
-                    <dd>
-                      {formatServiceRequestDate(detail.sla.responseDueAt)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>结果</dt>
-                    <dd>
-                      {detail.sla.responseResult === "cancelled"
-                        ? "因客户取消停止"
-                        : (detail.sla.responseResult ?? "计时中")}
-                    </dd>
-                  </div>
-                </dl>
-              </article>
-              {detail.sla.restorationTargetMinutes !== null &&
-              detail.sla.restorationStartedAt &&
-              detail.sla.restorationDueAt ? (
-                <article>
-                  <Wrench size={25} weight="duotone" aria-hidden />
-                  <span>恢复目标</span>
-                  <strong>
-                    {formatServiceMinutes(detail.sla.restorationTargetMinutes)}
-                  </strong>
-                  <dl>
-                    <div>
-                      <dt>起算</dt>
-                      <dd>
-                        {formatServiceRequestDate(
-                          detail.sla.restorationStartedAt,
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>截止</dt>
-                      <dd>
-                        {formatServiceRequestDate(detail.sla.restorationDueAt)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>结果</dt>
-                      <dd>
-                        {detail.sla.restorationResult === "cancelled"
-                          ? "因客户取消停止"
-                          : (detail.sla.restorationResult ?? "计时中")}
-                      </dd>
-                    </div>
-                  </dl>
-                </article>
-              ) : (
-                <article>
-                  <Wrench size={25} weight="duotone" aria-hidden />
-                  <span>恢复目标</span>
-                  <strong>不适用</strong>
-                  <p>咨询维护只承诺响应时限，不启动恢复计时。</p>
-                </article>
-              )}
-            </div>
-          </section>
+          <SlaClockPair
+            sla={detail.sla}
+            title="响应与恢复分别计时"
+            eyebrow={`双 SLA 时钟 · 第 ${detail.sla.cycleNumber} 周期`}
+          />
           <section className="service-request-snapshot">
             <header>
               <div>

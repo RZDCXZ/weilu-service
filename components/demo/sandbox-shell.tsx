@@ -43,6 +43,7 @@ import {
 } from "@/components/governance/change-governance-workspace";
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { SurveyWorkspace } from "@/components/surveys/survey-workspace";
+import { SlaSupervisionWorkspace } from "@/components/supervisor/sla-supervision-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -1606,6 +1607,9 @@ export function SandboxShell({
               identity.identityKey,
             ) ? (
             <ServiceContractWorkspace sandbox={sandbox} screenId="WL-CUS13" />
+          ) : activeScreen === "WL-SUP02" &&
+            identity.identityKey === "supervisor" ? (
+            <SlaSupervisionWorkspace sandbox={sandbox} />
           ) : activeScreen === "WL-SUP03" &&
             identity.identityKey === "supervisor" ? (
             <SupervisorApprovalWorkspace

@@ -18,6 +18,7 @@ import {
   deactivatePortalMembershipStatement,
   deliverServiceRequestNotificationsStatement,
   decideDispatchServiceRequestTriageStatement,
+  decideServiceSlaPauseStatement,
   dispatchServiceRequestCommandFromResult,
   dispatchServiceRequestDetailFromResult,
   dispatchTriageQueueFromResult,
@@ -37,6 +38,7 @@ import {
   executeServiceContractCommandStatement,
   getCustomerStatement,
   getDispatchServiceRequestStatement,
+  getSlaSupervisionStatement,
   getServiceRequestStatement,
   getServiceRequestAttachmentStatement,
   getCustomerPortalAccessStatement,
@@ -56,6 +58,7 @@ import {
   listLeadsStatement,
   listEngineerRemoteServiceRequestsStatement,
   moveRemoteServiceRequestOnsiteStatement,
+  proposeServiceSlaPauseStatement,
   listDispatchTriageQueueStatement,
   listServiceContractsStatement,
   listServiceRequestsStatement,
@@ -112,6 +115,8 @@ import {
   serviceRequestDetailFromResult,
   serviceRequestAttachmentFromResult,
   serviceRequestCommandFromResult,
+  slaPauseCommandFromResult,
+  slaSupervisionFromResult,
   submitServiceRequestFromResult,
   submitAssistedServiceRequestStatement,
   submitEngineerRemoteServiceRecordStatement,
@@ -119,6 +124,7 @@ import {
   submitSurveyVersionStatement,
   uploadSurveyAttachmentStatement,
   switchIdentityStatement,
+  endServiceSlaPauseStatement,
   updateJourneyStatement,
   writePermitFromResult,
 } from "@/src/server/db/sandbox-statements";
@@ -738,6 +744,46 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return dispatchServiceRequestCommandFromResult(
           await execute(decideDispatchServiceRequestTriageStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async proposeServiceSlaPause(input) {
+      try {
+        return slaPauseCommandFromResult(
+          await execute(proposeServiceSlaPauseStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async decideServiceSlaPause(input) {
+      try {
+        return slaPauseCommandFromResult(
+          await execute(decideServiceSlaPauseStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async endServiceSlaPause(input) {
+      try {
+        return slaPauseCommandFromResult(
+          await execute(endServiceSlaPauseStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getSlaSupervision(input) {
+      try {
+        return slaSupervisionFromResult(
+          await execute(getSlaSupervisionStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

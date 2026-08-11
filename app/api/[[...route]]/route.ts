@@ -121,6 +121,12 @@ const lazyStore: SandboxStore = {
     databaseStore().recordDispatchServiceRequestFirstResponse(input),
   decideDispatchServiceRequestTriage: (input) =>
     databaseStore().decideDispatchServiceRequestTriage(input),
+  proposeServiceSlaPause: (input) =>
+    databaseStore().proposeServiceSlaPause(input),
+  decideServiceSlaPause: (input) =>
+    databaseStore().decideServiceSlaPause(input),
+  endServiceSlaPause: (input) => databaseStore().endServiceSlaPause(input),
+  getSlaSupervision: (input) => databaseStore().getSlaSupervision(input),
   submitEngineerRemoteServiceRecord: (input) =>
     databaseStore().submitEngineerRemoteServiceRecord(input),
   listEngineerRemoteServiceRequests: (input) =>
@@ -169,6 +175,8 @@ const lazyStore: SandboxStore = {
 };
 
 const lazyCleanupStore: SandboxCleanupStore = {
+  advanceServiceSlaEvents: (input) =>
+    cleanupDatabaseStore().advanceServiceSlaEvents!(input),
   advancePortalInvitationExpirations: (input) =>
     cleanupDatabaseStore().advancePortalInvitationExpirations(input),
   advanceInstallationContractExpirations: (input) =>

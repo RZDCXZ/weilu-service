@@ -76,6 +76,9 @@ import {
   ServiceRequestVersionMismatchError,
   RetiredDeviceServiceRequestError,
   SandboxNotFoundError,
+  SlaPauseInputInvalidError,
+  SlaPauseNotFoundError,
+  SlaPauseStateInvalidError,
 } from "@/src/server/sandbox/types";
 
 import type {
@@ -109,6 +112,9 @@ import type {
   ServiceRequestWorkspace,
   ServiceRequestDetail,
   ServiceRequestCommandResult,
+  ServiceSlaPause,
+  SlaPauseCommandResult,
+  SlaSupervision,
   SubmitServiceRequestResult,
   LeadCommandResult,
   LeadConversionResult,
@@ -489,12 +495,87 @@ export function getServiceRequestStatement(input: {
   sandboxId: string;
   sessionTokenHash: string;
   requestId: string;
+  asOf: string;
 }) {
   return sql`
     select app.get_customer_service_request_detail(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash},
-      ${input.requestId}::uuid
+      ${input.requestId}::uuid,
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function proposeServiceSlaPauseStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["proposeServiceSlaPause"]
+  >[0],
+) {
+  return sql`
+    select * from app.propose_service_sla_pause(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedCycleNumber},
+      ${input.reasonCode},
+      ${input.evidence},
+      ${input.startsAt}::timestamptz,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function decideServiceSlaPauseStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["decideServiceSlaPause"]
+  >[0],
+) {
+  return sql`
+    select * from app.decide_service_sla_pause(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.pauseId}::uuid,
+      ${input.expectedVersion},
+      ${input.decision},
+      ${input.rejectionReason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function endServiceSlaPauseStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["endServiceSlaPause"]
+  >[0],
+) {
+  return sql`
+    select * from app.end_service_sla_pause(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.pauseId}::uuid,
+      ${input.expectedVersion},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getSlaSupervisionStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["getSlaSupervision"]
+  >[0],
+) {
+  return sql`
+    select app.list_sla_supervision(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
     ) as payload
   `;
 }
@@ -2041,6 +2122,18 @@ function throwServiceRequestError(errorCode: string | null) {
   if (errorCode === "WEILU_SERVICE_REQUEST_RETIRED_DEVICE") {
     throw new RetiredDeviceServiceRequestError();
   }
+  if (errorCode === "WEILU_SLA_PAUSE_INPUT_INVALID") {
+    throw new SlaPauseInputInvalidError();
+  }
+  if (
+    errorCode === "WEILU_SLA_PAUSE_STATE_INVALID" ||
+    errorCode === "WEILU_SLA_CYCLE_CHANGED"
+  ) {
+    throw new SlaPauseStateInvalidError();
+  }
+  if (errorCode === "WEILU_SLA_PAUSE_NOT_FOUND") {
+    throw new SlaPauseNotFoundError();
+  }
   throw new Error(`未知的服务请求错误：${errorCode}`);
 }
 
@@ -2094,6 +2187,58 @@ export function serviceRequestCommandFromResult(
     ),
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
+  };
+}
+
+function normalizeSlaPause(pause: ServiceSlaPause): ServiceSlaPause {
+  return {
+    ...pause,
+    requestedAt: iso(pause.requestedAt),
+    startsAt: iso(pause.startsAt),
+    reviewedAt: pause.reviewedAt ? iso(pause.reviewedAt) : null,
+    endedAt: pause.endedAt ? iso(pause.endedAt) : null,
+  };
+}
+
+export function slaPauseCommandFromResult(
+  result: unknown,
+): SlaPauseCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: { pause: ServiceSlaPause } | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new SlaPauseNotFoundError();
+  throwServiceRequestError(row.error_code);
+  const snapshot = jsonValue<{ pause: ServiceSlaPause }>(
+    row.result_snapshot as { pause: ServiceSlaPause } | string,
+  );
+  return {
+    pause: normalizeSlaPause(snapshot.pause),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function slaSupervisionFromResult(result: unknown): SlaSupervision {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new ServiceRequestNotFoundError();
+  const supervision = jsonValue<SlaSupervision>(
+    row.payload as string | SlaSupervision,
+  );
+  return {
+    ...supervision,
+    asOf: iso(supervision.asOf),
+    items: supervision.items.map((item) => ({
+      ...item,
+      request: { ...item.request, acceptedAt: iso(item.request.acceptedAt) },
+      sla: normalizeServiceSla(item.sla),
+    })),
   };
 }
 
@@ -2230,6 +2375,57 @@ function normalizeEngineerRemoteServiceRequestDetail(
   return { ...normalized, remoteAssignment: normalized.remoteAssignment };
 }
 
+function normalizeServiceSla(
+  sla: ServiceRequestDetail["sla"],
+): ServiceRequestDetail["sla"] {
+  const normalizeClock = (
+    clock: NonNullable<ServiceRequestDetail["sla"]["response"]>,
+  ) => ({
+    ...clock,
+    startedAt: iso(clock.startedAt),
+    dueAt: iso(clock.dueAt),
+    stoppedAt: clock.stoppedAt ? iso(clock.stoppedAt) : null,
+    warning: clock.warning
+      ? {
+          ...clock.warning,
+          occurredAt: iso(clock.warning.occurredAt),
+          detectedAt: iso(clock.warning.detectedAt),
+        }
+      : null,
+    breach: clock.breach
+      ? {
+          ...clock.breach,
+          occurredAt: iso(clock.breach.occurredAt),
+          detectedAt: iso(clock.breach.detectedAt),
+        }
+      : null,
+    activePause: clock.activePause
+      ? normalizeSlaPause(clock.activePause)
+      : null,
+  });
+  return {
+    ...sla,
+    startedAt: iso(sla.startedAt),
+    responseStartedAt: iso(sla.responseStartedAt),
+    restorationStartedAt: sla.restorationStartedAt
+      ? iso(sla.restorationStartedAt)
+      : null,
+    responseDueAt: iso(sla.responseDueAt),
+    restorationDueAt: sla.restorationDueAt ? iso(sla.restorationDueAt) : null,
+    responseStoppedAt: sla.responseStoppedAt
+      ? iso(sla.responseStoppedAt)
+      : null,
+    restorationStoppedAt: sla.restorationStoppedAt
+      ? iso(sla.restorationStoppedAt)
+      : null,
+    response: sla.response ? normalizeClock(sla.response) : undefined,
+    restoration: sla.restoration
+      ? normalizeClock(sla.restoration)
+      : sla.restoration,
+    pauses: sla.pauses?.map(normalizeSlaPause),
+  };
+}
+
 function normalizeServiceRequestDetail(
   detail: ServiceRequestDetail,
 ): ServiceRequestDetail {
@@ -2260,24 +2456,7 @@ function normalizeServiceRequestDetail(
         detail.entitlementSnapshot.installationWarranty,
       ),
     },
-    sla: {
-      ...detail.sla,
-      startedAt: iso(detail.sla.startedAt),
-      responseStartedAt: iso(detail.sla.responseStartedAt),
-      restorationStartedAt: detail.sla.restorationStartedAt
-        ? iso(detail.sla.restorationStartedAt)
-        : null,
-      responseDueAt: iso(detail.sla.responseDueAt),
-      restorationDueAt: detail.sla.restorationDueAt
-        ? iso(detail.sla.restorationDueAt)
-        : null,
-      responseStoppedAt: detail.sla.responseStoppedAt
-        ? iso(detail.sla.responseStoppedAt)
-        : null,
-      restorationStoppedAt: detail.sla.restorationStoppedAt
-        ? iso(detail.sla.restorationStoppedAt)
-        : null,
-    },
+    sla: normalizeServiceSla(detail.sla),
     safetyHazard: detail.safetyHazard
       ? {
           ...detail.safetyHazard,

@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle,
-  Clock,
   Headset,
   ListChecks,
   ShieldCheck,
@@ -15,6 +14,8 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { SlaClockPair } from "@/components/sla/sla-clock-pair";
+import { SlaPauseProposalPanel } from "@/components/sla/sla-pause-proposal-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +35,6 @@ import {
   type SandboxResponse,
 } from "@/lib/demo-api";
 import {
-  formatServiceMinutes,
   formatServiceRequestDate,
   serviceRequestCommandIdempotencyKey,
 } from "@/lib/service-request-api";
@@ -685,6 +685,7 @@ export function DispatchTriageWorkspace({
     }
     return (
       <DispatchDetail
+        sandbox={sandbox}
         detail={detail}
         error={error}
         warning={warning}
@@ -737,6 +738,9 @@ export function DispatchTriageWorkspace({
         onSubmitFirstResponse={submitFirstResponse}
         onSubmitTriage={submitTriage}
         onSubmitOnsiteFallback={submitOnsiteFallback}
+        onSlaChanged={async () => {
+          setDetail(await readDispatchServiceRequest(detail.request.id));
+        }}
       />
     );
   }
@@ -946,6 +950,7 @@ export function DispatchTriageWorkspace({
 }
 
 type DispatchDetailProps = {
+  sandbox: SandboxResponse;
   detail: DispatchServiceRequestDetail;
   error?: ApiError;
   warning?: ApiError;
@@ -978,6 +983,7 @@ type DispatchDetailProps = {
   onSubmitFirstResponse: () => void;
   onSubmitTriage: () => void;
   onSubmitOnsiteFallback: () => void;
+  onSlaChanged: () => Promise<void>;
 };
 
 function DispatchDetail(props: DispatchDetailProps) {
@@ -1039,21 +1045,6 @@ function DispatchDetail(props: DispatchDetailProps) {
     ],
     [detail],
   );
-  const responseStatus = detail.sla.responseResult
-    ? detail.sla.responseResult === "met"
-      ? "已达标停止"
-      : "已超时停止"
-    : "进行中";
-  const restorationStatus = detail.sla.restorationResult
-    ? detail.sla.restorationResult === "cancelled"
-      ? "已取消"
-      : detail.sla.restorationResult === "met"
-        ? "已达标停止"
-        : "已超时停止"
-    : detail.sla.restorationDueAt
-      ? "进行中"
-      : "无目标";
-
   return (
     <div className="dispatch-triage-workspace dispatch-detail-workspace">
       <button
@@ -1112,75 +1103,16 @@ function DispatchDetail(props: DispatchDetailProps) {
 
       <div className="dispatch-detail-layout">
         <div className="dispatch-detail-main">
-          <section className="dispatch-sla-pair">
-            <header>
-              <div>
-                <span className="eyebrow">双 SLA · 起点不可改写</span>
-                <h2>响应与恢复时限</h2>
-              </div>
-              <Clock size={23} weight="duotone" aria-hidden />
-            </header>
-            <div>
-              <article>
-                <span>首次响应</span>
-                <strong>{responseStatus}</strong>
-                <dl>
-                  <div>
-                    <dt>目标</dt>
-                    <dd>
-                      {formatServiceMinutes(detail.sla.responseTargetMinutes)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>开始</dt>
-                    <dd>
-                      {formatServiceRequestDate(detail.sla.responseStartedAt)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>截止</dt>
-                    <dd>
-                      {formatServiceRequestDate(detail.sla.responseDueAt)}
-                    </dd>
-                  </div>
-                </dl>
-              </article>
-              <article>
-                <span>服务恢复</span>
-                <strong>{restorationStatus}</strong>
-                <dl>
-                  <div>
-                    <dt>目标</dt>
-                    <dd>
-                      {detail.sla.restorationTargetMinutes
-                        ? formatServiceMinutes(
-                            detail.sla.restorationTargetMinutes,
-                          )
-                        : "无"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>开始</dt>
-                    <dd>
-                      {detail.sla.restorationStartedAt
-                        ? formatServiceRequestDate(
-                            detail.sla.restorationStartedAt,
-                          )
-                        : "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>截止</dt>
-                    <dd>
-                      {detail.sla.restorationDueAt
-                        ? formatServiceRequestDate(detail.sla.restorationDueAt)
-                        : "—"}
-                    </dd>
-                  </div>
-                </dl>
-              </article>
-            </div>
-          </section>
+          <SlaClockPair sla={detail.sla} eyebrow="双 SLA · 起点不可改写" />
+          {detail.sla.restorationTargetMinutes !== null ? (
+            <SlaPauseProposalPanel
+              sandbox={props.sandbox}
+              requestId={detail.request.id}
+              cycleNumber={detail.sla.cycleNumber}
+              pauses={detail.sla.pauses ?? []}
+              onSaved={props.onSlaChanged}
+            />
+          ) : null}
 
           <section className="dispatch-fact-section">
             <header>

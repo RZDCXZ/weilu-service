@@ -18,6 +18,20 @@ type CompleteInput = Parameters<SandboxCleanupStore["complete"]>[0];
 type DeliverPendingServiceRequestNotificationsInput = Parameters<
   NonNullable<SandboxCleanupStore["deliverPendingServiceRequestNotifications"]>
 >[0];
+type AdvanceServiceSlaEventsInput = Parameters<
+  NonNullable<SandboxCleanupStore["advanceServiceSlaEvents"]>
+>[0];
+
+export function advanceServiceSlaEventsStatement(
+  input: AdvanceServiceSlaEventsInput,
+) {
+  return sql`
+    select app.advance_service_sla_events(
+      ${input.asOf}::timestamptz,
+      ${input.limit}::integer
+    ) as payload
+  `;
+}
 
 export function deliverPendingServiceRequestNotificationsStatement(
   input: DeliverPendingServiceRequestNotificationsInput,

@@ -13,6 +13,10 @@ export type SandboxCleanupJob = {
 };
 
 export interface SandboxCleanupStore {
+  advanceServiceSlaEvents?(input: {
+    asOf: Date;
+    limit: number;
+  }): Promise<{ warningsCreated: number; breachesCreated: number }>;
   deliverPendingServiceRequestNotifications?(input: {
     asOf: Date;
     limit: number;
@@ -157,6 +161,16 @@ export async function runSandboxCleanupBatch(input: {
   await input.store.advanceServiceContractExpirations({
     asOf: cleanupTimestamp(input),
   });
+  try {
+    await input.store.advanceServiceSlaEvents?.({
+      asOf: cleanupTimestamp(input),
+      limit: 1000,
+    });
+  } catch (error) {
+    console.error("service_sla_event_advancement_retry_failed", {
+      error: cleanupErrorMessage(error),
+    });
+  }
   try {
     await input.store.deliverPendingServiceRequestNotifications?.({
       asOf: cleanupTimestamp(input),
