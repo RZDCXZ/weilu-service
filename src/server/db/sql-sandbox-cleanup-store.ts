@@ -6,6 +6,7 @@ import {
   advanceServiceContractExpirationsStatement,
   claimSandboxCleanupStatement,
   completeSandboxCleanupStatement,
+  deliverPendingServiceRequestNotificationsStatement,
   enqueueExpiredSandboxesStatement,
   failSandboxCleanupStatement,
 } from "@/src/server/db/sandbox-cleanup-statements";
@@ -23,6 +24,10 @@ type RawEnqueuedRow = {
 
 type RawExpirationCountRow = {
   expired_count: number | string;
+};
+
+type RawDeliveryCountRow = {
+  delivered_count: number | string;
 };
 
 type RawCleanupJobRow = {
@@ -67,6 +72,20 @@ export function createSqlSandboxCleanupStore(
   execute: ExecuteStatement,
 ): SandboxCleanupStore {
   return {
+    async deliverPendingServiceRequestNotifications(input) {
+      const row = rowsFromResult<RawDeliveryCountRow>(
+        await execute(
+          deliverPendingServiceRequestNotificationsStatement(input),
+        ),
+      )[0];
+      if (!row) throw new Error("服务请求通知投递任务没有返回结果");
+      const count = Number(row.delivered_count);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error("服务请求通知投递任务返回了无效数量");
+      }
+      return count;
+    },
+
     async advancePortalInvitationExpirations(input) {
       const row = rowsFromResult<RawExpirationCountRow>(
         await execute(advancePortalInvitationExpirationsStatement(input)),

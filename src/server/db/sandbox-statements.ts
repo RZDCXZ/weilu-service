@@ -31,6 +31,7 @@ import {
   InstallationProjectStateInvalidError,
   InstallationProjectTechnicalIncompleteError,
   InstallationTestInvalidError,
+  IdentityRevisionMismatchError,
   ObjectVersionMismatchError,
   PortalAccessForbiddenError,
   PortalIdempotencyMismatchError,
@@ -61,6 +62,12 @@ import {
   ServiceContractStateInvalidError,
   ServiceContractTerminationBackdatedError,
   ServiceContractTerminationInvalidError,
+  ServiceRequestAccessForbiddenError,
+  ServiceRequestIdempotencyMismatchError,
+  ServiceRequestInputInvalidError,
+  ServiceRequestNotFoundError,
+  RetiredDeviceServiceRequestError,
+  SandboxNotFoundError,
 } from "@/src/server/sandbox/types";
 
 import type {
@@ -84,6 +91,9 @@ import type {
   ServiceContractCommandResult,
   ServiceContract,
   ServiceContractWorkspace,
+  ServiceRequestWorkspace,
+  ServiceRequestDetail,
+  SubmitServiceRequestResult,
   LeadCommandResult,
   LeadConversionResult,
   LeadConversionOptions,
@@ -152,6 +162,88 @@ export function listInstallationContractsStatement(input: {
     from app.list_installation_contracts(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash}
+    )
+  `;
+}
+
+export function listServiceRequestsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  asOf: string;
+}) {
+  return sql`
+    select app.list_customer_service_request_workspace(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function submitServiceRequestStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["submitServiceRequest"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.submit_customer_service_request(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.deviceId}::uuid,
+      array(
+        select jsonb_array_elements_text(${JSON.stringify(input.symptoms)}::jsonb)
+      ),
+      ${input.description},
+      ${JSON.stringify(input.attachments)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getServiceRequestStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  requestId: string;
+}) {
+  return sql`
+    select app.get_customer_service_request_detail(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.requestId}::uuid
+    ) as payload
+  `;
+}
+
+export function getServiceRequestAttachmentStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  requestId: string;
+  attachmentId: string;
+}) {
+  return sql`
+    select *
+    from app.get_customer_service_request_attachment(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.requestId}::uuid,
+      ${input.attachmentId}::uuid
+    )
+  `;
+}
+
+export function deliverServiceRequestNotificationsStatement(input: {
+  sandboxId: string;
+  requestId: string;
+  deliveredAt: string;
+}) {
+  return sql`
+    select app.deliver_service_request_notifications(
+      ${input.sandboxId}::uuid,
+      ${input.requestId}::uuid,
+      ${input.deliveredAt}::timestamptz
     )
   `;
 }
@@ -1575,6 +1667,171 @@ export function serviceContractWorkspaceFromResult(
       deviceWarranty: normalizeWarranty(entitlement.deviceWarranty),
       installationWarranty: normalizeWarranty(entitlement.installationWarranty),
     })),
+  };
+}
+
+export function serviceRequestWorkspaceFromResult(
+  result: unknown,
+): ServiceRequestWorkspace {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("客户服务请求工作区查询没有返回结果");
+  const workspace = jsonValue<ServiceRequestWorkspace>(
+    row.payload as string | ServiceRequestWorkspace,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    devices: workspace.devices.map((device) => ({
+      ...device,
+      deviceWarranty: normalizeWarranty(device.deviceWarranty),
+      installationWarranty: normalizeWarranty(device.installationWarranty),
+      activeRequest: device.activeRequest
+        ? {
+            ...device.activeRequest,
+            acceptedAt: iso(device.activeRequest.acceptedAt),
+          }
+        : null,
+    })),
+  };
+}
+
+function throwServiceRequestError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_IDENTITY_REVISION_MISMATCH") {
+    throw new IdentityRevisionMismatchError();
+  }
+  if (errorCode === "WEILU_SANDBOX_SESSION_INVALID") {
+    throw new SandboxNotFoundError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_ACCESS_FORBIDDEN") {
+    throw new ServiceRequestAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_NOT_FOUND") {
+    throw new ServiceRequestNotFoundError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_IDEMPOTENCY_MISMATCH") {
+    throw new ServiceRequestIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_INPUT_INVALID") {
+    throw new ServiceRequestInputInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_RETIRED_DEVICE") {
+    throw new RetiredDeviceServiceRequestError();
+  }
+  throw new Error(`未知的服务请求错误：${errorCode}`);
+}
+
+export function submitServiceRequestFromResult(
+  result: unknown,
+): SubmitServiceRequestResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: ServiceRequestDetail | string | null;
+        replayed: boolean;
+        existing_active_request: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceRequestNotFoundError();
+  throwServiceRequestError(row.error_code);
+  const detail = jsonValue<ServiceRequestDetail>(
+    row.result_snapshot as ServiceRequestDetail | string,
+  );
+  return {
+    ...normalizeServiceRequestDetail(detail),
+    replayed: row.replayed ?? false,
+    existingActiveRequest: row.existing_active_request ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+function normalizeServiceRequestDetail(
+  detail: ServiceRequestDetail,
+): ServiceRequestDetail {
+  return {
+    ...detail,
+    request: {
+      ...detail.request,
+      acceptedAt: iso(detail.request.acceptedAt),
+    },
+    safetySupplement: detail.safetySupplement
+      ? {
+          ...detail.safetySupplement,
+          reportedAt: iso(detail.safetySupplement.reportedAt),
+        }
+      : null,
+    entitlementSnapshot: {
+      ...detail.entitlementSnapshot,
+      acceptedAt: iso(detail.entitlementSnapshot.acceptedAt),
+      createdAt: iso(detail.entitlementSnapshot.createdAt),
+      deviceWarranty: normalizeWarranty(
+        detail.entitlementSnapshot.deviceWarranty,
+      ),
+      installationWarranty: normalizeWarranty(
+        detail.entitlementSnapshot.installationWarranty,
+      ),
+    },
+    sla: {
+      ...detail.sla,
+      startedAt: iso(detail.sla.startedAt),
+      responseStartedAt: iso(detail.sla.responseStartedAt),
+      restorationStartedAt: detail.sla.restorationStartedAt
+        ? iso(detail.sla.restorationStartedAt)
+        : null,
+      responseDueAt: iso(detail.sla.responseDueAt),
+      restorationDueAt: detail.sla.restorationDueAt
+        ? iso(detail.sla.restorationDueAt)
+        : null,
+    },
+    safetyHazard: detail.safetyHazard
+      ? {
+          ...detail.safetyHazard,
+          recordedAt: iso(detail.safetyHazard.recordedAt),
+        }
+      : null,
+    timeline: detail.timeline.map((event) => ({
+      ...event,
+      occurredAt: iso(event.occurredAt),
+    })),
+  };
+}
+
+export function serviceRequestDetailFromResult(
+  result: unknown,
+): ServiceRequestDetail | null {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) return null;
+  return normalizeServiceRequestDetail(
+    jsonValue<ServiceRequestDetail>(
+      row.payload as string | ServiceRequestDetail,
+    ),
+  );
+}
+
+export function serviceRequestAttachmentFromResult(result: unknown): {
+  name: string;
+  mediaType: "image/jpeg" | "image/png" | "image/webp";
+  bytes: Buffer;
+} | null {
+  const row = (
+    result as {
+      rows?: Array<{ payload: unknown; file_base64: string }>;
+    }
+  ).rows?.[0];
+  if (!row) return null;
+  const payload = jsonValue<{ name: string; mediaType: string }>(
+    row.payload as string | { name: string; mediaType: string },
+  );
+  if (!["image/jpeg", "image/png", "image/webp"].includes(payload.mediaType)) {
+    throw new Error("服务请求附件媒体类型无效");
+  }
+  return {
+    name: payload.name,
+    mediaType: payload.mediaType as "image/jpeg" | "image/png" | "image/webp",
+    bytes: Buffer.from(row.file_base64, "base64"),
   };
 }
 

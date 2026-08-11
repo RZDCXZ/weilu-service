@@ -1,0 +1,1159 @@
+"use client";
+
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  CheckCircle,
+  ClockCountdown,
+  FileImage,
+  MapPin,
+  ShieldCheck,
+  Siren,
+  SpinnerGap,
+  Warning,
+  Wrench,
+} from "@phosphor-icons/react";
+import Image from "next/image";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { normalizeApiError, type SandboxResponse } from "@/lib/demo-api";
+import {
+  formatServiceMinutes,
+  formatServiceRequestDate,
+  readServiceRequest,
+  readServiceRequestWorkspace,
+  submitServiceRequest,
+} from "@/lib/service-request-api";
+import equipmentImage from "@/product-ui/prototype/public/assets/equipment/mc-ac7-courtyard.jpg";
+import type {
+  ServiceRequestDetail,
+  ServiceRequestSymptom,
+  ServiceRequestWorkspace,
+} from "@/src/server/sandbox/types";
+
+type CustomerServiceScreen = "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05";
+
+type ServiceDevice = ServiceRequestWorkspace["devices"][number];
+
+const symptomOptions: Array<{
+  value: ServiceRequestSymptom;
+  label: string;
+  hint: string;
+}> = [
+  { value: "burning_smell", label: "闻到焦味", hint: "电气或塑料焦糊气味" },
+  { value: "smoke", label: "看到烟雾", hint: "设备附近出现烟或雾" },
+  { value: "abnormal_heat", label: "异常发热", hint: "外壳或插头明显过热" },
+  { value: "charging_stopped", label: "无法充电", hint: "连接后无法开始充电" },
+  { value: "power_loss", label: "设备无电", hint: "屏幕与指示灯均不亮" },
+  {
+    value: "intermittent_charging",
+    label: "充电中断",
+    hint: "充电过程反复停止",
+  },
+  { value: "unusual_noise", label: "异常声响", hint: "出现持续或反复异响" },
+  { value: "visible_damage", label: "外观损坏", hint: "外壳或面板可见损坏" },
+  { value: "connector_problem", label: "连接器问题", hint: "插头或线缆异常" },
+  { value: "other", label: "其他现象", hint: "请在描述中补充" },
+];
+
+const safetySymptoms = new Set<ServiceRequestSymptom>([
+  "burning_smell",
+  "smoke",
+  "abnormal_heat",
+]);
+
+function readFileBase64(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("照片读取失败"));
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      const separator = result.indexOf(",");
+      if (separator < 0) reject(new Error("照片读取失败"));
+      else resolve(result.slice(separator + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const deviceStatusLabels: Record<ServiceDevice["status"], string> = {
+  pending_acceptance: "待安装验收",
+  active: "运行中",
+  inactive_pending_inspection: "停用待检",
+  retired: "已退役",
+};
+
+function statusTone(status: ServiceDevice["status"]) {
+  if (status === "active") return "success" as const;
+  if (status === "inactive_pending_inspection") return "danger" as const;
+  return "neutral" as const;
+}
+
+function requestStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    submitted: "已受理",
+    triage: "分诊中",
+    in_progress: "处理中",
+    waiting_acceptance: "待客户确认",
+  };
+  return labels[status] ?? status;
+}
+
+function warrantyLabel(warranty: ServiceDevice["deviceWarranty"] | null) {
+  if (!warranty) return "无有效记录";
+  return warranty.status === "active"
+    ? `有效至 ${new Intl.DateTimeFormat("zh-CN", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(warranty.endsAt))}`
+    : "已过期";
+}
+
+function ScreenHeader({
+  screenId,
+  eyebrow,
+  title,
+  description,
+  action,
+}: {
+  screenId: CustomerServiceScreen;
+  eyebrow: string;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <header className="service-request-header">
+      <div>
+        <div className="service-request-header__meta">
+          <span>{screenId}</span>
+          <Badge tone="accent">客户服务</Badge>
+        </div>
+        <span className="eyebrow">{eyebrow}</span>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {action ? (
+        <div className="service-request-header__action">{action}</div>
+      ) : null}
+    </header>
+  );
+}
+
+function SafetyGuidance({
+  deviceStatus,
+}: {
+  deviceStatus: ServiceDevice["status"];
+}) {
+  const retired = deviceStatus === "retired";
+  return (
+    <section className="service-request-safety" role="alert">
+      <Siren size={28} weight="fill" aria-hidden="true" />
+      <div>
+        <span>立即安全处置</span>
+        <strong>
+          停止使用设备，远离设备并避免触碰；如有明火请立即联系消防。
+        </strong>
+        <p>
+          {retired
+            ? "安全危险会被立即记录并通知服务团队；设备保持退役状态。这不代表设备已被远程断电，请勿自行拆机或尝试复位。"
+            : "提交后设备将标记为“停用待检”，等待专业人员现场检查。这不代表设备已被远程断电，请勿自行拆机或尝试复位。"}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function LoadingState() {
+  return (
+    <div className="service-request-loading" role="status">
+      <SpinnerGap size={24} className="service-request-spinner" aria-hidden />
+      正在读取客户设备与服务状态…
+    </div>
+  );
+}
+
+export function ServiceRequestWorkspace({
+  sandbox,
+  screenId,
+  onNavigate,
+}: {
+  sandbox: SandboxResponse;
+  screenId: CustomerServiceScreen;
+  onNavigate(screen: string): void;
+}) {
+  const [workspace, setWorkspace] = useState<ServiceRequestWorkspace>();
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>();
+  const [detail, setDetail] = useState<ServiceRequestDetail>();
+  const [symptoms, setSymptoms] = useState<ServiceRequestSymptom[]>([
+    "burning_smell",
+    "charging_stopped",
+  ]);
+  const [description, setDescription] = useState(
+    "充电设备连接后无法启动，靠近设备时闻到明显焦味，已停止使用并让人员远离。",
+  );
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const submitKeyRef = useRef<string | undefined>(undefined);
+  const submitFingerprintRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    void readServiceRequestWorkspace()
+      .then((nextWorkspace) => {
+        if (cancelled) return;
+        setWorkspace(nextWorkspace);
+        setSelectedDeviceId((current) => {
+          if (
+            current &&
+            nextWorkspace.devices.some((item) => item.id === current)
+          ) {
+            return current;
+          }
+          return (
+            nextWorkspace.devices.find((item) => item.ordinal === 3)?.id ??
+            nextWorkspace.devices[0]?.id
+          );
+        });
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setError(
+          normalizeApiError(
+            caught,
+            "service_request_list_failed",
+            "暂时无法读取客户设备与服务状态",
+          ).message,
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sandbox.identityRevision, sandbox.sandboxId]);
+
+  const selectedDevice = useMemo(
+    () => workspace?.devices.find((item) => item.id === selectedDeviceId),
+    [selectedDeviceId, workspace],
+  );
+  const selectedSite = workspace?.sites.find(
+    (item) => item.id === selectedDevice?.siteId,
+  );
+  const activeRequestId =
+    selectedDevice?.activeRequest?.id ??
+    workspace?.devices.find((item) => item.activeRequest)?.activeRequest?.id;
+  const isDetailLoading = detailLoading && Boolean(activeRequestId);
+  const hasSafetySymptom = symptoms.some((item) => safetySymptoms.has(item));
+
+  useEffect(() => {
+    if (screenId !== "WL-CUS05" || detail || !workspace) return;
+    if (!activeRequestId) return;
+    let cancelled = false;
+    void readServiceRequest(activeRequestId)
+      .then((nextDetail) => {
+        if (!cancelled) setDetail(nextDetail);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setError(
+          normalizeApiError(
+            caught,
+            "service_request_detail_failed",
+            "暂时无法读取服务请求详情",
+          ).message,
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRequestId, detail, screenId, workspace]);
+
+  const openDevice = (deviceId: string, target: CustomerServiceScreen) => {
+    setSelectedDeviceId(deviceId);
+    setDetail(undefined);
+    setDetailLoading(true);
+    setError(undefined);
+    setNotice(undefined);
+    onNavigate(target);
+  };
+
+  const toggleSymptom = (value: ServiceRequestSymptom) => {
+    setSymptoms((current) =>
+      current.includes(value)
+        ? current.filter((item) => item !== value)
+        : [...current, value],
+    );
+    setError(undefined);
+    setNotice(undefined);
+  };
+
+  const chooseAttachments = (files: FileList | null) => {
+    if (!files) return;
+    const nextFiles = Array.from(files);
+    if (nextFiles.length > 3) {
+      setError("最多添加 3 张照片，请重新选择。");
+      return;
+    }
+    const invalid = nextFiles.find(
+      (file) =>
+        !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+        file.size > 5 * 1024 * 1024,
+    );
+    if (invalid) {
+      setError("照片仅支持 JPEG、PNG 或 WebP，且每张不超过 5 MB。");
+      return;
+    }
+    setAttachments(nextFiles);
+    setError(undefined);
+  };
+
+  const submit = async () => {
+    if (!selectedDevice) {
+      setError("请先选择设备。");
+      return;
+    }
+    if (symptoms.length === 0) {
+      setError("请至少选择一个观察到的症状。");
+      return;
+    }
+    const trimmedDescription = description.trim();
+    if (trimmedDescription.length < 10) {
+      setError("请用至少 10 个字描述发生时间、现象和当前处置。");
+      return;
+    }
+    const metadata = attachments.map((file) => ({
+      name: file.name,
+      mediaType: file.type as "image/jpeg" | "image/png" | "image/webp",
+      sizeBytes: file.size,
+    }));
+    const fingerprint = JSON.stringify({
+      deviceId: selectedDevice.id,
+      symptoms,
+      description: trimmedDescription,
+      attachments: metadata,
+    });
+    if (!submitKeyRef.current || submitFingerprintRef.current !== fingerprint) {
+      submitKeyRef.current = crypto.randomUUID();
+      submitFingerprintRef.current = fingerprint;
+    }
+    setSubmitting(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const uploadAttachments = await Promise.all(
+        attachments.map(async (file) => ({
+          name: file.name,
+          mediaType: file.type as "image/jpeg" | "image/png" | "image/webp",
+          sizeBytes: file.size,
+          contentBase64: await readFileBase64(file),
+        })),
+      );
+      const result = await submitServiceRequest(sandbox, {
+        idempotencyKey: submitKeyRef.current,
+        deviceId: selectedDevice.id,
+        symptoms,
+        description: trimmedDescription,
+        attachments: uploadAttachments,
+      });
+      setDetail(result);
+      setDetailLoading(false);
+      setWorkspace((current) =>
+        current
+          ? {
+              ...current,
+              devices: current.devices.map((device) =>
+                device.id === selectedDevice.id
+                  ? {
+                      ...device,
+                      status: result.device.status,
+                      activeRequest: {
+                        id: result.request.id,
+                        reference: result.request.reference,
+                        status: "submitted",
+                        severity: result.request.severity,
+                        acceptedAt: result.request.acceptedAt,
+                      },
+                    }
+                  : device,
+              ),
+            }
+          : current,
+      );
+      setNotice(
+        result.existingActiveRequest
+          ? `该设备已有进行中的服务请求 ${result.request.reference}，已为你打开原请求，未重复创建。`
+          : `服务请求 ${result.request.reference} 已受理。权益与 SLA 起算事实已同时冻结。`,
+      );
+      onNavigate("WL-CUS05");
+    } catch (caught: unknown) {
+      setError(
+        normalizeApiError(
+          caught,
+          "service_request_submit_failed",
+          "服务请求暂时无法提交，请安全重试",
+        ).message,
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="service-request-workspace">
+        <LoadingState />
+      </div>
+    );
+  }
+
+  if (!workspace) {
+    return (
+      <div className="service-request-workspace">
+        <div className="service-request-error" role="alert">
+          <Warning size={22} weight="fill" aria-hidden />
+          {error ?? "暂时无法读取客户服务工作区"}
+        </div>
+      </div>
+    );
+  }
+
+  if (screenId === "WL-CUS02") {
+    return (
+      <div className="service-request-workspace">
+        <ScreenHeader
+          screenId={screenId}
+          eyebrow={`${workspace.identity.displayName} / ${workspace.identity.role}`}
+          title="站点与设备"
+          description="只显示当前成员所属客户的站点与设备；设备状态、两类质保、服务合同和进行中请求分开呈现。"
+        />
+        {error ? (
+          <div className="service-request-error" role="alert">
+            <Warning size={22} weight="fill" aria-hidden />
+            {error}
+          </div>
+        ) : null}
+        {workspace.sites.map((site) => {
+          const devices = workspace.devices.filter(
+            (device) => device.siteId === site.id,
+          );
+          return (
+            <section className="service-request-site" key={site.id}>
+              <header>
+                <div>
+                  <span className="eyebrow">当前客户站点</span>
+                  <h2>{site.name}</h2>
+                  <p>
+                    <MapPin size={16} weight="fill" aria-hidden />{" "}
+                    {site.address}
+                  </p>
+                </div>
+                <span>{devices.length} 台设备</span>
+              </header>
+              <div className="service-request-device-list">
+                {devices.map((device) => (
+                  <article
+                    className="service-request-device-row"
+                    key={device.id}
+                  >
+                    <div className="service-request-device-row__identity">
+                      <span>第 {device.ordinal} 台设备</span>
+                      <strong>{device.productModel}</strong>
+                      <small>
+                        {device.serialNumber} · {device.location}
+                      </small>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>设备状态</dt>
+                        <dd>
+                          <Badge tone={statusTone(device.status)}>
+                            {deviceStatusLabels[device.status]}
+                          </Badge>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>设备质保</dt>
+                        <dd>{warrantyLabel(device.deviceWarranty)}</dd>
+                      </div>
+                      <div>
+                        <dt>安装质保</dt>
+                        <dd>{warrantyLabel(device.installationWarranty)}</dd>
+                      </div>
+                      <div>
+                        <dt>服务合同</dt>
+                        <dd>
+                          {device.serviceEntitlement.contractReference ??
+                            "标准服务（无合同）"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>进行中请求</dt>
+                        <dd>
+                          {device.activeRequest
+                            ? `${device.activeRequest.reference} · ${requestStatusLabel(device.activeRequest.status)}`
+                            : "无"}
+                        </dd>
+                      </div>
+                    </dl>
+                    <Button
+                      variant="secondary"
+                      onClick={() => openDevice(device.id, "WL-CUS03")}
+                      aria-label={`查看第 ${device.ordinal} 台设备详情`}
+                    >
+                      查看设备 <ArrowRight size={17} aria-hidden />
+                    </Button>
+                  </article>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (!selectedDevice) {
+    return (
+      <div className="service-request-workspace">
+        <div className="service-request-error" role="alert">
+          当前客户没有可用设备记录。
+        </div>
+      </div>
+    );
+  }
+
+  if (screenId === "WL-CUS03") {
+    return (
+      <div className="service-request-workspace">
+        <ScreenHeader
+          screenId={screenId}
+          eyebrow={`${selectedSite?.name ?? "当前站点"} / 第 ${selectedDevice.ordinal} 台设备`}
+          title="设备详情"
+          description="先核对设备与权益事实，再从这台设备发起服务请求。"
+          action={
+            <Button variant="secondary" onClick={() => onNavigate("WL-CUS02")}>
+              <ArrowLeft size={17} aria-hidden /> 返回设备列表
+            </Button>
+          }
+        />
+        <section className="service-request-device-hero">
+          <div className="service-request-device-hero__image">
+            <Image
+              src={equipmentImage}
+              alt={`${selectedSite?.name ?? "客户站点"}第 ${selectedDevice.ordinal} 台 MC-AC7 充电设备`}
+              priority
+            />
+            <span>真实演示设备合成图</span>
+          </div>
+          <div className="service-request-device-hero__facts">
+            <span className="eyebrow">设备档案</span>
+            <h2>{selectedDevice.productModel}</h2>
+            <p>{selectedDevice.location}</p>
+            <dl>
+              <div>
+                <dt>序列号</dt>
+                <dd>{selectedDevice.serialNumber}</dd>
+              </div>
+              <div>
+                <dt>站点</dt>
+                <dd>{selectedSite?.name ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>位置</dt>
+                <dd>{selectedDevice.location}</dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+        <section
+          className="service-request-fact-ledger"
+          aria-label="设备与服务事实"
+        >
+          <article>
+            <span>01</span>
+            <small>设备长期状态</small>
+            <strong>{deviceStatusLabels[selectedDevice.status]}</strong>
+            <p>该状态不等同于远程供电状态。</p>
+          </article>
+          <article>
+            <span>02</span>
+            <small>设备质保</small>
+            <strong>{warrantyLabel(selectedDevice.deviceWarranty)}</strong>
+            <p>仅为受理时费用判断事实之一。</p>
+          </article>
+          <article>
+            <span>03</span>
+            <small>安装质保</small>
+            <strong>
+              {warrantyLabel(selectedDevice.installationWarranty)}
+            </strong>
+            <p>与设备质保独立记录。</p>
+          </article>
+          <article>
+            <span>04</span>
+            <small>服务合同</small>
+            <strong>
+              {selectedDevice.serviceEntitlement.contractReference ??
+                "无有效合同"}
+            </strong>
+            <p>
+              {selectedDevice.serviceEntitlement.serviceLevel === "priority"
+                ? "优先服务等级"
+                : "标准服务等级"}
+            </p>
+          </article>
+          <article>
+            <span>05</span>
+            <small>进行中请求</small>
+            <strong>
+              {selectedDevice.activeRequest?.reference ?? "当前无进行中请求"}
+            </strong>
+            <p>
+              {selectedDevice.activeRequest
+                ? requestStatusLabel(selectedDevice.activeRequest.status)
+                : "可为这台设备提交新请求"}
+            </p>
+          </article>
+        </section>
+        <div className="service-request-primary-action">
+          <div>
+            <span className="eyebrow">下一步</span>
+            <strong>
+              {selectedDevice.activeRequest
+                ? "这台设备已有进行中的服务请求"
+                : "报告你实际观察到的现象"}
+            </strong>
+            <p>严重度与处理优先级由服务端依据事实判定，客户无需选择。</p>
+          </div>
+          <Button
+            onClick={() => {
+              if (selectedDevice.activeRequest) {
+                setDetail(undefined);
+                setDetailLoading(true);
+                onNavigate("WL-CUS05");
+              } else {
+                onNavigate("WL-CUS04");
+              }
+            }}
+          >
+            {selectedDevice.activeRequest ? "查看原请求" : "提交服务请求"}
+            <ArrowRight size={18} aria-hidden />
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (screenId === "WL-CUS04") {
+    return (
+      <div className="service-request-workspace service-request-workspace--form">
+        <ScreenHeader
+          screenId={screenId}
+          eyebrow={`${selectedSite?.name ?? "当前站点"} / 第 ${selectedDevice.ordinal} 台设备`}
+          title="提交服务请求"
+          description="只需报告可观察到的症状和事实；系统会在受理时判定处理级别并冻结权益与 SLA。"
+          action={
+            <Button variant="secondary" onClick={() => onNavigate("WL-CUS03")}>
+              <ArrowLeft size={17} aria-hidden /> 返回设备详情
+            </Button>
+          }
+        />
+        {hasSafetySymptom ? (
+          <SafetyGuidance deviceStatus={selectedDevice.status} />
+        ) : null}
+        {error ? (
+          <div className="service-request-error" role="alert">
+            <Warning size={22} weight="fill" aria-hidden /> {error}
+          </div>
+        ) : null}
+        <div className="service-request-form-layout">
+          <form
+            className="service-request-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <section className="service-request-form-section">
+              <header>
+                <span>01</span>
+                <div>
+                  <h2>选择观察到的症状</h2>
+                  <p>可多选。选择焦味、烟雾或异常发热后会立即显示安全指引。</p>
+                </div>
+              </header>
+              <fieldset className="service-request-symptoms">
+                <legend className="sr-only">观察到的症状</legend>
+                {symptomOptions.map((option) => (
+                  <label key={option.value}>
+                    <input
+                      type="checkbox"
+                      checked={symptoms.includes(option.value)}
+                      onChange={() => toggleSymptom(option.value)}
+                    />
+                    <span>
+                      <strong>{option.label}</strong>
+                      <small>{option.hint}</small>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </section>
+            <section className="service-request-form-section">
+              <header>
+                <span>02</span>
+                <div>
+                  <h2>描述发生的情况</h2>
+                  <p>
+                    建议包括发生时间、看到或闻到的现象，以及你已经采取的处置。
+                  </p>
+                </div>
+              </header>
+              <label className="service-request-description">
+                <span>情况描述</span>
+                <textarea
+                  value={description}
+                  onChange={(event) => {
+                    setDescription(event.target.value);
+                    setError(undefined);
+                  }}
+                  rows={5}
+                  minLength={10}
+                  maxLength={1000}
+                  aria-describedby="service-request-description-hint"
+                />
+                <small id="service-request-description-hint">
+                  {description.length} / 1000 字；请勿填写故障等级或处理优先级。
+                </small>
+              </label>
+            </section>
+            <section className="service-request-form-section">
+              <header>
+                <span>03</span>
+                <div>
+                  <h2>添加现场照片（可选）</h2>
+                  <p>最多 3 张，每张不超过 5 MB。请在安全距离外拍摄。</p>
+                </div>
+              </header>
+              <label className="service-request-upload">
+                <Camera size={24} weight="duotone" aria-hidden />
+                <span>
+                  <strong>选择照片</strong>
+                  <small>JPEG、PNG 或 WebP</small>
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={(event) => chooseAttachments(event.target.files)}
+                />
+              </label>
+              {attachments.length ? (
+                <ul
+                  className="service-request-attachments"
+                  aria-label="已选照片"
+                >
+                  {attachments.map((file) => (
+                    <li key={`${file.name}-${file.size}`}>
+                      <FileImage size={18} weight="duotone" aria-hidden />
+                      <span>{file.name}</span>
+                      <small>{(file.size / 1024 / 1024).toFixed(1)} MB</small>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+            <div className="service-request-mobile-actions">
+              <Button type="submit" disabled={submitting}>
+                {submitting ? (
+                  <SpinnerGap
+                    className="service-request-spinner"
+                    size={19}
+                    aria-hidden
+                  />
+                ) : (
+                  <ShieldCheck size={19} weight="fill" aria-hidden />
+                )}
+                {submitting ? "正在安全受理…" : "确认并提交"}
+              </Button>
+            </div>
+          </form>
+          <aside className="service-request-review">
+            <span className="eyebrow">受理前核对</span>
+            <h2>第 {selectedDevice.ordinal} 台设备</h2>
+            <p>{selectedDevice.location}</p>
+            <dl>
+              <div>
+                <dt>设备序列号</dt>
+                <dd>{selectedDevice.serialNumber}</dd>
+              </div>
+              <div>
+                <dt>服务等级</dt>
+                <dd>
+                  {selectedDevice.serviceEntitlement.serviceLevel === "priority"
+                    ? "优先服务"
+                    : "标准服务"}
+                </dd>
+              </div>
+              <div>
+                <dt>费用判断</dt>
+                <dd>受理后待诊断</dd>
+              </div>
+              <div>
+                <dt>安全症状</dt>
+                <dd>{hasSafetySymptom ? "已报告" : "未报告"}</dd>
+              </div>
+            </dl>
+            <div className="service-request-review__boundary">
+              <CheckCircle size={19} weight="fill" aria-hidden />
+              <span>
+                <strong>一次受理，一条事实链</strong>
+                <small>
+                  重复提交会返回原请求，不会创建第二个工单或 SLA 周期。
+                </small>
+              </span>
+            </div>
+            <Button onClick={() => void submit()} disabled={submitting}>
+              {submitting ? (
+                <SpinnerGap
+                  className="service-request-spinner"
+                  size={19}
+                  aria-hidden
+                />
+              ) : (
+                <ShieldCheck size={19} weight="fill" aria-hidden />
+              )}
+              {submitting ? "正在安全受理…" : "确认并提交"}
+            </Button>
+          </aside>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="service-request-workspace service-request-workspace--detail">
+      <ScreenHeader
+        screenId="WL-CUS05"
+        eyebrow={`${workspace.identity.displayName} / 客户可见服务事实`}
+        title="服务请求详情"
+        description="设备、请求、工单、履约结果与客户确认保持为五个独立状态；客户时间线不混入内部审计。"
+        action={
+          <Button variant="secondary" onClick={() => onNavigate("WL-CUS02")}>
+            <ArrowLeft size={17} aria-hidden /> 返回设备列表
+          </Button>
+        }
+      />
+      {notice ? (
+        <div className="service-request-notice" role="status">
+          <CheckCircle size={22} weight="fill" aria-hidden /> {notice}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="service-request-error" role="alert">
+          <Warning size={22} weight="fill" aria-hidden /> {error}
+        </div>
+      ) : null}
+      {isDetailLoading ? <LoadingState /> : null}
+      {!isDetailLoading && !detail ? (
+        <section className="service-request-empty">
+          <Wrench size={34} weight="duotone" aria-hidden />
+          <h2>这台设备当前没有进行中的服务请求</h2>
+          <p>你可以返回设备详情，报告实际观察到的现象。</p>
+          <Button onClick={() => onNavigate("WL-CUS03")}>返回设备详情</Button>
+        </section>
+      ) : null}
+      {detail ? (
+        <>
+          {detail.safetyGuidance ? (
+            <SafetyGuidance deviceStatus={detail.device.status} />
+          ) : null}
+          <section className="service-request-detail-title">
+            <div>
+              <span className="eyebrow">服务请求</span>
+              <h2>{detail.request.reference}</h2>
+              <p>
+                {detail.device.serialNumber} · {detail.device.location}
+              </p>
+            </div>
+            <div>
+              <Badge tone={detail.safetyHazard ? "danger" : "accent"}>
+                {detail.safetyHazard ? "安全风险" : "标准受理"}
+              </Badge>
+              <strong>{requestStatusLabel(detail.request.status)}</strong>
+              <small>
+                受理于 {formatServiceRequestDate(detail.request.acceptedAt)}
+              </small>
+            </div>
+          </section>
+          {detail.safetySupplement ? (
+            <section className="service-request-safety-supplement">
+              <div>
+                <span className="eyebrow">不可变安全补报</span>
+                <h2>原始报告与补报分别保留</h2>
+              </div>
+              <dl>
+                <div>
+                  <dt>原始报告</dt>
+                  <dd>{detail.request.description}</dd>
+                </div>
+                <div>
+                  <dt>安全补报</dt>
+                  <dd>{detail.safetySupplement.description}</dd>
+                </div>
+                <div>
+                  <dt>补报时间</dt>
+                  <dd>
+                    {formatServiceRequestDate(
+                      detail.safetySupplement.reportedAt,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          ) : null}
+          {detail.request.attachments.length ? (
+            <section
+              className="service-request-attachment-records"
+              aria-labelledby="service-request-attachment-title"
+            >
+              <div>
+                <span className="eyebrow">私有附件</span>
+                <h2 id="service-request-attachment-title">现场照片</h2>
+              </div>
+              <ul>
+                {detail.request.attachments.map((attachment) => (
+                  <li key={attachment.id}>
+                    <span>
+                      <strong>{attachment.name}</strong>
+                      <small>
+                        {(attachment.sizeBytes / 1024).toFixed(1)} KB ·
+                        已移除图片元数据
+                      </small>
+                    </span>
+                    <a href={attachment.downloadUrl} target="_blank">
+                      查看原始证据
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          <section
+            className="service-request-dimensions"
+            aria-label="服务状态五维视图"
+          >
+            <article>
+              <span>01</span>
+              <small>设备状态</small>
+              <strong>{deviceStatusLabels[detail.device.status]}</strong>
+              <p>远程供电状态：未知</p>
+            </article>
+            <article>
+              <span>02</span>
+              <small>请求状态</small>
+              <strong>{requestStatusLabel(detail.request.status)}</strong>
+              <p>版本 {detail.request.stateVersion}</p>
+            </article>
+            <article>
+              <span>03</span>
+              <small>工单状态</small>
+              <strong>{detail.workOrder?.reference ?? "待创建"}</strong>
+              <p>{detail.workOrder?.status ?? "尚无工单"}</p>
+            </article>
+            <article>
+              <span>04</span>
+              <small>履约结果</small>
+              <strong>
+                {detail.fulfillmentResult ? "已记录" : "待工程师记录"}
+              </strong>
+              <p>与工单状态独立</p>
+            </article>
+            <article>
+              <span>05</span>
+              <small>客户确认</small>
+              <strong>
+                {detail.customerConfirmation ? "已确认" : "尚未确认"}
+              </strong>
+              <p>不会由履约结果自动代替</p>
+            </article>
+          </section>
+          <section className="service-request-sla">
+            <header>
+              <div>
+                <span className="eyebrow">
+                  双 SLA 时钟 · 第 {detail.sla.cycleNumber} 周期
+                </span>
+                <h2>响应与恢复分别计时</h2>
+              </div>
+              <Badge>{detail.sla.appliedCalendarVersion}</Badge>
+            </header>
+            <div>
+              <article>
+                <ClockCountdown size={25} weight="duotone" aria-hidden />
+                <span>响应目标</span>
+                <strong>
+                  {formatServiceMinutes(detail.sla.responseTargetMinutes)}
+                </strong>
+                <dl>
+                  <div>
+                    <dt>起算</dt>
+                    <dd>
+                      {formatServiceRequestDate(detail.sla.responseStartedAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>截止</dt>
+                    <dd>
+                      {formatServiceRequestDate(detail.sla.responseDueAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>结果</dt>
+                    <dd>{detail.sla.responseResult ?? "计时中"}</dd>
+                  </div>
+                </dl>
+              </article>
+              {detail.sla.restorationTargetMinutes !== null &&
+              detail.sla.restorationStartedAt &&
+              detail.sla.restorationDueAt ? (
+                <article>
+                  <Wrench size={25} weight="duotone" aria-hidden />
+                  <span>恢复目标</span>
+                  <strong>
+                    {formatServiceMinutes(detail.sla.restorationTargetMinutes)}
+                  </strong>
+                  <dl>
+                    <div>
+                      <dt>起算</dt>
+                      <dd>
+                        {formatServiceRequestDate(
+                          detail.sla.restorationStartedAt,
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>截止</dt>
+                      <dd>
+                        {formatServiceRequestDate(detail.sla.restorationDueAt)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>结果</dt>
+                      <dd>{detail.sla.restorationResult ?? "计时中"}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ) : (
+                <article>
+                  <Wrench size={25} weight="duotone" aria-hidden />
+                  <span>恢复目标</span>
+                  <strong>不适用</strong>
+                  <p>咨询维护只承诺响应时限，不启动恢复计时。</p>
+                </article>
+              )}
+            </div>
+          </section>
+          <section className="service-request-snapshot">
+            <header>
+              <div>
+                <span className="eyebrow">受理时权益快照</span>
+                <h2>冻结事实，不随当前合同变化</h2>
+              </div>
+              <Badge tone="success">不可变</Badge>
+            </header>
+            <dl>
+              <div>
+                <dt>服务等级</dt>
+                <dd>
+                  {detail.entitlementSnapshot.serviceLevel === "priority"
+                    ? "优先服务"
+                    : "标准服务"}
+                </dd>
+              </div>
+              <div>
+                <dt>合同版本</dt>
+                <dd>
+                  {detail.entitlementSnapshot.contractVersionNumber
+                    ? `V${detail.entitlementSnapshot.contractVersionNumber}`
+                    : "无有效合同"}
+                </dd>
+              </div>
+              <div>
+                <dt>设备质保</dt>
+                <dd>
+                  {detail.entitlementSnapshot.deviceWarranty
+                    ? "已冻结"
+                    : "无有效质保"}
+                </dd>
+              </div>
+              <div>
+                <dt>安装质保</dt>
+                <dd>
+                  {detail.entitlementSnapshot.installationWarranty
+                    ? "已冻结"
+                    : "无有效质保"}
+                </dd>
+              </div>
+              <div>
+                <dt>服务日历</dt>
+                <dd>{detail.entitlementSnapshot.serviceCalendarVersion}</dd>
+              </div>
+              <div>
+                <dt>费用责任</dt>
+                <dd>待诊断</dd>
+              </div>
+            </dl>
+          </section>
+          <section className="service-request-timeline" id="customer-timeline">
+            <header>
+              <div>
+                <span className="eyebrow">客户时间线</span>
+                <h2>只显示客户可见事件</h2>
+              </div>
+              <a href="#customer-timeline">复制此处定位</a>
+            </header>
+            <ol>
+              {detail.timeline.map((event) => (
+                <li key={event.id}>
+                  <span aria-hidden />
+                  <div>
+                    <strong>{event.summary}</strong>
+                    <small>{formatServiceRequestDate(event.occurredAt)}</small>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <div className="service-request-detail-actions">
+            <Button variant="secondary" onClick={() => onNavigate("WL-CUS02")}>
+              返回设备列表
+            </Button>
+            <Button
+              onClick={() =>
+                document
+                  .getElementById("customer-timeline")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
+              查看客户时间线 <ArrowRight size={17} aria-hidden />
+            </Button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

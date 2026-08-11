@@ -86,6 +86,11 @@ import {
   ServiceContractStateInvalidError,
   ServiceContractTerminationBackdatedError,
   ServiceContractTerminationInvalidError,
+  ServiceRequestAccessForbiddenError,
+  ServiceRequestIdempotencyMismatchError,
+  ServiceRequestInputInvalidError,
+  ServiceRequestNotFoundError,
+  RetiredDeviceServiceRequestError,
   SurveyAccessForbiddenError,
   SurveyAttachmentIdempotencyMismatchError,
   SurveyAttachmentLockedError,
@@ -499,6 +504,57 @@ const serviceContractCommandBody = z
     idempotencyKey: z.uuid(),
   })
   .strict();
+
+const serviceRequestSymptom = z.enum([
+  "burning_smell",
+  "smoke",
+  "abnormal_heat",
+  "charging_stopped",
+  "power_loss",
+  "intermittent_charging",
+  "unusual_noise",
+  "visible_damage",
+  "connector_problem",
+  "other",
+]);
+
+const submitServiceRequestBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    deviceId: z.uuid(),
+    symptoms: z.array(serviceRequestSymptom).min(1).max(10),
+    description: z.string().trim().max(1200),
+    attachments: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(120),
+            mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+            sizeBytes: z
+              .int()
+              .positive()
+              .max(5 * 1024 * 1024),
+            contentBase64: z
+              .string()
+              .min(1)
+              .max(7 * 1024 * 1024)
+              .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+          })
+          .strict(),
+      )
+      .max(3),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (new Set(value.symptoms).size !== value.symptoms.length) {
+      context.addIssue({
+        code: "custom",
+        path: ["symptoms"],
+        message: "症状不能重复选择",
+      });
+    }
+  });
 
 const proposeServiceContractTerminationBody = z
   .object({
@@ -1113,6 +1169,31 @@ function serviceContractDomainError(error: unknown) {
   return undefined;
 }
 
+function serviceRequestDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ServiceRequestIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof ServiceRequestAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof ServiceRequestNotFoundError) {
+    return jsonError(404, "device_not_found", error.message);
+  }
+  if (error instanceof ServiceRequestInputInvalidError) {
+    return jsonError(422, "invalid_service_request", error.message);
+  }
+  if (error instanceof RetiredDeviceServiceRequestError) {
+    return jsonError(409, "retired_device", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
 function installationProjectDomainError(error: unknown) {
   if (error instanceof IdentityRevisionMismatchError) {
     return jsonError(409, "identity_changed", error.message);
@@ -1618,6 +1699,122 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "sandbox_reset_failed",
           message: "演示沙箱暂时无法重置，原代次仍然保留",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/service-requests", async (c) => {
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源客户服务请求",
+        csrf: "客户服务请求校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = submitServiceRequestBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "服务请求症状、说明或附件无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const processedAttachments: Parameters<
+        SandboxStore["submitServiceRequest"]
+      >[0]["attachments"] = [];
+      for (const attachment of parsed.data.attachments) {
+        const originalBytes = Buffer.from(attachment.contentBase64, "base64");
+        const kind = detectSurveyAttachment(originalBytes);
+        const extension = attachment.name.split(".").at(-1)?.toLowerCase();
+        if (
+          originalBytes.byteLength !== attachment.sizeBytes ||
+          !kind ||
+          kind.contentType !== attachment.mediaType ||
+          !extension ||
+          !kind.extensions.includes(extension)
+        ) {
+          return c.json(
+            {
+              error: "attachment_signature_mismatch",
+              message: "附件扩展名、声明类型与真实内容签名必须一致",
+            },
+            422,
+          );
+        }
+        let processed: Awaited<ReturnType<typeof sanitizeSurveyAttachment>>;
+        try {
+          processed = await sanitizeSurveyAttachment(originalBytes, kind);
+        } catch {
+          return c.json(
+            {
+              error: "attachment_signature_mismatch",
+              message: "图片内容无法安全解码与重新编码",
+            },
+            422,
+          );
+        }
+        if (processed.bytes.byteLength > 5 * 1024 * 1024) {
+          return c.json(
+            { error: "attachment_too_large", message: "单张照片不能超过 5 MB" },
+            413,
+          );
+        }
+        processedAttachments.push({
+          name: attachment.name,
+          mediaType: attachment.mediaType,
+          sizeBytes: processed.bytes.byteLength,
+          contentBase64: processed.bytes.toString("base64"),
+          sha256: createHash("sha256").update(processed.bytes).digest("hex"),
+          sanitized: processed.sanitized,
+          metadataRemoved: processed.metadataRemoved,
+        });
+      }
+      const acceptedAt = (options.now?.() ?? new Date()).toISOString();
+      const result = await options.sandboxStore.submitServiceRequest({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        now: acceptedAt,
+        ...parsed.data,
+        attachments: processedAttachments,
+      });
+      try {
+        await options.sandboxStore.deliverServiceRequestNotifications({
+          sandboxId: context.sandboxId,
+          requestId: result.request.id,
+          deliveredAt: acceptedAt,
+        });
+      } catch (deliveryError) {
+        console.error("service_request_notification_delivery_deferred", {
+          requestId: result.request.id,
+          error: deliveryError,
+        });
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(
+        result,
+        result.replayed || result.existingActiveRequest ? 200 : 201,
+      );
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_request_submit_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_request_submit_failed",
+          message: "服务请求暂时无法提交，请安全重试",
           correlationId,
         },
         503,
@@ -2871,6 +3068,167 @@ export function createSandboxApi(options: SandboxApiOptions) {
       );
     }
   });
+
+  app.get("/service-requests", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listServiceRequests({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_request_list_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_request_list_failed",
+          message: "暂时无法读取客户站点、设备与服务请求",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/service-requests/:requestId", async (c) => {
+    const requestId = z.uuid().safeParse(c.req.param("requestId"));
+    if (!requestId.success) {
+      return c.json(
+        { error: "service_request_not_found", message: "服务请求不存在" },
+        404,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const detail = await options.sandboxStore.getServiceRequest({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        requestId: requestId.data,
+      });
+      if (!detail) {
+        return c.json(
+          {
+            error: "service_request_not_found",
+            message: "服务请求不存在或不在当前客户范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(detail);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_request_detail_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_request_detail_failed",
+          message: "暂时无法读取服务请求详情",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get(
+    "/service-requests/:requestId/attachments/:attachmentId",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      const attachmentId = z.uuid().safeParse(c.req.param("attachmentId"));
+      const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+      const sandboxId = sessionToken
+        ? readSessionToken(
+            sessionToken,
+            resolveSessionSecret(options.sessionSecret),
+          )
+        : null;
+      if (
+        !sessionToken ||
+        !sandboxId ||
+        !requestId.success ||
+        !attachmentId.success
+      ) {
+        return c.json(
+          { error: "attachment_not_found", message: "附件不存在或不可见" },
+          404,
+        );
+      }
+      try {
+        const file = await options.sandboxStore.getServiceRequestAttachment({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          requestId: requestId.data,
+          attachmentId: attachmentId.data,
+        });
+        if (!file) {
+          return c.json(
+            { error: "attachment_not_found", message: "附件不存在或不可见" },
+            404,
+          );
+        }
+        c.header("Cache-Control", "private, no-store");
+        c.header("Content-Type", file.mediaType);
+        c.header("Content-Length", String(file.bytes.byteLength));
+        c.header("Content-Disposition", "inline");
+        const body = file.bytes.buffer.slice(
+          file.bytes.byteOffset,
+          file.bytes.byteOffset + file.bytes.byteLength,
+        ) as ArrayBuffer;
+        return c.body(body);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("service_request_attachment_read_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "attachment_read_failed",
+            message: "附件暂时无法读取",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
 
   app.post("/service-contracts", async (c) => {
     const sessionSecret = resolveSessionSecret(options.sessionSecret);

@@ -808,7 +808,175 @@ export type ServiceContractWorkspace = {
     deviceWarranty: InstallationWarranty | null;
     installationWarranty: InstallationWarranty | null;
     warrantyDeterminesRepairCost: true;
+    repairCostResponsibility: "pending_diagnosis";
   }>;
+};
+
+export type ServiceRequestWorkspace = {
+  asOf: string;
+  identity: {
+    identityKey: "customer_admin" | "customer_operator";
+    displayName: string;
+    role: string;
+    customerKey: string;
+  };
+  sites: Array<{
+    id: string;
+    customerKey: string;
+    name: string;
+    address: string;
+  }>;
+  devices: Array<{
+    id: string;
+    ordinal: number;
+    customerKey: string;
+    siteId: string;
+    productModel: string;
+    serialNumber: string;
+    location: string;
+    status: InstallationDevice["status"];
+    deviceWarranty:
+      (InstallationWarranty & { status: "active" | "expired" }) | null;
+    installationWarranty:
+      (InstallationWarranty & { status: "active" | "expired" }) | null;
+    serviceEntitlement: {
+      serviceLevel: "standard" | "priority";
+      contractId: string | null;
+      contractReference: string | null;
+      contractStatus: "standard" | "active";
+      serviceCalendarVersion: "standard-v1" | "priority-v1";
+    };
+    activeRequest: {
+      id: string;
+      reference: string;
+      status: "submitted" | "triage" | "in_progress" | "waiting_acceptance";
+      severity: "safety_hazard" | "unavailable" | "degraded" | "consultation";
+      acceptedAt: string;
+    } | null;
+  }>;
+};
+
+export type ServiceRequestSymptom =
+  | "burning_smell"
+  | "smoke"
+  | "abnormal_heat"
+  | "charging_stopped"
+  | "power_loss"
+  | "intermittent_charging"
+  | "unusual_noise"
+  | "visible_damage"
+  | "connector_problem"
+  | "other";
+
+export type ServiceRequestDetail = {
+  request: {
+    id: string;
+    reference: string;
+    stateVersion: number;
+    status: string;
+    severity: "safety_hazard" | "unavailable" | "degraded" | "consultation";
+    priority: "emergency" | "high" | "normal" | "low";
+    symptoms: ServiceRequestSymptom[];
+    description: string;
+    attachments: Array<{
+      id: string;
+      name: string;
+      mediaType: "image/jpeg" | "image/png" | "image/webp";
+      sizeBytes: number;
+      visibility: "private";
+      immutable: true;
+      downloadUrl: string;
+    }>;
+    contactSnapshot: {
+      displayName: string;
+      email: string;
+      membershipRole: "customer_admin" | "customer_operator";
+    };
+    acceptedAt: string;
+  };
+  safetySupplement: {
+    id: string;
+    previousSeverity: "unavailable" | "degraded" | "consultation";
+    symptoms: ServiceRequestSymptom[];
+    description: string;
+    attachments: ServiceRequestDetail["request"]["attachments"];
+    reportedByIdentityKey: "customer_admin" | "customer_operator";
+    reportedAt: string;
+    immutable: true;
+  } | null;
+  device: {
+    id: string;
+    productModel: string;
+    serialNumber: string;
+    location: string;
+    status: InstallationDevice["status"];
+    remotePowerState: "unknown";
+  };
+  entitlementSnapshot: {
+    id: string;
+    serviceRequestObjectId: string;
+    deviceId: string;
+    acceptedAt: string;
+    serviceLevel: "standard" | "priority";
+    contractId: string | null;
+    contractVersionNumber: number | null;
+    serviceCalendarVersion: "standard-v1" | "priority-v1";
+    slaPolicyVersion: "standard-sla-v1" | "priority-sla-v1";
+    deviceWarranty: InstallationWarranty | null;
+    installationWarranty: InstallationWarranty | null;
+    warrantyDeterminesRepairCost: true;
+    immutable: true;
+    createdAt: string;
+  };
+  sla: {
+    cycleNumber: number;
+    responseTargetMinutes: number;
+    restorationTargetMinutes: number | null;
+    appliedCalendarVersion: "standard-v1" | "priority-v1" | "safety-24x7-v1";
+    startedAt: string;
+    responseStartedAt: string;
+    restorationStartedAt: string | null;
+    responseDueAt: string;
+    restorationDueAt: string | null;
+    responseResult: null;
+    restorationResult: null;
+  };
+  safetyHazard: {
+    id: string;
+    hazardType: "electrical_fire_risk";
+    status: "open" | "controlled" | "cleared";
+    recordedAt: string;
+  } | null;
+  workOrder: {
+    id: string;
+    reference: string;
+    status: string;
+    emergency: boolean;
+    currentEngineer: null;
+    nextVisit: null;
+  } | null;
+  fulfillmentResult: null;
+  customerConfirmation: null;
+  safetyGuidance: {
+    title: string;
+    steps: string[];
+    deviceMarkedInactivePendingInspection: boolean;
+    remoteDisconnectionClaimed: false;
+    boundary: string;
+  } | null;
+  timeline: Array<{
+    id: string;
+    eventKey: string;
+    summary: string;
+    actorKey: string | null;
+    occurredAt: string;
+  }>;
+};
+
+export type SubmitServiceRequestResult = ServiceRequestDetail & {
+  replayed: boolean;
+  existingActiveRequest: boolean;
+  completedAt: string;
 };
 
 export type InstallationProjectTestVersion = {
@@ -1226,6 +1394,50 @@ export interface SandboxStore {
     sessionTokenHash: string;
     asOf: string;
   }): Promise<ServiceContractWorkspace>;
+  listServiceRequests(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<ServiceRequestWorkspace>;
+  getServiceRequest(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    requestId: string;
+  }): Promise<ServiceRequestDetail | null>;
+  submitServiceRequest(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    deviceId: string;
+    symptoms: ServiceRequestSymptom[];
+    description: string;
+    attachments: Array<{
+      name: string;
+      mediaType: "image/jpeg" | "image/png" | "image/webp";
+      sizeBytes: number;
+      contentBase64: string;
+      sha256: string;
+      sanitized: boolean;
+      metadataRemoved: boolean;
+    }>;
+    now: string;
+  }): Promise<SubmitServiceRequestResult>;
+  getServiceRequestAttachment(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    requestId: string;
+    attachmentId: string;
+  }): Promise<{
+    name: string;
+    mediaType: "image/jpeg" | "image/png" | "image/webp";
+    bytes: Buffer;
+  } | null>;
+  deliverServiceRequestNotifications(input: {
+    sandboxId: string;
+    requestId: string;
+    deliveredAt: string;
+  }): Promise<void>;
   executeServiceContractCommand(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -1685,6 +1897,41 @@ export class ServiceContractTerminationBackdatedError extends Error {
   constructor(message = "服务合同提前终止只能发生在当前或未来，不能回溯") {
     super(message);
     this.name = "ServiceContractTerminationBackdatedError";
+  }
+}
+
+export class ServiceRequestAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能查看或提交客户服务请求");
+    this.name = "ServiceRequestAccessForbiddenError";
+  }
+}
+
+export class ServiceRequestNotFoundError extends Error {
+  constructor() {
+    super("设备不存在或不在当前客户可见范围内");
+    this.name = "ServiceRequestNotFoundError";
+  }
+}
+
+export class ServiceRequestIdempotencyMismatchError extends Error {
+  constructor() {
+    super("服务请求幂等键已用于不同身份或载荷");
+    this.name = "ServiceRequestIdempotencyMismatchError";
+  }
+}
+
+export class ServiceRequestInputInvalidError extends Error {
+  constructor() {
+    super("服务请求症状、说明或附件无效");
+    this.name = "ServiceRequestInputInvalidError";
+  }
+}
+
+export class RetiredDeviceServiceRequestError extends Error {
+  constructor() {
+    super("已退役设备不能提交普通服务请求，但仍可报告安全危险");
+    this.name = "RetiredDeviceServiceRequestError";
   }
 }
 

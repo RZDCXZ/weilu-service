@@ -15,6 +15,20 @@ type AdvanceServiceContractExpirationsInput = Parameters<
 type ClaimInput = Parameters<SandboxCleanupStore["claim"]>[0];
 type FailInput = Parameters<SandboxCleanupStore["fail"]>[0];
 type CompleteInput = Parameters<SandboxCleanupStore["complete"]>[0];
+type DeliverPendingServiceRequestNotificationsInput = Parameters<
+  NonNullable<SandboxCleanupStore["deliverPendingServiceRequestNotifications"]>
+>[0];
+
+export function deliverPendingServiceRequestNotificationsStatement(
+  input: DeliverPendingServiceRequestNotificationsInput,
+) {
+  return sql`
+    select app.deliver_pending_service_request_notifications(
+      ${input.asOf}::timestamptz,
+      ${input.limit}::integer
+    ) as delivered_count
+  `;
+}
 
 export function enqueueExpiredSandboxesStatement(input: EnqueueExpiredInput) {
   return sql`

@@ -41,6 +41,34 @@ function fileCleaner(
 }
 
 describe("沙箱清理 worker", () => {
+  it("通知重试失败不会阻断到期沙箱登记与清理", async () => {
+    const store = cleanupStore({
+      deliverPendingServiceRequestNotifications: vi
+        .fn()
+        .mockRejectedValue(new Error("notification inbox unavailable")),
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      await expect(
+        runSandboxCleanupBatch({
+          store,
+          fileCleaner: fileCleaner(),
+          now: NOW,
+        }),
+      ).resolves.toEqual({
+        status: "idle",
+        processed: 0,
+        retriesScheduled: 0,
+      });
+    } finally {
+      consoleError.mockRestore();
+    }
+    expect(store.enqueueExpired).toHaveBeenCalledOnce();
+    expect(store.claim).toHaveBeenCalledOnce();
+  });
+
   it("批处理在固定上限内持续登记并清理，随后遇到空闲即停止", async () => {
     const secondJob: SandboxCleanupJob = {
       ...JOB,

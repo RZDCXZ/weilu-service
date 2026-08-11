@@ -98,6 +98,13 @@ const lazyStore: SandboxStore = {
   createServiceContractProposal: (input) =>
     databaseStore().createServiceContractProposal(input),
   listServiceContracts: (input) => databaseStore().listServiceContracts(input),
+  listServiceRequests: (input) => databaseStore().listServiceRequests(input),
+  getServiceRequest: (input) => databaseStore().getServiceRequest(input),
+  getServiceRequestAttachment: (input) =>
+    databaseStore().getServiceRequestAttachment(input),
+  deliverServiceRequestNotifications: (input) =>
+    databaseStore().deliverServiceRequestNotifications(input),
+  submitServiceRequest: (input) => databaseStore().submitServiceRequest(input),
   executeServiceContractCommand: (input) =>
     databaseStore().executeServiceContractCommand(input),
   getInstallationProject: (input) =>

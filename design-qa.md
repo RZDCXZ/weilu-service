@@ -1,3 +1,58 @@
+# Ticket 13 设计 QA
+
+- QA 日期：2026-08-11
+- 视觉方向：方案 1「现场账本」
+- 生产实现：`http://127.0.0.1:3000/sandbox/a3b97a37-0e01-5774-b678-4b5926df728f?screen=WL-CUS05`
+- 浏览器：Codex Desktop 内置浏览器，DPR 1
+- 数据与时间：fresh PostgreSQL、真实同源 API、服务端客户成员关系、数据库唯一约束与事务；安全请求不是前端静态成功状态
+
+## 对照目标与证据
+
+- source visual truth：`/Users/why/code/fullstack-product-portfolio/weilu-service/product-ui/visual-targets/option-1-field-ledger.png`（1448 × 1086）
+- rendered implementation：`/Users/why/code/fullstack-product-portfolio/weilu-service/`
+- 移动 full-view same-input：`.scratch/ticket13-qa/cus05-mobile-comparison-final.png`（718 × 812；左侧批准客户移动详情裁切，右侧真实 WL-CUS05）
+- 桌面 full-view same-input：`.scratch/ticket13-qa/cus03-desktop-comparison-final.png`（2099 × 800；左侧批准桌面现场账本，右侧真实 WL-CUS03）
+- 移动重点区域：`.scratch/ticket13-qa/cus05-sla-390x844.png`（五维状态末段与响应/恢复双 SLA）
+- 生产构建证据：`.scratch/ticket13-qa/cus05-390x844-production.png`
+
+批准图是整套 Field Ledger 视觉真值而非 WL-CUS04 的逐字段线框，因此同框比较按相同客户安全服务状态核验版式、信息密度、字体、颜色、图像、状态与动作层级，不对动态编号和不同职责文案作伪像素判断。
+
+| 状态                                              |   CSS 视口 |   实现光栅 | 密度归一化与证据                                                                                                          |
+| ------------------------------------------------- | ---------: | ---------: | ------------------------------------------------------------------------------------------------------------------------- |
+| WL-CUS02 当前客户站点、设备、质保、合同与请求     |  390 × 844 |  375 × 812 | DPR 1；内置浏览器移除 15 px 滚动槽和 32 px 浏览器边界，`.scratch/ticket13-qa/cus02-390x844.png`                           |
+| WL-CUS04 焦味与停止充电、安全提示、症状与固定提交 |  390 × 844 |  375 × 812 | DPR 1，同上；`.scratch/ticket13-qa/cus04-390x844-pass1.png`                                                               |
+| WL-CUS05 安全请求、五维状态与固定动作             |  390 × 844 |  375 × 812 | DPR 1；批准客户移动裁切 221 × 548 等比归一化为 327 × 812 后同框，`.scratch/ticket13-qa/cus05-mobile-comparison-final.png` |
+| WL-CUS05 窄屏状态                                 |  360 × 800 |  345 × 767 | DPR 1；无页面级横向溢出，`.scratch/ticket13-qa/cus05-360x800.png`                                                         |
+| WL-CUS03 设备桌面详情                             | 1440 × 900 | 1425 × 891 | DPR 1；批准桌面裁切 958 × 958 与实现都归一化到 800 px 高后同框，`.scratch/ticket13-qa/cus03-desktop-comparison-final.png` |
+
+## Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- 字体与排版：沿用 Noto Sans SC/PingFang SC 字体栈、墨色正文与陶土眉题；移动标题、紧凑状态行和 SLA 数字保持清晰层级，没有异常截断或不可读字重。
+- 间距与布局：桌面继续使用左侧职责导航、细线账本与低圆角；移动端 390/360 无内容横向溢出，固定动作位于 66 px 底部导航上方，五维状态在窄屏转为紧凑账本行。
+- 颜色与令牌：暖白画布、深墨正文、陶土主动作、红色安全危险与绿色成功提示均复用现有令牌；安全红只用于即时危险和边界，没有把普通请求伪装成紧急。
+- 图像与图标：WL-CUS03 使用真实合成 `mc-ac7-courtyard.jpg`，裁切清晰且没有拉伸；所有界面图标来自 Phosphor，没有 CSS 图、占位图、手写 SVG 或字符图标。
+- 文案与内容：客户只选择可观察症状和说明，不出现严重度/优先级控件；界面持续声明“停用待检不代表远程断电”，服务请求、工单、履约结果和客户确认没有合并。
+
+## 修复迭代
+
+1. [P2] 首轮 WL-CUS05 在 390 × 844 中把长说明、返回按钮、成功提示、安全指引和请求标题依次堆叠，首屏看不到任何状态维度，信息密度明显低于批准客户移动账本。
+   - 修复：移动详情隐藏重复说明、把返回动作改为轻量入口、压缩安全/请求标题，并把五维状态改为 68 px 的三列账本行。
+   - 修复后证据：`.scratch/ticket13-qa/cus05-390x844-pass3.png` 与 `.scratch/ticket13-qa/cus05-mobile-comparison-final.png`；首屏可见设备、请求、工单三维，继续滚动紧接履约、客户确认和双 SLA。
+
+## 交互、状态与可访问性
+
+- 浏览器真实提交第 3 台设备焦味/停止充电后，POST 返回 201 并进入 WL-CUS05；设备标为停用待检、紧急工单、五维状态、权益快照、双 SLA 与三条客户时间线均来自同一次数据库事务。
+- 取消“闻到焦味”后安全提示立即从 DOM 移除，重新选择后即时恢复；页面 radio 数量为 0，客户无法选择严重度或优先级。
+- 390 × 844 的全部可见按钮高度至少 44 px；结构化症状使用原生 checkbox、描述与附件有可访问标签，错误为 `role="alert"`、成功为 `role="status"`，产品图片有具体 `alt`。
+- 390 × 844 与 360 × 800 的 `scrollWidth` 分别为 375/345，与内置浏览器内容宽一致，无页面级横向溢出；固定主动作和底部导航没有重叠。
+- 生产构建浏览器 console error 0，提交后详情不存在残留加载态；Prettier、ESLint、TypeScript、163/163 全量测试与 Next.js 生产构建通过。
+- 自动 axe/E2E 不是本轮必要证据；语义快照、可见控件尺寸、焦点环、标签、图片替代文本、状态播报和控制台均已在内置浏览器人工核验。
+
+final result: passed
+
+---
+
 # Ticket 03 设计 QA
 
 - QA 日期：2026-08-10

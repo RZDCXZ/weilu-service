@@ -13,6 +13,7 @@ import {
   createPortalInvitationStatement,
   customerPortalAccessFromResult,
   deactivatePortalMembershipStatement,
+  deliverServiceRequestNotificationsStatement,
   customerDetailFromResult,
   customerListFromResult,
   dataCorrectionCommandFromResult,
@@ -26,6 +27,8 @@ import {
   executeLeadCommandStatement,
   executeServiceContractCommandStatement,
   getCustomerStatement,
+  getServiceRequestStatement,
+  getServiceRequestAttachmentStatement,
   getCustomerPortalAccessStatement,
   getLeadStatement,
   getLeadConversionOptionsStatement,
@@ -42,6 +45,7 @@ import {
   leadListFromResult,
   listLeadsStatement,
   listServiceContractsStatement,
+  listServiceRequestsStatement,
   listCustomersStatement,
   listInstallationContractsStatement,
   listInstallationChangesStatement,
@@ -88,6 +92,11 @@ import {
   surveyTaskListFromResult,
   serviceContractCommandFromResult,
   serviceContractWorkspaceFromResult,
+  serviceRequestWorkspaceFromResult,
+  serviceRequestDetailFromResult,
+  serviceRequestAttachmentFromResult,
+  submitServiceRequestFromResult,
+  submitServiceRequestStatement,
   submitSurveyVersionStatement,
   uploadSurveyAttachmentStatement,
   switchIdentityStatement,
@@ -119,6 +128,7 @@ import {
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
+  ServiceRequestAccessForbiddenError,
   SurveyAccessForbiddenError,
   SurveyIdempotencyMismatchError,
   SurveyNotFoundError,
@@ -217,6 +227,9 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_INSTALLATION_CHANGE_ACCESS_FORBIDDEN")) {
     throw new InstallationChangeAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_ACCESS_FORBIDDEN")) {
+    throw new ServiceRequestAccessForbiddenError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -510,6 +523,54 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return serviceContractWorkspaceFromResult(
           await execute(listServiceContractsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listServiceRequests(input) {
+      try {
+        return serviceRequestWorkspaceFromResult(
+          await execute(listServiceRequestsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getServiceRequest(input) {
+      try {
+        return serviceRequestDetailFromResult(
+          await execute(getServiceRequestStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getServiceRequestAttachment(input) {
+      try {
+        return serviceRequestAttachmentFromResult(
+          await execute(getServiceRequestAttachmentStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async deliverServiceRequestNotifications(input) {
+      try {
+        await execute(deliverServiceRequestNotificationsStatement(input));
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async submitServiceRequest(input) {
+      try {
+        return submitServiceRequestFromResult(
+          await execute(submitServiceRequestStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

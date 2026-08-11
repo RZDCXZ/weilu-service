@@ -53,6 +53,52 @@ describe("沙箱代次清理数据库边界", () => {
     const sessionCookie =
       createResponse.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
 
+    const identityResponse = await fetch(
+      `${apiServer.baseUrl}/api/identities/switch`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: sessionCookie,
+          origin: apiServer.baseUrl,
+          "x-weilu-csrf-token": created.csrfToken,
+        },
+        body: JSON.stringify({
+          identityKey: "customer_admin",
+          identityRevision: created.identityRevision,
+        }),
+      },
+    );
+    expect(identityResponse.status).toBe(200);
+    const customerSession = await identityResponse.json();
+    const workspaceResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests`,
+      { headers: { cookie: sessionCookie } },
+    );
+    expect(workspaceResponse.status).toBe(200);
+    const workspace = await workspaceResponse.json();
+    const serviceResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: sessionCookie,
+          origin: apiServer.baseUrl,
+          "x-weilu-csrf-token": customerSession.csrfToken,
+        },
+        body: JSON.stringify({
+          identityRevision: customerSession.identityRevision,
+          idempotencyKey: randomUUID(),
+          deviceId: workspace.devices[2].id,
+          symptoms: ["burning_smell", "charging_stopped"],
+          description: "清理测试：焦味后停止充电，已停止使用。",
+          attachments: [],
+        }),
+      },
+    );
+    expect(serviceResponse.status).toBe(201);
+
     const resetResponse = await fetch(
       `${apiServer.baseUrl}/api/sandboxes/reset`,
       {
@@ -61,7 +107,7 @@ describe("沙箱代次清理数据库边界", () => {
           "content-type": "application/json",
           cookie: sessionCookie,
           origin: apiServer.baseUrl,
-          "x-weilu-csrf-token": created.csrfToken,
+          "x-weilu-csrf-token": customerSession.csrfToken,
         },
         body: JSON.stringify({
           confirmation: "RESET",

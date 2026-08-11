@@ -13,6 +13,10 @@ export type SandboxCleanupJob = {
 };
 
 export interface SandboxCleanupStore {
+  deliverPendingServiceRequestNotifications?(input: {
+    asOf: Date;
+    limit: number;
+  }): Promise<number>;
   advancePortalInvitationExpirations(input: { asOf: Date }): Promise<number>;
   advanceInstallationContractExpirations(input: {
     asOf: Date;
@@ -45,7 +49,7 @@ export interface PrivateFileCleaner {
   }): Promise<void>;
 }
 
-/** 当前 RC 尚未开放附件写入；接入私有存储后必须替换为真实代次删除器。 */
+/** 私有附件当前存于代次数据库并随事务级级联清理；接入外部对象存储后替换此实现。 */
 export const noPrivateFilesCleaner: PrivateFileCleaner = {
   async deleteGeneration() {},
 };
@@ -153,6 +157,16 @@ export async function runSandboxCleanupBatch(input: {
   await input.store.advanceServiceContractExpirations({
     asOf: cleanupTimestamp(input),
   });
+  try {
+    await input.store.deliverPendingServiceRequestNotifications?.({
+      asOf: cleanupTimestamp(input),
+      limit: 100,
+    });
+  } catch (error) {
+    console.error("service_request_notification_delivery_retry_failed", {
+      error: cleanupErrorMessage(error),
+    });
+  }
   while (processed < maxJobs) {
     if (wallClockBudgetExhausted()) break;
     await input.store.enqueueExpired({

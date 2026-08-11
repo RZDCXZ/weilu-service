@@ -27,6 +27,7 @@ import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { InstallationAcceptanceWorkspace } from "@/components/customer/installation-acceptance-workspace";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
+import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -305,68 +306,6 @@ async function requestAuthorizedObjects(sandbox: SandboxResponse) {
     } satisfies ApiError;
   }
   return authorized.objects;
-}
-
-function QuickServiceEntry() {
-  return (
-    <div className="screen-content mobile-focus">
-      <header className="page-header">
-        <div className="page-header__main">
-          <div className="page-header__meta">
-            <span>WL-CUS04</span>
-            <Badge tone="accent">P0</Badge>
-            <Badge>草稿</Badge>
-          </div>
-          <span className="eyebrow">周岚 / 客户管理员 · 青城云栖里民宿</span>
-          <h1>提交服务请求</h1>
-          <p>从本人客户拥有的设备选择并报告观察到的故障症状</p>
-        </div>
-      </header>
-
-      <div className="safety-banner">
-        <Siren size={26} weight="fill" aria-hidden="true" />
-        <div>
-          <strong>发现焦味时请立即停止使用设备，并等待专业人员检查。</strong>
-          <span>停用待检，不代表设备已远程断电。</span>
-        </div>
-      </div>
-
-      <div className="detail-grid quick-entry-grid">
-        <section className="surface ledger-panel">
-          <span className="eyebrow">当前设备</span>
-          <h2>青城云栖里民宿 · 第 3 台设备</h2>
-          <dl className="detail-list">
-            <div>
-              <dt>设备序列号</dt>
-              <dd>AC-CHG-3-101</dd>
-            </div>
-            <div>
-              <dt>产品型号</dt>
-              <dd>MC-AC7 交流充电设备</dd>
-            </div>
-            <div>
-              <dt>安装位置</dt>
-              <dd>民宿后院停车区</dd>
-            </div>
-            <div>
-              <dt>服务权益</dt>
-              <dd>优先服务 · 设备质保有效</dd>
-            </div>
-          </dl>
-        </section>
-        <section className="surface ledger-panel next-step-panel">
-          <span className="eyebrow">导览入口</span>
-          <h2>报告观察到的症状</h2>
-          <p>
-            客户只报告可观察现象；故障严重度和处理优先级由服务端规则与授权人员判断。
-          </p>
-          <Button>
-            继续填写服务请求 <ArrowRight size={18} aria-hidden="true" />
-          </Button>
-        </section>
-      </div>
-    </div>
-  );
 }
 
 function IdentityLanding({
@@ -1026,9 +965,17 @@ export function SandboxShell({
         "WL-SAL12",
       ].includes(selectedScreen ?? "")) ||
     (["customer_admin", "customer_operator"].includes(identity.identityKey) &&
-      ["WL-CUS11", "WL-CUS12", "WL-CUS13", "WL-CUS16", "WL-G11"].includes(
-        selectedScreen ?? "",
-      )) ||
+      [
+        "WL-CUS02",
+        "WL-CUS03",
+        "WL-CUS04",
+        "WL-CUS05",
+        "WL-CUS11",
+        "WL-CUS12",
+        "WL-CUS13",
+        "WL-CUS16",
+        "WL-G11",
+      ].includes(selectedScreen ?? "")) ||
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "engineer" &&
@@ -1066,8 +1013,10 @@ export function SandboxShell({
           ? matchingNavigationIndex
           : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
             ? 1
-            : activeScreen === "WL-CUS04"
-              ? 2
+            : ["WL-CUS03", "WL-CUS04"].includes(activeScreen)
+              ? navigation.findIndex(
+                  ([, , screenId]) => screenId === "WL-CUS02",
+                )
               : 0;
 
   const navigateScreen = (
@@ -1703,8 +1652,20 @@ export function SandboxShell({
               initialCustomerKey={selectedCustomerKey}
               onNavigate={navigateScreen}
             />
-          ) : activeScreen === "WL-CUS04" ? (
-            <QuickServiceEntry />
+          ) : ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) &&
+            ["WL-CUS02", "WL-CUS03", "WL-CUS04", "WL-CUS05"].includes(
+              activeScreen,
+            ) ? (
+            <ServiceRequestWorkspace
+              sandbox={sandbox}
+              screenId={
+                activeScreen as
+                  "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05"
+              }
+              onNavigate={navigateScreen}
+            />
           ) : (
             <IdentityLanding identity={identity} screenId={activeScreen} />
           )}
