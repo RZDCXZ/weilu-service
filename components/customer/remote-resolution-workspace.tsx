@@ -212,10 +212,10 @@ export function CustomerRemoteResolutionWorkspace({
               ? "功能已确认恢复"
               : safetyEscalated
                 ? "安全升级，已转现场处置"
-                : onsiteTestRequired
-                  ? "需要现场检查，远程确认已关闭"
-                  : movedOnsite
-                    ? "已转入现场服务"
+                : movedOnsite
+                  ? "已转入现场服务"
+                  : onsiteTestRequired
+                    ? "需要现场检查，远程确认已关闭"
                     : "请确认设备是否恢复"}
           </h1>
           <p>
@@ -235,10 +235,10 @@ export function CustomerRemoteResolutionWorkspace({
             ? "已完成"
             : safetyEscalated
               ? "安全现场处置"
-              : onsiteTestRequired
-                ? "等待转现场"
-                : movedOnsite
-                  ? "现场履约中"
+              : movedOnsite
+                ? "现场履约中"
+                : onsiteTestRequired
+                  ? "等待转现场"
                   : "等待你的确认"}
         </Badge>
       </header>
@@ -395,10 +395,10 @@ export function CustomerRemoteResolutionWorkspace({
                 ? "远程解决"
                 : safetyEscalated
                   ? "安全现场履约"
-                  : onsiteTestRequired
-                    ? "现场检查必需"
-                    : movedOnsite
-                      ? "现场履约中"
+                  : movedOnsite
+                    ? "现场履约中"
+                    : onsiteTestRequired
+                      ? "现场检查必需"
                       : "等待确认"}
             </strong>
           </article>

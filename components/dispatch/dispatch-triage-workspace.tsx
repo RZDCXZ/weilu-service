@@ -118,6 +118,7 @@ function riskTone(risk: string) {
 function currentStateLabel(detail: DispatchServiceRequestDetail) {
   if (detail.triageSupersession) return "安全升级 · 紧急现场履约";
   if (detail.remoteOnsiteFallback) return "已转入现场履约";
+  if (remoteServiceRequiresOnsiteTest(detail)) return "等待转现场";
   if (detail.triageDecision?.decision === "rejected") return "服务商已合法拒绝";
   if (detail.triageDecision?.decision === "remote") return "远程履约中";
   if (detail.triageDecision?.decision === "onsite") return "现场工单继续";
@@ -1010,13 +1011,15 @@ function DispatchDetail(props: DispatchDetailProps) {
           ? "安全现场路径"
           : detail.remoteOnsiteFallback
             ? "现场履约"
-            : detail.fulfillmentResult?.type === "provider_rejected"
-              ? "服务商已拒绝"
-              : detail.triageDecision?.decision === "remote"
-                ? "远程路径"
-                : detail.triageDecision?.decision === "onsite"
-                  ? "现场路径"
-                  : "待决定",
+            : remoteServiceRequiresOnsiteTest(detail)
+              ? "现场检查必需"
+              : detail.fulfillmentResult?.type === "provider_rejected"
+                ? "服务商已拒绝"
+                : detail.triageDecision?.decision === "remote"
+                  ? "远程路径"
+                  : detail.triageDecision?.decision === "onsite"
+                    ? "现场路径"
+                    : "待决定",
         "与请求状态分开",
       ],
       [
@@ -1027,7 +1030,9 @@ function DispatchDetail(props: DispatchDetailProps) {
             ? "已确认恢复"
             : detail.remoteOnsiteFallback
               ? "远程确认已关闭"
-              : "尚未开始",
+              : remoteServiceRequiresOnsiteTest(detail)
+                ? "远程确认已关闭"
+                : "尚未开始",
         "独立状态",
       ],
     ],
