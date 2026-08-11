@@ -1,10 +1,25 @@
 import { readApiResponse, type SandboxResponse } from "@/lib/demo-api";
+import { remoteServiceRequiresOnsiteTest } from "@/lib/remote-service-api";
 import type {
   DispatchServiceRequestCommandResult,
   DispatchServiceRequestDetail,
   DispatchTriageQueue,
   ServiceRequestDetail,
+  ServiceRequestSymptom,
 } from "@/src/server/sandbox/types";
+
+export function dispatchRemoteOnsiteTransitionRequired(detail: {
+  request: { symptoms: ServiceRequestSymptom[] };
+  supplements: Array<{ symptoms: ServiceRequestSymptom[] }>;
+  triageDecision: { decision: "rejected" | "remote" | "onsite" } | null;
+  remoteOnsiteFallback: unknown | null;
+}) {
+  return (
+    detail.triageDecision?.decision === "remote" &&
+    !detail.remoteOnsiteFallback &&
+    remoteServiceRequiresOnsiteTest(detail)
+  );
+}
 
 export const dispatchSeverityLabels: Record<
   ServiceRequestDetail["request"]["severity"],
