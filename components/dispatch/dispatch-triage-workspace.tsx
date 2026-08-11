@@ -22,6 +22,7 @@ import {
   dispatchPriorityLabels,
   dispatchSeverityLabels,
   dispatchSymptomLabels,
+  moveRemoteServiceOnsite,
   readDispatchServiceRequest,
   readDispatchTriageQueue,
   recordDispatchFirstResponse,
@@ -87,13 +88,18 @@ const defaultResponseSummary =
   "已联系客户核对症状与当前安全状态，并确认下一步处理窗口。";
 
 type CommandField =
-  "responseSummary" | "severityReason" | "priorityReason" | "rejectionDetail";
+  | "responseSummary"
+  | "severityReason"
+  | "priorityReason"
+  | "rejectionDetail"
+  | "onsiteFallbackReason";
 
 const commandFieldIds: Record<CommandField, string> = {
   responseSummary: "dispatch-response-summary",
   severityReason: "dispatch-severity-reason",
   priorityReason: "dispatch-priority-reason",
   rejectionDetail: "dispatch-rejection-detail",
+  onsiteFallbackReason: "dispatch-onsite-fallback-reason",
 };
 
 function riskTone(risk: string) {
@@ -106,6 +112,7 @@ function riskTone(risk: string) {
 
 function currentStateLabel(detail: DispatchServiceRequestDetail) {
   if (detail.triageSupersession) return "安全升级 · 紧急现场履约";
+  if (detail.remoteOnsiteFallback) return "已转入现场履约";
   if (detail.triageDecision?.decision === "rejected") return "服务商已合法拒绝";
   if (detail.triageDecision?.decision === "remote") return "远程履约中";
   if (detail.triageDecision?.decision === "onsite") return "现场工单继续";
@@ -172,6 +179,9 @@ export function DispatchTriageWorkspace({
     (typeof rejectionReasons)[number][0]
   >("invalid_customer_device_relationship");
   const [rejectionDetail, setRejectionDetail] = useState("");
+  const [onsiteFallbackReason, setOnsiteFallbackReason] = useState(
+    "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+  );
   const commandKeyRef = useRef<string | undefined>(undefined);
   const commandFingerprintRef = useRef<string | undefined>(undefined);
 
@@ -186,7 +196,10 @@ export function DispatchTriageWorkspace({
         setQueue(result);
         setQueueError(undefined);
         setSelectedRequestId(
-          (current) => current ?? result.items[0]?.request.id,
+          (current) =>
+            current ??
+            result.items[0]?.request.id ??
+            result.remoteFollowups?.[0]?.request.id,
         );
       } catch (caught: unknown) {
         if (controller.signal.aborted) return;
@@ -239,6 +252,9 @@ export function DispatchTriageWorkspace({
       setPriorityReason("");
       setRejectionReason("invalid_customer_device_relationship");
       setRejectionDetail("");
+      setOnsiteFallbackReason(
+        "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+      );
       commandKeyRef.current = undefined;
       commandFingerprintRef.current = undefined;
       void readDispatchServiceRequest(selectedRequestId, controller.signal)
@@ -512,7 +528,72 @@ export function DispatchTriageWorkspace({
     }
   };
 
+  const submitOnsiteFallback = async () => {
+    if (!detail) return;
+    const reason = onsiteFallbackReason.trim();
+    if (reason.length < 5 || reason.length > 600) {
+      showFieldError(
+        "onsiteFallbackReason",
+        "请填写 5–600 个字的现场转派事实原因。",
+      );
+      return;
+    }
+    const payload = {
+      expectedVersion: detail.request.stateVersion,
+      reason,
+    };
+    const idempotencyKey = serviceRequestCommandIdempotencyKey(
+      commandKeyRef,
+      commandFingerprintRef,
+      payload,
+    );
+    setSubmitting(true);
+    setError(undefined);
+    setFieldError(undefined);
+    try {
+      const result = await moveRemoteServiceOnsite(sandbox, detail.request.id, {
+        idempotencyKey,
+        ...payload,
+      });
+      setDetail(result);
+      setSuccess(
+        result.replayed
+          ? "已返回原现场转派结果。"
+          : "已沿同一服务请求转入现场履约，权益快照与远程记录继续保留。",
+      );
+      commandKeyRef.current = undefined;
+      commandFingerprintRef.current = undefined;
+      await refreshQueueAfterCommand();
+    } catch (caught: unknown) {
+      const normalized = normalizeApiError(
+        caught,
+        "remote_onsite_fallback_failed",
+        "暂时无法转入现场服务，请安全重试",
+      );
+      setError(normalized);
+      if (normalized.error === "service_request_changed") {
+        try {
+          setDetail(await readDispatchServiceRequest(detail.request.id));
+          commandKeyRef.current = undefined;
+          commandFingerprintRef.current = undefined;
+        } catch (refreshCaught: unknown) {
+          setError(
+            normalizeApiError(
+              refreshCaught,
+              "dispatch_service_request_detail_failed",
+              "业务事实已变化，但最新详情暂时无法读取，请重试。",
+            ),
+          );
+        }
+        await refreshQueueAfterCommand();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const currentQueueItems = queue?.items ?? [];
+  const remoteFollowups = queue?.remoteFollowups ?? [];
   const dashboardItems =
     screenId === "WL-DSP01" ? currentQueueItems.slice(0, 5) : currentQueueItems;
 
@@ -540,7 +621,8 @@ export function DispatchTriageWorkspace({
       !selectedRequestId &&
       !loading &&
       !queueError &&
-      !currentQueueItems.length
+      !currentQueueItems.length &&
+      !remoteFollowups.length
     ) {
       return (
         <div className="dispatch-triage-workspace dispatch-triage-empty">
@@ -612,6 +694,7 @@ export function DispatchTriageWorkspace({
         decision={decision}
         rejectionReason={rejectionReason}
         rejectionDetail={rejectionDetail}
+        onsiteFallbackReason={onsiteFallbackReason}
         severityChanged={severityChanged}
         priorityChanged={priorityChanged}
         onBack={() => {
@@ -640,8 +723,14 @@ export function DispatchTriageWorkspace({
           setRejectionDetail(value);
           if (fieldError?.field === "rejectionDetail") setFieldError(undefined);
         }}
+        onOnsiteFallbackReason={(value) => {
+          setOnsiteFallbackReason(value);
+          if (fieldError?.field === "onsiteFallbackReason")
+            setFieldError(undefined);
+        }}
         onSubmitFirstResponse={submitFirstResponse}
         onSubmitTriage={submitTriage}
+        onSubmitOnsiteFallback={submitOnsiteFallback}
       />
     );
   }
@@ -668,6 +757,10 @@ export function DispatchTriageWorkspace({
         {currentQueueItems[0] ? (
           <Button onClick={() => openRequest(currentQueueItems[0].request.id)}>
             进入最高风险请求 <ArrowRight size={17} aria-hidden />
+          </Button>
+        ) : remoteFollowups[0] ? (
+          <Button onClick={() => openRequest(remoteFollowups[0].request.id)}>
+            跟进远程待确认 <ArrowRight size={17} aria-hidden />
           </Button>
         ) : null}
       </header>
@@ -796,6 +889,43 @@ export function DispatchTriageWorkspace({
           <p>计数为 0，列表也保持为空；不会显示与筛选不一致的演示行。</p>
         </div>
       )}
+      {!loading && !queueError && remoteFollowups.length ? (
+        <section
+          className="dispatch-remote-followups"
+          aria-labelledby="dispatch-remote-followups-title"
+        >
+          <header>
+            <div>
+              <span className="eyebrow">远程履约后续</span>
+              <h2 id="dispatch-remote-followups-title">等待客户确认</h2>
+            </div>
+            <Badge tone="accent">{remoteFollowups.length} 项</Badge>
+          </header>
+          <div>
+            {remoteFollowups.map((item) => (
+              <button
+                type="button"
+                key={item.request.id}
+                onClick={() => openRequest(item.request.id)}
+              >
+                <span>
+                  <strong>
+                    {item.customer.displayName} · {item.device.productModel}
+                  </strong>
+                  <small>
+                    {item.request.reference} · 远程记录 v
+                    {item.remoteServiceRecords.at(-1)?.version}
+                  </small>
+                </span>
+                <span>
+                  客户未确认 · 可沿同一请求转现场
+                  <ArrowRight size={17} aria-hidden="true" />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {screenId === "WL-DSP01" && currentQueueItems.length > 5 ? (
         <Button variant="secondary" onClick={() => onNavigate("WL-DSP03")}>
           查看全部 {queue?.counts.all} 个待分诊请求
@@ -821,6 +951,7 @@ type DispatchDetailProps = {
   decision: "remote" | "onsite" | "reject";
   rejectionReason: (typeof rejectionReasons)[number][0];
   rejectionDetail: string;
+  onsiteFallbackReason: string;
   severityChanged: boolean;
   priorityChanged: boolean;
   onBack: () => void;
@@ -833,8 +964,10 @@ type DispatchDetailProps = {
   onDecision: (value: DispatchDetailProps["decision"]) => void;
   onRejectionReason: (value: DispatchDetailProps["rejectionReason"]) => void;
   onRejectionDetail: (value: string) => void;
+  onOnsiteFallbackReason: (value: string) => void;
   onSubmitFirstResponse: () => void;
   onSubmitTriage: () => void;
+  onSubmitOnsiteFallback: () => void;
 };
 
 function DispatchDetail(props: DispatchDetailProps) {
@@ -867,20 +1000,26 @@ function DispatchDetail(props: DispatchDetailProps) {
         "履约结果",
         detail.triageSupersession
           ? "安全现场路径"
-          : detail.fulfillmentResult?.type === "provider_rejected"
-            ? "服务商已拒绝"
-            : detail.triageDecision?.decision === "remote"
-              ? "远程路径"
-              : detail.triageDecision?.decision === "onsite"
-                ? "现场路径"
-                : "待决定",
+          : detail.remoteOnsiteFallback
+            ? "现场履约"
+            : detail.fulfillmentResult?.type === "provider_rejected"
+              ? "服务商已拒绝"
+              : detail.triageDecision?.decision === "remote"
+                ? "远程路径"
+                : detail.triageDecision?.decision === "onsite"
+                  ? "现场路径"
+                  : "待决定",
         "与请求状态分开",
       ],
       [
         "客户确认",
         detail.customerConfirmation?.result === "not_applicable"
           ? "不适用"
-          : "尚未开始",
+          : detail.customerConfirmation?.result === "accepted"
+            ? "已确认恢复"
+            : detail.remoteOnsiteFallback
+              ? "远程确认已关闭"
+              : "尚未开始",
         "独立状态",
       ],
     ],
@@ -1222,6 +1361,80 @@ function DispatchDetail(props: DispatchDetailProps) {
                   )}
                   {detail.workOrder ? ` · ${detail.workOrder.reference}` : ""}
                 </small>
+              </div>
+            ) : detail.remoteOnsiteFallback ? (
+              <div className="dispatch-decision-result">
+                <Wrench size={26} weight="duotone" aria-hidden />
+                <strong>已沿同一请求转入现场履约</strong>
+                <p>{detail.remoteOnsiteFallback.reason}</p>
+                <small>
+                  {formatServiceRequestDate(
+                    detail.remoteOnsiteFallback.transitionedAt,
+                  )}
+                  {detail.workOrder ? ` · ${detail.workOrder.reference}` : ""}
+                </small>
+              </div>
+            ) : detail.triageDecision?.decision === "remote" &&
+              detail.remoteServiceRecords.length > 0 &&
+              detail.customerConfirmation?.result !== "accepted" ? (
+              <div className="dispatch-command-form">
+                <div className="dispatch-first-response-fact">
+                  <Headset size={19} aria-hidden />
+                  <span>
+                    <strong>
+                      远程记录 v{detail.remoteServiceRecords.at(-1)?.version}{" "}
+                      已提交
+                    </strong>
+                    <small>
+                      客户尚未确认恢复；如远程路径无法闭环，可沿原请求转现场。
+                    </small>
+                  </span>
+                </div>
+                <label>
+                  <span>转现场事实原因</span>
+                  <textarea
+                    id="dispatch-onsite-fallback-reason"
+                    rows={4}
+                    maxLength={600}
+                    value={props.onsiteFallbackReason}
+                    aria-invalid={
+                      props.fieldError?.field === "onsiteFallbackReason"
+                    }
+                    aria-describedby={
+                      props.fieldError?.field === "onsiteFallbackReason"
+                        ? "dispatch-onsite-fallback-reason-error"
+                        : "dispatch-onsite-fallback-reason-help"
+                    }
+                    onChange={(event) =>
+                      props.onOnsiteFallbackReason(event.target.value)
+                    }
+                  />
+                  <small id="dispatch-onsite-fallback-reason-help">
+                    创建一张现场工单；保留同一服务请求、权益快照与远程记录。
+                  </small>
+                  {props.fieldError?.field === "onsiteFallbackReason" ? (
+                    <small
+                      className="dispatch-field-error"
+                      id="dispatch-onsite-fallback-reason-error"
+                    >
+                      {props.fieldError.message}
+                    </small>
+                  ) : null}
+                </label>
+                <Button
+                  disabled={props.submitting}
+                  onClick={props.onSubmitOnsiteFallback}
+                >
+                  {props.submitting ? (
+                    <SpinnerGap
+                      className="service-request-spinner"
+                      aria-hidden
+                    />
+                  ) : (
+                    <Wrench aria-hidden />
+                  )}
+                  转入现场服务
+                </Button>
               </div>
             ) : detail.triageDecision ? (
               <div className="dispatch-decision-result">

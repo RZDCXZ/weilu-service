@@ -75,7 +75,7 @@ export function readDispatchServiceRequest(
 function dispatchCommand<T>(
   sandbox: SandboxResponse,
   requestId: string,
-  command: "first-response" | "triage",
+  command: "first-response" | "triage" | "onsite-fallback",
   input: Record<string, unknown>,
   fallbackError: string,
   fallbackMessage: string,
@@ -145,5 +145,24 @@ export function decideDispatchTriage(
     input,
     "dispatch_triage_failed",
     "分诊决定暂时无法提交，请安全重试",
+  );
+}
+
+export function moveRemoteServiceOnsite(
+  sandbox: SandboxResponse,
+  requestId: string,
+  input: {
+    idempotencyKey: string;
+    expectedVersion: number;
+    reason: string;
+  },
+) {
+  return dispatchCommand<DispatchServiceRequestCommandResult>(
+    sandbox,
+    requestId,
+    "onsite-fallback",
+    input,
+    "remote_onsite_fallback_failed",
+    "暂时无法转入现场服务，请安全重试",
   );
 }

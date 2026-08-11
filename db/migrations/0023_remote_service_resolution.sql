@@ -151,6 +151,7 @@ set search_path = app, pg_temp
 as $$
 declare
   v_required_skill text;
+  v_device_status text;
   v_engineer app.survey_engineers%rowtype;
 begin
   if new.decision <> 'remote' then
@@ -171,14 +172,20 @@ begin
   select case device.product_model
       when 'MC-AC7' then 'ac-7kw'
       else null
-    end
-  into v_required_skill
+    end, device.status
+  into v_required_skill, v_device_status
   from app.service_requests request
   join app.installation_devices device
     on device.sandbox_id = request.sandbox_id
    and device.id = request.device_id
   where request.sandbox_id = new.sandbox_id
-    and request.id = new.request_id;
+    and request.id = new.request_id
+  for update of device;
+
+  if not found or v_device_status <> 'active' then
+    raise exception using errcode = 'P0001',
+      message = 'WEILU_REMOTE_ONSITE_TEST_REQUIRED';
+  end if;
 
   if v_required_skill is null then
     raise exception using errcode = 'P0001',
@@ -361,6 +368,10 @@ begin
       join app.service_requests request
         on request.sandbox_id = assignment.sandbox_id
        and request.id = assignment.request_id
+      join app.survey_engineer_skills skill
+        on skill.sandbox_id = assignment.sandbox_id
+       and skill.engineer_key = assignment.engineer_key
+       and skill.skill_key = assignment.required_skill
       where assignment.sandbox_id = p_sandbox_id
         and assignment.engineer_key = v_engineer_key
         and request.status in ('in_progress', 'resolved')
@@ -438,6 +449,11 @@ begin
     'correctionOfRecordId', p_correction_of_record_id,
     'correctionReason', nullif(btrim(p_correction_reason), '')
   );
+  perform pg_advisory_xact_lock(hashtextextended(
+    p_sandbox_id::text || ':service-request-command:'
+      || p_idempotency_key::text,
+    0
+  ));
   select command.* into v_existing_command
   from app.service_request_command_records command
   where command.sandbox_id = p_sandbox_id
@@ -465,6 +481,16 @@ begin
   if v_request.state_version <> p_expected_version then
     raise exception using errcode = 'P0001',
       message = 'WEILU_SERVICE_REQUEST_VERSION_MISMATCH';
+  end if;
+  perform device.id
+  from app.installation_devices device
+  where device.sandbox_id = p_sandbox_id
+    and device.id = v_request.device_id
+    and device.status = 'active'
+  for update;
+  if not found then
+    raise exception using errcode = 'P0001',
+      message = 'WEILU_REMOTE_SERVICE_PATH_INVALID';
   end if;
   if v_request.status <> 'in_progress'
     or v_request.severity = 'safety_hazard'
@@ -855,6 +881,11 @@ begin
     'remoteRecordId', p_remote_record_id,
     'expectedRecordVersion', p_expected_record_version
   );
+  perform pg_advisory_xact_lock(hashtextextended(
+    p_sandbox_id::text || ':service-request-command:'
+      || p_idempotency_key::text,
+    0
+  ));
   select command.* into v_existing_command
   from app.service_request_command_records command
   where command.sandbox_id = p_sandbox_id
@@ -884,6 +915,16 @@ begin
   if v_request.state_version <> p_expected_version then
     raise exception using errcode = 'P0001',
       message = 'WEILU_SERVICE_REQUEST_VERSION_MISMATCH';
+  end if;
+  perform device.id
+  from app.installation_devices device
+  where device.sandbox_id = p_sandbox_id
+    and device.id = v_request.device_id
+    and device.status = 'active'
+  for update;
+  if not found then
+    raise exception using errcode = 'P0001',
+      message = 'WEILU_REMOTE_SERVICE_PATH_INVALID';
   end if;
   if v_request.status <> 'in_progress'
     or v_request.severity = 'safety_hazard'
@@ -944,13 +985,13 @@ begin
     p_sandbox_id, p_request_id, v_confirmation.id, v_record.id, p_now
   );
   update app.service_sla_cycles cycle
-  set restoration_stopped_at = case when cycle.restoration_result is null
-        then p_now else cycle.restoration_stopped_at end,
-      restoration_result = case when cycle.restoration_result is null
-        then case when p_now < cycle.restoration_due_at then 'met' else 'breached' end
-        else cycle.restoration_result end
+  set restoration_stopped_at = p_now,
+      restoration_result = case when p_now < cycle.restoration_due_at
+        then 'met' else 'breached' end
   where cycle.sandbox_id = p_sandbox_id
     and cycle.request_id = p_request_id
+    and cycle.restoration_due_at is not null
+    and cycle.restoration_result is null
     and cycle.cycle_number = (
       select max(latest.cycle_number)
       from app.service_sla_cycles latest
@@ -1052,6 +1093,73 @@ create trigger service_request_remote_onsite_fallbacks_immutable
 before update or delete on app.service_request_remote_onsite_fallbacks
 for each row execute function app.protect_remote_service_fact();
 
+create function app.remote_onsite_fallback_json(
+  p_sandbox_id uuid,
+  p_request_id uuid
+)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = app, pg_temp
+as $$
+  select case when fallback.id is null then null else jsonb_build_object(
+    'id', fallback.id,
+    'workOrderId', fallback.work_order_id,
+    'reason', fallback.reason,
+    'transitionedBy', fallback.transitioned_by_snapshot,
+    'transitionedAt', fallback.transitioned_at,
+    'immutable', true
+  ) end
+  from (select 1) anchor
+  left join app.service_request_remote_onsite_fallbacks fallback
+    on fallback.sandbox_id = p_sandbox_id
+   and fallback.request_id = p_request_id
+$$;
+
+alter function app.service_request_outcome_detail_json(uuid, uuid)
+  rename to service_request_outcome_detail_json_v3;
+
+create function app.service_request_outcome_detail_json(
+  p_sandbox_id uuid,
+  p_request_id uuid
+)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = app, pg_temp
+as $$
+  select app.service_request_outcome_detail_json_v3(
+    p_sandbox_id, p_request_id
+  ) || jsonb_build_object(
+    'remoteOnsiteFallback', app.remote_onsite_fallback_json(
+      p_sandbox_id, p_request_id
+    )
+  )
+$$;
+
+create or replace function app.engineer_remote_service_detail_json(
+  p_sandbox_id uuid,
+  p_request_id uuid
+)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = app, pg_temp
+as $$
+  select app.service_request_outcome_detail_json(p_sandbox_id, p_request_id)
+    || jsonb_build_object(
+      'remoteAssignment', app.remote_service_assignment_json(
+        p_sandbox_id, p_request_id
+      ),
+      'remoteServiceRecords', app.remote_service_records_json(
+        p_sandbox_id, p_request_id, true
+      )
+    )
+$$;
+
 alter function app.dispatch_service_request_detail_json(uuid, uuid)
   rename to dispatch_service_request_detail_json_v2;
 
@@ -1074,21 +1182,71 @@ as $$
       'remoteServiceRecords', app.remote_service_records_json(
         p_sandbox_id, p_request_id, true
       ),
-      'remoteOnsiteFallback', case when fallback.id is null then null else
-        jsonb_build_object(
-          'id', fallback.id,
-          'workOrderId', fallback.work_order_id,
-          'reason', fallback.reason,
-          'transitionedBy', fallback.transitioned_by_snapshot,
-          'transitionedAt', fallback.transitioned_at,
-          'immutable', true
-        )
-      end
+      'remoteOnsiteFallback', app.remote_onsite_fallback_json(
+        p_sandbox_id, p_request_id
+      )
     )
-  from (select 1) anchor
-  left join app.service_request_remote_onsite_fallbacks fallback
-    on fallback.sandbox_id = p_sandbox_id
-   and fallback.request_id = p_request_id
+$$;
+
+alter function app.list_dispatch_triage_queue(uuid, text, text, timestamptz)
+  rename to list_dispatch_triage_queue_v2;
+
+create function app.list_dispatch_triage_queue(
+  p_sandbox_id uuid,
+  p_session_token_hash text,
+  p_filter text,
+  p_as_of timestamptz
+)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = app, pg_temp
+as $$
+declare
+  v_result jsonb;
+  v_remote_followups jsonb;
+begin
+  v_result := app.list_dispatch_triage_queue_v2(
+    p_sandbox_id, p_session_token_hash, p_filter, p_as_of
+  );
+  select coalesce(jsonb_agg(
+    app.dispatch_service_request_detail_json(request.sandbox_id, request.id)
+    order by request.accepted_at, request.id
+  ), '[]'::jsonb)
+  into v_remote_followups
+  from app.service_requests request
+  where request.sandbox_id = p_sandbox_id
+    and request.status = 'in_progress'
+    and exists (
+      select 1
+      from app.service_request_triage_decisions decision
+      where decision.sandbox_id = request.sandbox_id
+        and decision.request_id = request.id
+        and decision.decision = 'remote'
+    )
+    and exists (
+      select 1
+      from app.service_request_remote_records record
+      where record.sandbox_id = request.sandbox_id
+        and record.request_id = request.id
+    )
+    and not exists (
+      select 1
+      from app.service_request_remote_confirmations confirmation
+      where confirmation.sandbox_id = request.sandbox_id
+        and confirmation.request_id = request.id
+    )
+    and not exists (
+      select 1
+      from app.service_request_remote_onsite_fallbacks fallback
+      where fallback.sandbox_id = request.sandbox_id
+        and fallback.request_id = request.id
+    );
+  return v_result || jsonb_build_object(
+    'remoteFollowups', v_remote_followups
+  );
+end
 $$;
 
 create function app.move_remote_service_request_onsite(
@@ -1154,6 +1312,11 @@ begin
     'expectedVersion', p_expected_version,
     'reason', btrim(p_reason)
   );
+  perform pg_advisory_xact_lock(hashtextextended(
+    p_sandbox_id::text || ':service-request-command:'
+      || p_idempotency_key::text,
+    0
+  ));
   select command.* into v_existing_command
   from app.service_request_command_records command
   where command.sandbox_id = p_sandbox_id
@@ -1301,6 +1464,18 @@ $$;
 
 revoke all on function app.dispatch_service_request_detail_json_v2(uuid, uuid)
   from public;
+revoke all on function app.service_request_outcome_detail_json_v3(uuid, uuid)
+  from public;
+revoke all on function app.service_request_outcome_detail_json(uuid, uuid)
+  from public;
+revoke all on function app.remote_onsite_fallback_json(uuid, uuid)
+  from public;
+revoke all on function app.list_dispatch_triage_queue_v2(
+  uuid, text, text, timestamptz
+) from public;
+revoke all on function app.list_dispatch_triage_queue(
+  uuid, text, text, timestamptz
+) from public;
 revoke all on function app.dispatch_service_request_detail_json(uuid, uuid)
   from public;
 revoke all on function app.move_remote_service_request_onsite(
@@ -1308,6 +1483,15 @@ revoke all on function app.move_remote_service_request_onsite(
 ) from public;
 grant execute on function app.dispatch_service_request_detail_json(uuid, uuid)
   to weilu_app;
+grant execute on function app.service_request_outcome_detail_json(uuid, uuid)
+  to weilu_app;
+grant execute on function app.remote_onsite_fallback_json(uuid, uuid)
+  to weilu_app;
+grant execute on function app.engineer_remote_service_detail_json(uuid, uuid)
+  to weilu_app;
+grant execute on function app.list_dispatch_triage_queue(
+  uuid, text, text, timestamptz
+) to weilu_app;
 grant execute on function app.move_remote_service_request_onsite(
   uuid, text, integer, uuid, uuid, integer, text, timestamptz
 ) to weilu_app;

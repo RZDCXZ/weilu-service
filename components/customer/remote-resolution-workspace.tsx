@@ -8,6 +8,7 @@ import {
   Headset,
   Info,
   SpinnerGap,
+  Wrench,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -65,7 +66,13 @@ export function CustomerRemoteResolutionWorkspace({
           requests.find(
             (request) =>
               request.remoteServiceRecords.length > 0 &&
-              !request.customerConfirmation,
+              !request.customerConfirmation &&
+              !request.remoteOnsiteFallback,
+          ) ??
+          requests.find(
+            (request) =>
+              request.remoteServiceRecords.length > 0 &&
+              Boolean(request.remoteOnsiteFallback),
           ) ??
           requests.find((request) => request.remoteServiceRecords.length > 0)
         );
@@ -90,6 +97,7 @@ export function CustomerRemoteResolutionWorkspace({
 
   const record = detail ? latestRecord(detail) : undefined;
   const confirmed = detail?.customerConfirmation?.result === "accepted";
+  const movedOnsite = Boolean(detail?.remoteOnsiteFallback);
 
   async function confirmRestored() {
     if (!detail || !record) return;
@@ -183,13 +191,19 @@ export function CustomerRemoteResolutionWorkspace({
       <header className="remote-page-header remote-customer-header">
         <div>
           <span className="eyebrow">WL-CUS08 · 客户恢复确认</span>
-          <h1>{confirmed ? "功能已确认恢复" : "请确认设备是否恢复"}</h1>
+          <h1>
+            {confirmed
+              ? "功能已确认恢复"
+              : movedOnsite
+                ? "已转入现场服务"
+                : "请确认设备是否恢复"}
+          </h1>
           <p>
             {detail.request.reference} · {detail.device.productModel}
           </p>
         </div>
-        <Badge tone={confirmed ? "success" : "accent"}>
-          {confirmed ? "已完成" : "等待你的确认"}
+        <Badge tone={confirmed || movedOnsite ? "success" : "accent"}>
+          {confirmed ? "已完成" : movedOnsite ? "现场履约中" : "等待你的确认"}
         </Badge>
       </header>
 
@@ -202,6 +216,19 @@ export function CustomerRemoteResolutionWorkspace({
       {error ? (
         <div className="remote-alert is-error" role="alert">
           {error.message}
+        </div>
+      ) : null}
+
+      {detail.remoteOnsiteFallback ? (
+        <div className="remote-confirmed-banner remote-onsite-banner">
+          <Wrench size={24} weight="duotone" aria-hidden="true" />
+          <div>
+            <strong>远程确认已关闭，沿同一请求转入现场服务</strong>
+            <span>
+              {detail.remoteOnsiteFallback.reason} ·
+              工单已创建，原远程记录继续保留。
+            </span>
+          </div>
         </div>
       ) : null}
 
@@ -243,18 +270,55 @@ export function CustomerRemoteResolutionWorkspace({
           </div>
         </section>
 
-        <section className="remote-consequence-card">
-          <Info size={22} weight="duotone" aria-hidden="true" />
-          <div>
-            <span className="eyebrow">确认会发生什么</span>
-            <h2>确认后，才完成远程解决</h2>
-            <ul>
-              <li>形成“远程解决”履约结果，不创建现场工单。</li>
-              <li>停止恢复时限计时，并将本服务请求标记为已解决。</li>
-              <li>不会删除或改写工程师已经提交的服务记录。</li>
-            </ul>
-          </div>
-        </section>
+        {detail.remoteServiceRecords.length > 1 ? (
+          <section className="remote-customer-card">
+            <div className="remote-section-heading">
+              <div>
+                <span className="eyebrow">公开版本台账</span>
+                <h2>全部客户可见记录</h2>
+              </div>
+              <Badge tone="neutral">
+                {detail.remoteServiceRecords.length} 版
+              </Badge>
+            </div>
+            <ol className="remote-version-list remote-customer-version-list">
+              {detail.remoteServiceRecords.map((version) => (
+                <li key={version.id}>
+                  <div>
+                    <strong>v{version.version}</strong>
+                    <Badge
+                      tone={version.id === record.id ? "success" : "neutral"}
+                    >
+                      {version.id === record.id ? "当前版本" : "历史版本"}
+                    </Badge>
+                  </div>
+                  <small>{formatServiceRequestDate(version.submittedAt)}</small>
+                  <p>{version.customerFeedback}</p>
+                  {version.correctionReason ? (
+                    <p className="remote-correction-reason">
+                      更正原因：{version.correctionReason}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
+
+        {!movedOnsite ? (
+          <section className="remote-consequence-card">
+            <Info size={22} weight="duotone" aria-hidden="true" />
+            <div>
+              <span className="eyebrow">确认会发生什么</span>
+              <h2>确认后，才完成远程解决</h2>
+              <ul>
+                <li>形成“远程解决”履约结果，不创建现场工单。</li>
+                <li>停止恢复时限计时，并将本服务请求标记为已解决。</li>
+                <li>不会删除或改写工程师已经提交的服务记录。</li>
+              </ul>
+            </div>
+          </section>
+        ) : null}
 
         <section
           className="remote-result-dimensions"
@@ -265,16 +329,20 @@ export function CustomerRemoteResolutionWorkspace({
             <strong>
               {detail.fulfillmentResult?.type === "remote_resolution"
                 ? "远程解决"
-                : "等待确认"}
+                : movedOnsite
+                  ? "现场履约中"
+                  : "等待确认"}
             </strong>
           </article>
           <article>
             <small>客户恢复确认</small>
-            <strong>{confirmed ? "已确认恢复" : "尚未确认"}</strong>
+            <strong>
+              {confirmed ? "已确认恢复" : movedOnsite ? "已关闭" : "尚未确认"}
+            </strong>
           </article>
         </section>
 
-        {!confirmed ? (
+        {!confirmed && !movedOnsite ? (
           <div className="remote-customer-action">
             <label className="remote-confirm-check">
               <input
@@ -304,7 +372,7 @@ export function CustomerRemoteResolutionWorkspace({
               如果功能未恢复，请不要确认；调度会在同一请求下转入现场服务。
             </small>
           </div>
-        ) : (
+        ) : confirmed ? (
           <div className="remote-confirmed-banner">
             <CheckCircle size={24} weight="fill" aria-hidden="true" />
             <div>
@@ -312,7 +380,7 @@ export function CustomerRemoteResolutionWorkspace({
               <span>恢复 SLA 已停止，服务请求已解决。</span>
             </div>
           </div>
-        )}
+        ) : null}
       </div>
     </section>
   );

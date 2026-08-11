@@ -10800,6 +10800,71 @@ small {
   font-weight: 780;
 }
 
+.dispatch-remote-followups {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--clay);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.dispatch-remote-followups > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 16px;
+}
+
+.dispatch-remote-followups h2 {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+
+.dispatch-remote-followups > div > button {
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 13px 16px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.dispatch-remote-followups > div > button:last-child {
+  border-bottom: 0;
+}
+
+.dispatch-remote-followups > div > button:hover,
+.dispatch-remote-followups > div > button:focus-visible {
+  background: #fff9f1;
+}
+
+.dispatch-remote-followups > div > button > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.dispatch-remote-followups > div > button > span:last-child {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  color: var(--clay-dark);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.dispatch-remote-followups small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .dispatch-triage-loading,
 .dispatch-triage-empty {
   display: grid;
@@ -11384,6 +11449,11 @@ small {
   .dispatch-sla-pair article:last-child {
     border-bottom: 0;
   }
+
+  .dispatch-remote-followups > div > button {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 
 .remote-workspace,
@@ -11776,6 +11846,16 @@ small {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.remote-customer-version-list {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.remote-onsite-banner {
+  margin-bottom: 16px;
+  border-left: 3px solid var(--clay);
 }
 
 .remote-version-list > li {

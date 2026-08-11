@@ -2123,12 +2123,6 @@ function normalizeDispatchServiceRequestDetail(
           supersededAt: iso(detail.triageSupersession.supersededAt),
         }
       : null,
-    remoteOnsiteFallback: detail.remoteOnsiteFallback
-      ? {
-          ...detail.remoteOnsiteFallback,
-          transitionedAt: iso(detail.remoteOnsiteFallback.transitionedAt),
-        }
-      : null,
   };
 }
 
@@ -2149,9 +2143,16 @@ export function dispatchTriageQueueFromResult(
 ): DispatchTriageQueue {
   const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
   if (!row || row.payload === null) throw new ServiceRequestNotFoundError();
-  return jsonValue<DispatchTriageQueue>(
+  const queue = jsonValue<DispatchTriageQueue>(
     row.payload as string | DispatchTriageQueue,
   );
+  return {
+    ...queue,
+    asOf: iso(queue.asOf),
+    remoteFollowups: (queue.remoteFollowups ?? []).map(
+      normalizeDispatchServiceRequestDetail,
+    ),
+  };
 }
 
 export function dispatchServiceRequestCommandFromResult(
@@ -2299,6 +2300,12 @@ function normalizeServiceRequestDetail(
       ...record,
       submittedAt: iso(record.submittedAt),
     })),
+    remoteOnsiteFallback: detail.remoteOnsiteFallback
+      ? {
+          ...detail.remoteOnsiteFallback,
+          transitionedAt: iso(detail.remoteOnsiteFallback.transitionedAt),
+        }
+      : null,
     fulfillmentResult: detail.fulfillmentResult
       ? {
           ...detail.fulfillmentResult,

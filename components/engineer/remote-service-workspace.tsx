@@ -11,6 +11,7 @@ import {
   ShieldWarning,
   SpinnerGap,
   Trash,
+  Wrench,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -72,6 +73,7 @@ function latestRecord(detail: EngineerRemoteServiceRequestDetail) {
 }
 
 function stateLabel(detail: EngineerRemoteServiceRequestDetail) {
+  if (detail.remoteOnsiteFallback) return "已转现场服务";
   if (detail.customerConfirmation?.result === "accepted")
     return "客户已确认恢复";
   if (detail.remoteServiceRecords.length > 0) return "等待客户恢复确认";
@@ -128,7 +130,9 @@ export function EngineerRemoteServiceWorkspace({
     (item) => item.request.id === selectedRequestId,
   );
   const submittedRecord = detail ? latestRecord(detail) : undefined;
-  const finalState = Boolean(detail?.customerConfirmation);
+  const finalState = Boolean(
+    detail?.customerConfirmation || detail?.remoteOnsiteFallback,
+  );
   const recordLocked = Boolean(submittedRecord && !draft.correctionOfRecordId);
 
   function patchStep(index: number, patch: Partial<RemoteServiceGuidanceStep>) {
@@ -323,7 +327,9 @@ export function EngineerRemoteServiceWorkspace({
           <strong>
             {detail.customerConfirmation?.result === "accepted"
               ? "已确认"
-              : "未确认"}
+              : detail.remoteOnsiteFallback
+                ? "已关闭"
+                : "未确认"}
           </strong>
         </article>
         <article>
@@ -331,7 +337,9 @@ export function EngineerRemoteServiceWorkspace({
           <strong>
             {detail.fulfillmentResult?.type === "remote_resolution"
               ? "远程解决"
-              : "尚未形成"}
+              : detail.remoteOnsiteFallback
+                ? "现场履约"
+                : "尚未形成"}
           </strong>
         </article>
       </div>
@@ -345,6 +353,12 @@ export function EngineerRemoteServiceWorkspace({
       {error ? (
         <div className="remote-alert is-error" role="alert">
           {error.message}
+        </div>
+      ) : null}
+      {detail.remoteOnsiteFallback ? (
+        <div className="remote-alert is-success" role="status">
+          <Wrench size={20} weight="duotone" aria-hidden="true" />
+          已沿同一服务请求转入现场履约：{detail.remoteOnsiteFallback.reason}
         </div>
       ) : null}
 
@@ -363,7 +377,9 @@ export function EngineerRemoteServiceWorkspace({
               <p>
                 原记录不可直接修改；客户恢复确认仍是独立事实。
                 {finalState
-                  ? "当前请求已形成最终远程解决结果。"
+                  ? detail.remoteOnsiteFallback
+                    ? "当前请求已转入现场履约，远程记录只读保留。"
+                    : "当前请求已形成最终远程解决结果。"
                   : "如需修正，请从当前版本创建追加更正。"}
               </p>
               {!finalState ? (

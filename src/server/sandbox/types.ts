@@ -1053,6 +1053,18 @@ export type ServiceRequestDetail = {
     submittedAt: string;
     immutable: true;
   }>;
+  remoteOnsiteFallback: {
+    id: string;
+    workOrderId: string;
+    reason: string;
+    transitionedBy: {
+      identityKey: "dispatch";
+      displayName: string;
+      role: string;
+    };
+    transitionedAt: string;
+    immutable: true;
+  } | null;
   fulfillmentResult:
     | {
         type: "customer_cancelled";
@@ -1169,18 +1181,6 @@ export type DispatchServiceRequestDetail = ServiceRequestDetail & {
     supersededAt: string;
     immutable: true;
   } | null;
-  remoteOnsiteFallback: {
-    id: string;
-    workOrderId: string;
-    reason: string;
-    transitionedBy: {
-      identityKey: "dispatch";
-      displayName: string;
-      role: string;
-    };
-    transitionedAt: string;
-    immutable: true;
-  } | null;
 };
 
 export type DispatchServiceRequestCommandResult =
@@ -1253,6 +1253,7 @@ export type DispatchTriageQueue = {
       triage: boolean;
     };
   }>;
+  remoteFollowups: DispatchServiceRequestDetail[];
 };
 
 export type AssistedServiceRequestOptions = {
