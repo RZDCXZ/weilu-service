@@ -391,10 +391,18 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
       deviceId: device.id,
       symptoms: ["burning_smell", "charging_stopped"],
       description: "随后闻到明显焦味，已经停止使用并远离设备。",
-      attachments: [],
+      attachments: [
+        {
+          name: "后续焦味现场.png",
+          mediaType: "image/png",
+          sizeBytes: Buffer.from(tinyPngBase64, "base64").byteLength,
+          contentBase64: tinyPngBase64,
+        },
+      ],
     });
     expect(safety.status).toBe(200);
-    await expect(safety.json()).resolves.toMatchObject({
+    const safetyResult = await safety.json();
+    expect(safetyResult).toMatchObject({
       existingActiveRequest: true,
       request: {
         id: ordinaryResult.request.id,
@@ -402,22 +410,32 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
         priority: "emergency",
         stateVersion: 2,
         description: "设备停止充电，现场暂未发现明显异味。",
+        attachments: [],
       },
       safetySupplement: {
         previousSeverity: "unavailable",
         description: "随后闻到明显焦味，已经停止使用并远离设备。",
+        attachments: [
+          expect.objectContaining({
+            name: "后续焦味现场.png",
+            immutable: true,
+          }),
+        ],
         immutable: true,
       },
       device: { status: "inactive_pending_inspection" },
       safetyHazard: { status: "open" },
       workOrder: { emergency: true },
       sla: {
-        cycleNumber: 2,
-        responseTargetMinutes: 15,
-        restorationTargetMinutes: 480,
-        appliedCalendarVersion: "safety-24x7-v1",
+        cycleNumber: 1,
+        responseTargetMinutes: ordinaryResult.sla.responseTargetMinutes,
+        restorationTargetMinutes: ordinaryResult.sla.restorationTargetMinutes,
+        appliedCalendarVersion: ordinaryResult.sla.appliedCalendarVersion,
       },
     });
+    expect(safetyResult.supplements[0].attachments).toEqual(
+      safetyResult.safetySupplement.attachments,
+    );
 
     const facts = await fixture.adminPool.query<{
       requests: string;
@@ -458,13 +476,980 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
         restoration_target_minutes: 480,
         applied_calendar_version: "priority-v1",
       },
-      {
-        cycle_number: 2,
-        response_target_minutes: 15,
-        restoration_target_minutes: 480,
-        applied_calendar_version: "safety-24x7-v1",
-      },
     ]);
+    const audit = await fixture.adminPool.query<{
+      after_snapshot: Record<string, unknown>;
+      supervisor_body: string;
+    }>(
+      `select audit.after_snapshot,
+         (select notification.body
+          from app.service_notification_outbox notification
+          where notification.sandbox_id = audit.sandbox_id
+            and notification.request_id = audit.request_id
+            and notification.event_key = 'safety-hazard-accepted'
+            and notification.recipient_identity_key = 'supervisor')
+           as supervisor_body
+       from app.service_request_audit_events audit
+       where audit.sandbox_id = $1
+         and audit.request_id = $2
+         and audit.action_key = 'escalate-safety'`,
+      [session.sandboxId, ordinaryResult.request.id],
+    );
+    expect(audit.rows[0].after_snapshot).toEqual({
+      requestId: ordinaryResult.request.id,
+      stateVersion: 2,
+      supplementVersion: 1,
+      severityBefore: "unavailable",
+      severityAfter: "safety_hazard",
+    });
+    expect(audit.rows[0].supervisor_body).toContain("原受理 SLA 承诺保持不变");
+  });
+
+  it("客户补充形成新版本并保留原始报告、提交来源与客户可见证据", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const device = workspace.devices[0];
+    const original = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: device.id,
+      symptoms: ["intermittent_charging"],
+      description: "原始报告：充电过程偶尔中断，重新连接后可以继续。",
+      attachments: [],
+    });
+    expect(original.status).toBe(201);
+    const originalResult = await original.json();
+
+    const supplement = await jsonCommand(
+      session,
+      `/api/service-requests/${originalResult.request.id}/supplements`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: originalResult.request.stateVersion,
+        symptoms: ["unusual_noise"],
+        description: "补充报告：今天再次中断时听到持续异响，已停止继续尝试。",
+        attachments: [
+          {
+            name: "补充异响现场.png",
+            mediaType: "image/png",
+            sizeBytes: Buffer.from(tinyPngBase64, "base64").byteLength,
+            contentBase64: tinyPngBase64,
+          },
+        ],
+      },
+    );
+
+    expect(supplement.status).toBe(200);
+    const result = await supplement.json();
+    expect(result).toMatchObject({
+      replayed: false,
+      request: {
+        id: originalResult.request.id,
+        stateVersion: 2,
+        symptoms: ["intermittent_charging"],
+        description: "原始报告：充电过程偶尔中断，重新连接后可以继续。",
+      },
+      supplements: [
+        {
+          version: 1,
+          source: "customer_portal",
+          symptoms: ["unusual_noise"],
+          description: "补充报告：今天再次中断时听到持续异响，已停止继续尝试。",
+          submittedBy: {
+            identityKey: "customer_operator",
+            displayName: "唐唯",
+          },
+          attachments: [
+            expect.objectContaining({
+              name: "补充异响现场.png",
+              visibility: "private",
+              immutable: true,
+            }),
+          ],
+          immutable: true,
+        },
+      ],
+    });
+    expect(result.request.attachments).toEqual([]);
+    expect(result.request.description).toBe(originalResult.request.description);
+
+    const attachment = await fetch(
+      `${apiServer.baseUrl}${result.supplements[0].attachments[0].downloadUrl}`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(attachment.status).toBe(200);
+  });
+
+  it("客户补充命令拒绝陈旧版本，并安全回放相同键、拒绝同键异载荷", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const original = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: workspace.devices[0].id,
+      symptoms: ["intermittent_charging"],
+      description: "设备偶发中断，先保留原始报告。",
+      attachments: [],
+    });
+    const originalResult = await original.json();
+    const path = `/api/service-requests/${originalResult.request.id}/supplements`;
+    const stale = await jsonCommand(session, path, {
+      idempotencyKey: randomUUID(),
+      expectedVersion: 99,
+      symptoms: ["unusual_noise"],
+      description: "这条补充使用了陈旧版本。",
+      attachments: [],
+    });
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      error: "service_request_changed",
+    });
+
+    const idempotencyKey = randomUUID();
+    const payload = {
+      idempotencyKey,
+      expectedVersion: originalResult.request.stateVersion,
+      symptoms: ["unusual_noise"],
+      description: "补充记录持续异响，等待进一步检查。",
+      attachments: [],
+    };
+    const first = await jsonCommand(session, path, payload);
+    const replay = await jsonCommand(session, path, payload);
+    const mismatch = await jsonCommand(session, path, {
+      ...payload,
+      description: "复用相同幂等键但修改了说明。",
+    });
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      request: { id: originalResult.request.id, stateVersion: 2 },
+      supplements: [{ version: 1 }],
+    });
+    expect(mismatch.status).toBe(409);
+    await expect(mismatch.json()).resolves.toMatchObject({
+      error: "idempotency_payload_mismatch",
+    });
+
+    const persisted = await fixture.adminPool.query<{
+      supplements: string;
+      after_snapshot: Record<string, unknown>;
+    }>(
+      `select
+         (select count(*)::text
+          from app.service_request_supplements
+          where sandbox_id = $1 and request_id = $2) as supplements,
+         audit.after_snapshot
+       from app.service_request_audit_events audit
+       where audit.sandbox_id = $1
+         and audit.request_id = $2
+         and audit.action_key = 'supplement'`,
+      [session.sandboxId, originalResult.request.id],
+    );
+    expect(persisted.rows[0]).toMatchObject({
+      supplements: "1",
+      after_snapshot: {
+        requestId: originalResult.request.id,
+        stateVersion: 2,
+        supplementVersion: 1,
+        severityBefore: "degraded",
+        severityAfter: "degraded",
+      },
+    });
+    expect(JSON.stringify(persisted.rows[0].after_snapshot)).not.toMatch(
+      /phone|email|attachments/i,
+    );
+  });
+
+  it("客户补充安全症状会升级同一请求并且后续普通补充不能降级安全历史", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+    const device = workspace.devices[1];
+    const original = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: device.id,
+      symptoms: ["intermittent_charging"],
+      description: "充电时偶发中断，当前未观察到安全症状。",
+      attachments: [],
+    });
+    const originalResult = await original.json();
+
+    const escalation = await jsonCommand(
+      session,
+      `/api/service-requests/${originalResult.request.id}/supplements`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 1,
+        symptoms: ["burning_smell"],
+        description: "刚才再次尝试时闻到焦味，已立即停止使用并远离设备。",
+        attachments: [],
+      },
+    );
+    expect(escalation.status).toBe(200);
+    const escalated = await escalation.json();
+    expect(escalated).toMatchObject({
+      request: {
+        id: originalResult.request.id,
+        stateVersion: 2,
+        severity: "safety_hazard",
+        priority: "emergency",
+      },
+      device: { status: "inactive_pending_inspection" },
+      safetyHazard: { status: "open" },
+      workOrder: { emergency: true, status: "pending_dispatch" },
+      sla: {
+        cycleNumber: 1,
+        responseTargetMinutes: originalResult.sla.responseTargetMinutes,
+        restorationTargetMinutes: originalResult.sla.restorationTargetMinutes,
+        appliedCalendarVersion: originalResult.sla.appliedCalendarVersion,
+      },
+      supplements: [
+        {
+          version: 1,
+          severityBefore: "degraded",
+          severityAfter: "safety_hazard",
+        },
+      ],
+    });
+
+    const later = await jsonCommand(
+      session,
+      `/api/service-requests/${originalResult.request.id}/supplements`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 2,
+        symptoms: ["other"],
+        description: "补充现场已保持人员远离，等待服务团队安排检查。",
+        attachments: [],
+      },
+    );
+    expect(later.status).toBe(200);
+    await expect(later.json()).resolves.toMatchObject({
+      request: {
+        stateVersion: 3,
+        severity: "safety_hazard",
+        priority: "emergency",
+      },
+      device: { status: "inactive_pending_inspection" },
+      safetyHazard: { status: "open" },
+      workOrder: { emergency: true },
+      sla: {
+        cycleNumber: 1,
+        appliedCalendarVersion: originalResult.sla.appliedCalendarVersion,
+      },
+      supplements: [
+        { version: 1, severityAfter: "safety_hazard" },
+        {
+          version: 2,
+          severityBefore: "safety_hazard",
+          severityAfter: "safety_hazard",
+        },
+      ],
+    });
+    const cycles = await fixture.adminPool.query<{ count: string }>(
+      `select count(*)::text as count
+       from app.service_sla_cycles
+       where sandbox_id = $1 and request_id = $2`,
+      [session.sandboxId, originalResult.request.id],
+    );
+    expect(cycles.rows[0].count).toBe("1");
+  });
+
+  it("客户操作员提出取消意愿后立即停止尚未结束的 SLA 并在无现场责任时直接取消", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const accepted = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: workspace.devices[0].id,
+      symptoms: ["charging_stopped"],
+      description: "设备当前无法充电，先提交服务请求等待进一步安排。",
+      attachments: [],
+    });
+    const request = await accepted.json();
+
+    const path = `/api/service-requests/${request.request.id}/cancellation`;
+    const stale = await jsonCommand(session, path, {
+      idempotencyKey: randomUUID(),
+      expectedVersion: 99,
+      reason: "现场已经决定暂不继续本次服务，请停止当前安排。",
+    });
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      error: "service_request_changed",
+    });
+
+    const idempotencyKey = randomUUID();
+    const payload = {
+      idempotencyKey,
+      expectedVersion: request.request.stateVersion,
+      reason: "现场已经决定暂不继续本次服务，请停止当前安排。",
+    };
+    const cancelled = await jsonCommand(session, path, payload);
+
+    expect(cancelled.status).toBe(200);
+    await expect(cancelled.json()).resolves.toMatchObject({
+      replayed: false,
+      request: { status: "cancelled", stateVersion: 2 },
+      cancellation: {
+        status: "completed",
+        reason: "现场已经决定暂不继续本次服务，请停止当前安排。",
+        blockers: [],
+        requestedBy: {
+          identityKey: "customer_operator",
+          displayName: "唐唯",
+        },
+      },
+      sla: {
+        responseResult: "cancelled",
+        restorationResult: "cancelled",
+      },
+      fulfillmentResult: {
+        type: "customer_cancelled",
+        final: true,
+      },
+      customerConfirmation: { result: "not_applicable" },
+    });
+
+    const facts = await fixture.adminPool.query<{
+      response_stopped_at: Date | null;
+      restoration_stopped_at: Date | null;
+    }>(
+      `select response_stopped_at, restoration_stopped_at
+       from app.service_sla_cycles
+       where sandbox_id = $1 and request_id = $2`,
+      [session.sandboxId, request.request.id],
+    );
+    expect(facts.rows[0].response_stopped_at?.toISOString()).toBe(
+      clock.toISOString(),
+    );
+    expect(facts.rows[0].restoration_stopped_at?.toISOString()).toBe(
+      clock.toISOString(),
+    );
+
+    const replay = await jsonCommand(session, path, payload);
+    const mismatch = await jsonCommand(session, path, {
+      ...payload,
+      reason: "复用相同幂等键但修改取消原因。",
+    });
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      request: { id: request.request.id, status: "cancelled" },
+    });
+    expect(mismatch.status).toBe(409);
+    await expect(mismatch.json()).resolves.toMatchObject({
+      error: "idempotency_payload_mismatch",
+    });
+
+    const audit = await fixture.adminPool.query<{
+      after_snapshot: Record<string, unknown>;
+    }>(
+      `select after_snapshot
+       from app.service_request_audit_events
+       where sandbox_id = $1 and request_id = $2 and action_key = 'cancel'`,
+      [session.sandboxId, request.request.id],
+    );
+    expect(audit.rows[0].after_snapshot).toEqual({
+      requestId: request.request.id,
+      stateVersion: 2,
+      status: "cancelled",
+      blockers: [],
+    });
+  });
+
+  it("已有安全现场工作时保留取消处理中和明确的安全处置阻塞", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+    const accepted = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: workspace.devices[2].id,
+      symptoms: ["burning_smell", "charging_stopped"],
+      description: "设备出现焦味并停止充电，已经停止使用并保持人员远离。",
+      attachments: [],
+    });
+    const request = await accepted.json();
+
+    const cancellation = await jsonCommand(
+      session,
+      `/api/service-requests/${request.request.id}/cancellation`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: request.request.stateVersion,
+        reason: "客户不再要求继续一般维修，但请先完成安全处置和现场责任核对。",
+      },
+    );
+
+    expect(cancellation.status).toBe(200);
+    await expect(cancellation.json()).resolves.toMatchObject({
+      request: { status: "cancellation_pending", stateVersion: 2 },
+      cancellation: {
+        status: "pending",
+        blockers: ["safety_disposition", "field_work"],
+      },
+      sla: {
+        responseResult: "cancelled",
+        restorationResult: "cancelled",
+      },
+      safetyHazard: { status: "open" },
+      workOrder: { status: "pending_dispatch", emergency: true },
+      fulfillmentResult: null,
+      customerConfirmation: null,
+    });
+    const reloadedWorkspace = await readWorkspace(session);
+    expect(
+      reloadedWorkspace.devices.find(
+        (device: { id: string }) => device.id === workspace.devices[2].id,
+      )?.activeRequest,
+    ).toMatchObject({
+      id: request.request.id,
+      status: "cancellation_pending",
+    });
+  });
+
+  it("已有现场工作历史或未完成备件核对时都不会提前形成最终取消", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+
+    const fieldAccepted = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: workspace.devices[0].id,
+      symptoms: ["burning_smell"],
+      description: "先形成安全现场工作，再验证完成后的现场责任仍需主管收口。",
+      attachments: [],
+    });
+    const fieldRequest = await fieldAccepted.json();
+    await fixture.adminPool.query(
+      `update app.service_safety_hazards
+       set status = 'cleared'
+       where sandbox_id = $1 and request_id = $2`,
+      [session.sandboxId, fieldRequest.request.id],
+    );
+    await fixture.adminPool.query(
+      `update app.service_work_orders
+       set status = 'completed'
+       where sandbox_id = $1 and request_id = $2`,
+      [session.sandboxId, fieldRequest.request.id],
+    );
+    const fieldCancellation = await jsonCommand(
+      session,
+      `/api/service-requests/${fieldRequest.request.id}/cancellation`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: fieldRequest.request.stateVersion,
+        reason: "现场工作虽已完成，仍请主管核对既有责任后结束。",
+      },
+    );
+    expect(fieldCancellation.status).toBe(200);
+    await expect(fieldCancellation.json()).resolves.toMatchObject({
+      request: { status: "cancellation_pending" },
+      cancellation: { status: "pending", blockers: ["field_work"] },
+      fulfillmentResult: null,
+    });
+
+    const partsAccepted = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: workspace.devices[1].id,
+      symptoms: ["charging_stopped"],
+      description: "设备无法充电，后续已有备件发放责任需要核对。",
+      attachments: [],
+    });
+    const partsRequest = await partsAccepted.json();
+    await fixture.adminPool.query(
+      `with responsibility as (
+         insert into app.service_request_parts_responsibilities (
+           sandbox_id, request_id, reference, issued_quantity, recorded_at
+         ) values ($1, $2, 'ISSUE-TEST-001', 2, $3)
+         returning id
+       )
+       insert into app.service_request_parts_reconciliation_entries (
+         sandbox_id, responsibility_id, disposition, quantity_delta,
+         reference, recorded_by_identity_key, recorded_at
+       )
+       select $1, responsibility.id, 'used', 1,
+         'USE-TEST-001', 'engineer', $3
+       from responsibility`,
+      [session.sandboxId, partsRequest.request.id, clock.toISOString()],
+    );
+    const partsCancellation = await jsonCommand(
+      session,
+      `/api/service-requests/${partsRequest.request.id}/cancellation`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: partsRequest.request.stateVersion,
+        reason: "客户希望停止服务，但请先核对已发放备件的剩余责任。",
+      },
+    );
+    expect(partsCancellation.status).toBe(200);
+    await expect(partsCancellation.json()).resolves.toMatchObject({
+      request: { status: "cancellation_pending" },
+      cancellation: {
+        status: "pending",
+        blockers: ["parts_reconciliation"],
+      },
+      workOrder: null,
+      fulfillmentResult: null,
+    });
+
+    const reconciledAccepted = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[2].id,
+        symptoms: ["charging_stopped"],
+        description: "设备无法充电，但已发放备件已经完成退回验收。",
+        attachments: [],
+      },
+    );
+    const reconciledRequest = await reconciledAccepted.json();
+    await fixture.adminPool.query(
+      `with responsibility as (
+         insert into app.service_request_parts_responsibilities (
+           sandbox_id, request_id, reference, issued_quantity, recorded_at
+         ) values ($1, $2, 'ISSUE-TEST-002', 1, $3)
+         returning id
+       )
+       insert into app.service_request_parts_reconciliation_entries (
+         sandbox_id, responsibility_id, disposition, quantity_delta,
+         reference, recorded_by_identity_key, recorded_at
+       )
+       select $1, responsibility.id, 'return_accepted', 1,
+         'RETURN-TEST-002', 'warehouse', $3
+       from responsibility`,
+      [session.sandboxId, reconciledRequest.request.id, clock.toISOString()],
+    );
+    const reconciledCancellation = await jsonCommand(
+      session,
+      `/api/service-requests/${reconciledRequest.request.id}/cancellation`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: reconciledRequest.request.stateVersion,
+        reason: "备件责任已经通过仓库退回验收核对完成，请结束本次服务。",
+      },
+    );
+    expect(reconciledCancellation.status).toBe(200);
+    await expect(reconciledCancellation.json()).resolves.toMatchObject({
+      request: { status: "cancelled" },
+      cancellation: { status: "completed", blockers: [] },
+      fulfillmentResult: { type: "customer_cancelled", final: true },
+    });
+  });
+
+  it("调度协助报修保留报告联系人、来源渠道与罗宁代录身份快照", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "dispatch");
+    const optionsResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests/assisted-options`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(optionsResponse.status).toBe(200);
+    const options = await optionsResponse.json();
+    expect(options.identity).toMatchObject({
+      identityKey: "dispatch",
+      displayName: "罗宁",
+    });
+    const device = options.devices.find(
+      (candidate: { ordinal: number }) => candidate.ordinal === 1,
+    );
+    const contact = options.contacts.find(
+      (candidate: { customerKey: string }) =>
+        candidate.customerKey === device.customerKey,
+    );
+
+    const assistedPath = "/api/service-requests/assisted";
+    const assistedPayload = {
+      idempotencyKey: randomUUID(),
+      expectedVersion: device.activeRequest?.stateVersion ?? 0,
+      deviceId: device.id,
+      reportContactId: contact.id,
+      sourceChannel: "simulated_phone",
+      symptoms: ["charging_stopped"],
+      description: "周岚通过模拟电话报告设备无法开始充电，请服务团队协助检查。",
+      attachments: [
+        {
+          name: "模拟电话报修现场.png",
+          mediaType: "image/png",
+          sizeBytes: Buffer.from(tinyPngBase64, "base64").byteLength,
+          contentBase64: tinyPngBase64,
+        },
+      ],
+    };
+    const assisted = await jsonCommand(session, assistedPath, assistedPayload);
+
+    expect(assisted.status).toBe(201);
+    const result = await assisted.json();
+    expect(result).toMatchObject({
+      replayed: false,
+      existingActiveRequest: false,
+      request: {
+        severity: "unavailable",
+        contactSnapshot: {
+          displayName: "周岚",
+          phone: "13800005101",
+          email: "zhou.lan@example.invalid",
+          title: "经营负责人",
+        },
+        origin: {
+          type: "assisted",
+          channel: "simulated_phone",
+          recordedBy: {
+            identityKey: "dispatch",
+            displayName: "罗宁",
+            role: "调度",
+          },
+        },
+      },
+    });
+
+    const replay = await jsonCommand(session, assistedPath, assistedPayload);
+    const mismatch = await jsonCommand(session, assistedPath, {
+      ...assistedPayload,
+      description: "复用相同幂等键但修改了协助报修说明。",
+    });
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      request: { id: result.request.id },
+    });
+    expect(mismatch.status).toBe(409);
+    await expect(mismatch.json()).resolves.toMatchObject({
+      error: "idempotency_payload_mismatch",
+    });
+
+    const audit = await fixture.adminPool.query<{
+      after_snapshot: Record<string, unknown>;
+    }>(
+      `select after_snapshot
+       from app.service_request_audit_events
+       where sandbox_id = $1
+         and request_id = $2
+         and action_key = 'assisted-submit'`,
+      [session.sandboxId, result.request.id],
+    );
+    expect(audit.rows[0].after_snapshot).toEqual({
+      requestId: result.request.id,
+      stateVersion: 1,
+      status: "submitted",
+      submissionSource: "assisted",
+      sourceChannel: "simulated_phone",
+    });
+    expect(JSON.stringify(audit.rows[0].after_snapshot)).not.toMatch(
+      /"phone"|"email"|"attachments"/i,
+    );
+
+    await fixture.adminPool.query(
+      `update app.crm_customer_contacts
+       set display_name = '后续变更联系人'
+       where sandbox_id = $1 and id = $2`,
+      [session.sandboxId, contact.id],
+    );
+    await switchIdentity(session, "customer_admin");
+    const detail = await fetch(
+      `${apiServer.baseUrl}/api/service-requests/${result.request.id}`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(detail.status).toBe(200);
+    await expect(detail.json()).resolves.toMatchObject({
+      request: {
+        contactSnapshot: { displayName: "周岚" },
+        origin: {
+          type: "assisted",
+          channel: "simulated_phone",
+          recordedBy: { displayName: "罗宁" },
+        },
+      },
+    });
+  });
+
+  it("重复协助报修返回既有有效请求且非有效客户设备不可代录", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+    const existingResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[0].id,
+        symptoms: ["charging_stopped"],
+        description: "客户门户已经提交这台设备无法充电的报告。",
+        attachments: [],
+      },
+    );
+    const existing = await existingResponse.json();
+    await switchIdentity(session, "dispatch");
+    const optionsResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests/assisted-options`,
+      { headers: { cookie: session.cookie } },
+    );
+    const options = await optionsResponse.json();
+    const assistedDevice = options.devices.find(
+      (candidate: { id: string }) => candidate.id === workspace.devices[0].id,
+    );
+    const contact = options.contacts.find(
+      (candidate: { customerKey: string }) =>
+        candidate.customerKey === workspace.devices[0].customerKey,
+    );
+    const duplicatePayload = {
+      idempotencyKey: randomUUID(),
+      expectedVersion: assistedDevice.activeRequest.stateVersion,
+      deviceId: workspace.devices[0].id,
+      reportContactId: contact.id,
+      sourceChannel: "simulated_phone",
+      symptoms: ["burning_smell"],
+      description: "模拟电话补报设备出现焦味，现场人员已停止使用并远离设备。",
+      attachments: [
+        {
+          name: "电话补报焦味现场.png",
+          mediaType: "image/png",
+          sizeBytes: Buffer.from(tinyPngBase64, "base64").byteLength,
+          contentBase64: tinyPngBase64,
+        },
+      ],
+    };
+    const stale = await jsonCommand(session, "/api/service-requests/assisted", {
+      ...duplicatePayload,
+      idempotencyKey: randomUUID(),
+      expectedVersion: 0,
+    });
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      error: "service_request_changed",
+    });
+    const duplicate = await jsonCommand(
+      session,
+      "/api/service-requests/assisted",
+      duplicatePayload,
+    );
+    expect(duplicate.status).toBe(200);
+    const duplicateResult = await duplicate.json();
+    expect(duplicateResult).toMatchObject({
+      existingActiveRequest: true,
+      request: {
+        id: existing.request.id,
+        stateVersion: 2,
+        severity: "safety_hazard",
+        priority: "emergency",
+        attachments: [],
+        origin: { type: "customer_portal", channel: null },
+      },
+      supplements: [
+        {
+          version: 1,
+          source: "assisted",
+          sourceChannel: "simulated_phone",
+          reportContactSnapshot: {
+            displayName: contact.displayName,
+          },
+          symptoms: ["burning_smell"],
+          submittedBy: {
+            identityKey: "dispatch",
+            displayName: "罗宁",
+          },
+          attachments: [
+            expect.objectContaining({
+              name: "电话补报焦味现场.png",
+              immutable: true,
+            }),
+          ],
+        },
+      ],
+      device: { status: "inactive_pending_inspection" },
+      safetyHazard: { status: "open" },
+      workOrder: { status: "pending_dispatch", emergency: true },
+      sla: {
+        cycleNumber: 1,
+        responseTargetMinutes: existing.sla.responseTargetMinutes,
+        restorationTargetMinutes: existing.sla.restorationTargetMinutes,
+        appliedCalendarVersion: existing.sla.appliedCalendarVersion,
+      },
+    });
+    const replay = await jsonCommand(
+      session,
+      "/api/service-requests/assisted",
+      duplicatePayload,
+    );
+    const mismatch = await jsonCommand(
+      session,
+      "/api/service-requests/assisted",
+      { ...duplicatePayload, description: "同键改写协助补充说明。" },
+    );
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      existingActiveRequest: true,
+      request: { id: existing.request.id, stateVersion: 2 },
+      supplements: [{ version: 1 }],
+    });
+    expect(mismatch.status).toBe(409);
+    await expect(mismatch.json()).resolves.toMatchObject({
+      error: "idempotency_payload_mismatch",
+    });
+
+    const assistedFacts = await fixture.adminPool.query<{
+      supplements: string;
+      cycles: string;
+      after_snapshot: Record<string, unknown>;
+    }>(
+      `select
+         (select count(*)::text
+          from app.service_request_supplements
+          where sandbox_id = $1 and request_id = $2) as supplements,
+         (select count(*)::text
+          from app.service_sla_cycles
+          where sandbox_id = $1 and request_id = $2) as cycles,
+         audit.after_snapshot
+       from app.service_request_audit_events audit
+       where audit.sandbox_id = $1
+         and audit.request_id = $2
+         and audit.action_key = 'assisted-supplement'`,
+      [session.sandboxId, existing.request.id],
+    );
+    expect(assistedFacts.rows[0]).toEqual({
+      supplements: "1",
+      cycles: "1",
+      after_snapshot: {
+        requestId: existing.request.id,
+        stateVersion: 2,
+        supplementVersion: 1,
+        severityBefore: "unavailable",
+        severityAfter: "safety_hazard",
+        submissionSource: "assisted",
+        sourceChannel: "simulated_phone",
+      },
+    });
+
+    await fixture.adminPool.query(
+      `update app.installation_devices
+       set status = 'retired'
+       where sandbox_id = $1 and id = $2`,
+      [session.sandboxId, workspace.devices[0].id],
+    );
+    const retiredSupplement = await jsonCommand(
+      session,
+      "/api/service-requests/assisted",
+      {
+        ...duplicatePayload,
+        idempotencyKey: randomUUID(),
+        expectedVersion: duplicateResult.request.stateVersion,
+        symptoms: ["other"],
+        description: "设备退役后再次通过模拟电话补充现场保持人员远离。",
+        attachments: [],
+      },
+    );
+    expect(retiredSupplement.status).toBe(200);
+    await expect(retiredSupplement.json()).resolves.toMatchObject({
+      existingActiveRequest: true,
+      request: {
+        id: existing.request.id,
+        stateVersion: 3,
+        severity: "safety_hazard",
+      },
+      device: { status: "retired" },
+      supplements: [
+        { version: 1, severityAfter: "safety_hazard" },
+        {
+          version: 2,
+          source: "assisted",
+          symptoms: ["other"],
+          severityBefore: "safety_hazard",
+          severityAfter: "safety_hazard",
+        },
+      ],
+    });
+
+    const pendingDeviceId = randomUUID();
+    await fixture.adminPool.query(
+      `insert into app.installation_devices (
+         sandbox_id, id, project_id, product_model, serial_number,
+         serial_number_normalized, location, nameplate_reference, status,
+         registered_by_identity_key, registered_at
+       )
+       select $1, $2, project.id, 'WL-AC7-PENDING', 'PENDING-TEST-001',
+         'PENDING-TEST-001', '待验收车位', '铭牌可见', 'pending_acceptance',
+         'engineer', $3
+       from app.installation_projects project
+       where project.sandbox_id = $1
+       order by project.created_at
+       limit 1`,
+      [session.sandboxId, pendingDeviceId, clock.toISOString()],
+    );
+    const invalid = await jsonCommand(
+      session,
+      "/api/service-requests/assisted",
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 0,
+        deviceId: pendingDeviceId,
+        reportContactId: contact.id,
+        sourceChannel: "simulated_phone",
+        symptoms: ["charging_stopped"],
+        description: "尝试为尚未成为客户在用资产的设备代录。",
+        attachments: [],
+      },
+    );
+    expect(invalid.status).toBe(404);
+    await expect(invalid.json()).resolves.toMatchObject({
+      error: "device_not_found",
+    });
+  });
+
+  it("协助报修不会让调度获得客户服务结果确认能力", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "dispatch");
+    const options = await (
+      await fetch(
+        `${apiServer.baseUrl}/api/service-requests/assisted-options`,
+        {
+          headers: { cookie: session.cookie },
+        },
+      )
+    ).json();
+    const device = options.devices[2];
+    const contact = options.contacts.find(
+      (candidate: { customerKey: string }) =>
+        candidate.customerKey === device.customerKey,
+    );
+    const response = await jsonCommand(
+      session,
+      "/api/service-requests/assisted",
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: device.activeRequest?.stateVersion ?? 0,
+        deviceId: device.id,
+        reportContactId: contact.id,
+        sourceChannel: "simulated_phone",
+        symptoms: ["burning_smell", "charging_stopped"],
+        description: "模拟电话报告焦味和停止充电，罗宁仅协助录入。",
+        attachments: [],
+      },
+    );
+    expect(response.status).toBe(201);
+    const assisted = await response.json();
+    const objectListResponse = await fetch(`${apiServer.baseUrl}/api/objects`, {
+      headers: { cookie: session.cookie },
+    });
+    const objectList = await objectListResponse.json();
+    const workOrder = objectList.objects.find(
+      (object: { objectKey: string }) =>
+        object.objectKey === assisted.workOrder.reference,
+    );
+    const confirmation = await jsonCommand(
+      session,
+      `/api/objects/${workOrder.id}/commands/accept-service-result`,
+      {
+        expectedVersion: workOrder.version,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(confirmation.status).toBe(403);
+    await expect(confirmation.json()).resolves.toMatchObject({
+      error: "action_forbidden",
+    });
   });
 
   it("普通报修与安全补报混合并发仍收敛到一条安全履约链", async () => {
@@ -494,6 +1479,8 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
     const results = await Promise.all(
       responses.map((response) => response.json()),
     );
+    const acceptedResult =
+      results[responses.findIndex((response) => response.status === 201)];
     expect(new Set(results.map((result) => result.request.id)).size).toBe(1);
     const requestId = results[0].request.id;
     const detailResponse = await fetch(
@@ -507,25 +1494,30 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
       safetyHazard: { status: "open" },
       workOrder: { emergency: true },
       sla: {
-        responseTargetMinutes: 15,
-        restorationTargetMinutes: 480,
+        cycleNumber: 1,
+        responseTargetMinutes: acceptedResult.sla.responseTargetMinutes,
+        restorationTargetMinutes: acceptedResult.sla.restorationTargetMinutes,
+        appliedCalendarVersion: acceptedResult.sla.appliedCalendarVersion,
       },
     });
     const counts = await fixture.adminPool.query<{
       requests: string;
       hazards: string;
       work_orders: string;
+      sla_cycles: string;
     }>(
       `select
          (select count(*) from app.service_requests where sandbox_id = $1) as requests,
          (select count(*) from app.service_safety_hazards where sandbox_id = $1) as hazards,
-         (select count(*) from app.service_work_orders where sandbox_id = $1) as work_orders`,
+         (select count(*) from app.service_work_orders where sandbox_id = $1) as work_orders,
+         (select count(*) from app.service_sla_cycles where sandbox_id = $1) as sla_cycles`,
       [session.sandboxId],
     );
     expect(counts.rows[0]).toEqual({
       requests: "1",
       hazards: "1",
       work_orders: "1",
+      sla_cycles: "1",
     });
   });
 

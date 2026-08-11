@@ -849,7 +849,12 @@ export type ServiceRequestWorkspace = {
     activeRequest: {
       id: string;
       reference: string;
-      status: "submitted" | "triage" | "in_progress" | "waiting_acceptance";
+      status:
+        | "submitted"
+        | "triage"
+        | "in_progress"
+        | "waiting_acceptance"
+        | "cancellation_pending";
       severity: "safety_hazard" | "unavailable" | "degraded" | "consultation";
       acceptedAt: string;
     } | null;
@@ -889,11 +894,48 @@ export type ServiceRequestDetail = {
     }>;
     contactSnapshot: {
       displayName: string;
-      email: string;
-      membershipRole: "customer_admin" | "customer_operator";
+      email: string | null;
+      phone?: string;
+      title?: string | null;
+      membershipRole?: "customer_admin" | "customer_operator";
+    };
+    origin: {
+      type: "customer_portal" | "assisted";
+      channel: "simulated_phone" | "simulated_email" | "in_person" | null;
+      recordedBy: {
+        identityKey: "dispatch";
+        displayName: string;
+        role: string;
+      } | null;
     };
     acceptedAt: string;
   };
+  supplements: Array<{
+    id: string;
+    version: number;
+    source: "customer_portal" | "assisted";
+    sourceChannel: "simulated_phone" | "simulated_email" | "in_person" | null;
+    reportContactSnapshot: {
+      displayName: string;
+      phone: string | null;
+      email: string | null;
+      title: string | null;
+    } | null;
+    symptoms: ServiceRequestSymptom[];
+    description: string;
+    attachments: ServiceRequestDetail["request"]["attachments"];
+    severityBefore:
+      "safety_hazard" | "unavailable" | "degraded" | "consultation";
+    severityAfter:
+      "safety_hazard" | "unavailable" | "degraded" | "consultation";
+    submittedBy: {
+      identityKey: string;
+      displayName: string;
+      role: string;
+    };
+    submittedAt: string;
+    immutable: true;
+  }>;
   safetySupplement: {
     id: string;
     previousSeverity: "unavailable" | "degraded" | "consultation";
@@ -938,8 +980,10 @@ export type ServiceRequestDetail = {
     restorationStartedAt: string | null;
     responseDueAt: string;
     restorationDueAt: string | null;
-    responseResult: null;
-    restorationResult: null;
+    responseStoppedAt: string | null;
+    restorationStoppedAt: string | null;
+    responseResult: "met" | "breached" | "cancelled" | null;
+    restorationResult: "met" | "breached" | "cancelled" | null;
   };
   safetyHazard: {
     id: string;
@@ -955,8 +999,26 @@ export type ServiceRequestDetail = {
     currentEngineer: null;
     nextVisit: null;
   } | null;
-  fulfillmentResult: null;
-  customerConfirmation: null;
+  cancellation: {
+    id: string;
+    status: "completed" | "pending";
+    reason: string;
+    blockers: Array<
+      "safety_disposition" | "field_work" | "parts_reconciliation"
+    >;
+    requestedBy: {
+      identityKey: "customer_admin" | "customer_operator";
+      displayName: string;
+      role: string;
+    };
+    requestedAt: string;
+  } | null;
+  fulfillmentResult: {
+    type: "customer_cancelled";
+    final: true;
+    recordedAt: string;
+  } | null;
+  customerConfirmation: { result: "not_applicable" } | null;
   safetyGuidance: {
     title: string;
     steps: string[];
@@ -977,6 +1039,51 @@ export type SubmitServiceRequestResult = ServiceRequestDetail & {
   replayed: boolean;
   existingActiveRequest: boolean;
   completedAt: string;
+};
+
+export type ServiceRequestCommandResult = ServiceRequestDetail & {
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type AssistedServiceRequestOptions = {
+  asOf: string;
+  identity: {
+    identityKey: "dispatch";
+    displayName: string;
+    role: string;
+  };
+  channels: Array<{
+    value: "simulated_phone" | "simulated_email" | "in_person";
+    label: string;
+  }>;
+  devices: Array<{
+    id: string;
+    ordinal: number;
+    customerKey: string;
+    customerName: string;
+    siteId: string;
+    siteName: string;
+    productModel: string;
+    serialNumber: string;
+    location: string;
+    status: InstallationDevice["status"];
+    activeRequest: {
+      id: string;
+      reference: string;
+      stateVersion: number;
+      status: string;
+      severity: ServiceRequestDetail["request"]["severity"];
+    } | null;
+  }>;
+  contacts: Array<{
+    id: string;
+    customerKey: string;
+    displayName: string;
+    phone: string;
+    email: string | null;
+    title: string | null;
+  }>;
 };
 
 export type InstallationProjectTestVersion = {
@@ -1399,6 +1506,11 @@ export interface SandboxStore {
     sessionTokenHash: string;
     asOf: string;
   }): Promise<ServiceRequestWorkspace>;
+  listAssistedServiceRequestOptions(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<AssistedServiceRequestOptions>;
   getServiceRequest(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -1423,6 +1535,58 @@ export interface SandboxStore {
     }>;
     now: string;
   }): Promise<SubmitServiceRequestResult>;
+  submitAssistedServiceRequest(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    expectedVersion: number;
+    deviceId: string;
+    reportContactId: string;
+    sourceChannel: "simulated_phone" | "simulated_email" | "in_person";
+    symptoms: ServiceRequestSymptom[];
+    description: string;
+    attachments: Array<{
+      name: string;
+      mediaType: "image/jpeg" | "image/png" | "image/webp";
+      sizeBytes: number;
+      contentBase64: string;
+      sha256: string;
+      sanitized: boolean;
+      metadataRemoved: boolean;
+    }>;
+    now: string;
+  }): Promise<SubmitServiceRequestResult>;
+  addServiceRequestSupplement(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    symptoms: ServiceRequestSymptom[];
+    description: string;
+    attachments: Array<{
+      name: string;
+      mediaType: "image/jpeg" | "image/png" | "image/webp";
+      sizeBytes: number;
+      contentBase64: string;
+      sha256: string;
+      sanitized: boolean;
+      metadataRemoved: boolean;
+    }>;
+    now: string;
+  }): Promise<ServiceRequestCommandResult>;
+  requestServiceRequestCancellation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    reason: string;
+    now: string;
+  }): Promise<ServiceRequestCommandResult>;
   getServiceRequestAttachment(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -1925,6 +2089,13 @@ export class ServiceRequestInputInvalidError extends Error {
   constructor() {
     super("服务请求症状、说明或附件无效");
     this.name = "ServiceRequestInputInvalidError";
+  }
+}
+
+export class ServiceRequestVersionMismatchError extends Error {
+  constructor() {
+    super("服务请求已经更新，请刷新后继续");
+    this.name = "ServiceRequestVersionMismatchError";
   }
 }
 

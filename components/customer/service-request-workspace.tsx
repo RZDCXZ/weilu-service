@@ -21,10 +21,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { normalizeApiError, type SandboxResponse } from "@/lib/demo-api";
 import {
+  addServiceRequestSupplement,
+  cancelServiceRequest,
   formatServiceMinutes,
   formatServiceRequestDate,
+  includesSafetySymptom,
   readServiceRequest,
   readServiceRequestWorkspace,
+  serviceRequestCommandIdempotencyKey,
+  serviceRequestFilesToAttachments,
+  serviceRequestSymptomOptions,
   submitServiceRequest,
 } from "@/lib/service-request-api";
 import equipmentImage from "@/product-ui/prototype/public/assets/equipment/mc-ac7-courtyard.jpg";
@@ -34,50 +40,10 @@ import type {
   ServiceRequestWorkspace,
 } from "@/src/server/sandbox/types";
 
-type CustomerServiceScreen = "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05";
+type CustomerServiceScreen =
+  "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05" | "WL-CUS06";
 
 type ServiceDevice = ServiceRequestWorkspace["devices"][number];
-
-const symptomOptions: Array<{
-  value: ServiceRequestSymptom;
-  label: string;
-  hint: string;
-}> = [
-  { value: "burning_smell", label: "闻到焦味", hint: "电气或塑料焦糊气味" },
-  { value: "smoke", label: "看到烟雾", hint: "设备附近出现烟或雾" },
-  { value: "abnormal_heat", label: "异常发热", hint: "外壳或插头明显过热" },
-  { value: "charging_stopped", label: "无法充电", hint: "连接后无法开始充电" },
-  { value: "power_loss", label: "设备无电", hint: "屏幕与指示灯均不亮" },
-  {
-    value: "intermittent_charging",
-    label: "充电中断",
-    hint: "充电过程反复停止",
-  },
-  { value: "unusual_noise", label: "异常声响", hint: "出现持续或反复异响" },
-  { value: "visible_damage", label: "外观损坏", hint: "外壳或面板可见损坏" },
-  { value: "connector_problem", label: "连接器问题", hint: "插头或线缆异常" },
-  { value: "other", label: "其他现象", hint: "请在描述中补充" },
-];
-
-const safetySymptoms = new Set<ServiceRequestSymptom>([
-  "burning_smell",
-  "smoke",
-  "abnormal_heat",
-]);
-
-function readFileBase64(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("照片读取失败"));
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      const separator = result.indexOf(",");
-      if (separator < 0) reject(new Error("照片读取失败"));
-      else resolve(result.slice(separator + 1));
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 const deviceStatusLabels: Record<ServiceDevice["status"], string> = {
   pending_acceptance: "待安装验收",
@@ -98,8 +64,32 @@ function requestStatusLabel(status: string) {
     triage: "分诊中",
     in_progress: "处理中",
     waiting_acceptance: "待客户确认",
+    cancellation_pending: "取消处理中",
+    cancelled: "已取消",
   };
   return labels[status] ?? status;
+}
+
+function cancellationBlockerLabel(
+  blocker: "safety_disposition" | "field_work" | "parts_reconciliation",
+) {
+  const labels = {
+    safety_disposition: "主管完成安全处置",
+    field_work: "核对已发生的现场工作",
+    parts_reconciliation: "核对备件领用与退回",
+  };
+  return labels[blocker];
+}
+
+function assistedSourceLabel(
+  channel: "simulated_phone" | "simulated_email" | "in_person" | null,
+) {
+  const labels = {
+    simulated_phone: "模拟电话",
+    simulated_email: "模拟邮件",
+    in_person: "现场沟通",
+  };
+  return channel ? labels[channel] : "协助渠道";
 }
 
 function warrantyLabel(warranty: ServiceDevice["deviceWarranty"] | null) {
@@ -197,6 +187,12 @@ export function ServiceRequestWorkspace({
     "充电设备连接后无法启动，靠近设备时闻到明显焦味，已停止使用并让人员远离。",
   );
   const [attachments, setAttachments] = useState<File[]>([]);
+  const [actionMode, setActionMode] = useState<"supplement" | "cancel">(
+    "supplement",
+  );
+  const [cancelReason, setCancelReason] = useState(
+    "现场情况已变化，暂时不再需要继续本次服务处理。",
+  );
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -204,6 +200,10 @@ export function ServiceRequestWorkspace({
   const [notice, setNotice] = useState<string>();
   const submitKeyRef = useRef<string | undefined>(undefined);
   const submitFingerprintRef = useRef<string | undefined>(undefined);
+  const supplementKeyRef = useRef<string | undefined>(undefined);
+  const supplementFingerprintRef = useRef<string | undefined>(undefined);
+  const cancelKeyRef = useRef<string | undefined>(undefined);
+  const cancelFingerprintRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,10 +253,11 @@ export function ServiceRequestWorkspace({
     selectedDevice?.activeRequest?.id ??
     workspace?.devices.find((item) => item.activeRequest)?.activeRequest?.id;
   const isDetailLoading = detailLoading && Boolean(activeRequestId);
-  const hasSafetySymptom = symptoms.some((item) => safetySymptoms.has(item));
+  const hasSafetySymptom = includesSafetySymptom(symptoms);
 
   useEffect(() => {
-    if (screenId !== "WL-CUS05" || detail || !workspace) return;
+    if (!["WL-CUS05", "WL-CUS06"].includes(screenId) || detail || !workspace)
+      return;
     if (!activeRequestId) return;
     let cancelled = false;
     void readServiceRequest(activeRequestId)
@@ -339,30 +340,24 @@ export function ServiceRequestWorkspace({
       mediaType: file.type as "image/jpeg" | "image/png" | "image/webp",
       sizeBytes: file.size,
     }));
-    const fingerprint = JSON.stringify({
-      deviceId: selectedDevice.id,
-      symptoms,
-      description: trimmedDescription,
-      attachments: metadata,
-    });
-    if (!submitKeyRef.current || submitFingerprintRef.current !== fingerprint) {
-      submitKeyRef.current = crypto.randomUUID();
-      submitFingerprintRef.current = fingerprint;
-    }
+    const idempotencyKey = serviceRequestCommandIdempotencyKey(
+      submitKeyRef,
+      submitFingerprintRef,
+      {
+        deviceId: selectedDevice.id,
+        symptoms,
+        description: trimmedDescription,
+        attachments: metadata,
+      },
+    );
     setSubmitting(true);
     setError(undefined);
     setNotice(undefined);
     try {
-      const uploadAttachments = await Promise.all(
-        attachments.map(async (file) => ({
-          name: file.name,
-          mediaType: file.type as "image/jpeg" | "image/png" | "image/webp",
-          sizeBytes: file.size,
-          contentBase64: await readFileBase64(file),
-        })),
-      );
+      const uploadAttachments =
+        await serviceRequestFilesToAttachments(attachments);
       const result = await submitServiceRequest(sandbox, {
-        idempotencyKey: submitKeyRef.current,
+        idempotencyKey,
         deviceId: selectedDevice.id,
         symptoms,
         description: trimmedDescription,
@@ -404,6 +399,113 @@ export function ServiceRequestWorkspace({
           caught,
           "service_request_submit_failed",
           "服务请求暂时无法提交，请安全重试",
+        ).message,
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitSupplement = async () => {
+    if (!detail) return;
+    if (symptoms.length === 0) {
+      setError("请至少选择一个这次新增观察到的症状。");
+      return;
+    }
+    const trimmedDescription = description.trim();
+    if (trimmedDescription.length < 10) {
+      setError("请用至少 10 个字描述新增现象、发生时间和当前处置。");
+      return;
+    }
+    const idempotencyKey = serviceRequestCommandIdempotencyKey(
+      supplementKeyRef,
+      supplementFingerprintRef,
+      {
+        requestId: detail.request.id,
+        expectedVersion: detail.request.stateVersion,
+        symptoms,
+        description: trimmedDescription,
+        attachments: attachments.map((file) => ({
+          name: file.name,
+          mediaType: file.type,
+          sizeBytes: file.size,
+        })),
+      },
+    );
+    setSubmitting(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const result = await addServiceRequestSupplement(
+        sandbox,
+        detail.request.id,
+        {
+          idempotencyKey,
+          expectedVersion: detail.request.stateVersion,
+          symptoms,
+          description: trimmedDescription,
+          attachments: await serviceRequestFilesToAttachments(attachments),
+        },
+      );
+      setDetail(result);
+      setNotice(
+        `补充 V${result.supplements.at(-1)?.version ?? result.supplements.length} 已追加；原始报修保持不变。`,
+      );
+      supplementKeyRef.current = undefined;
+      supplementFingerprintRef.current = undefined;
+      setAttachments([]);
+    } catch (caught: unknown) {
+      setError(
+        normalizeApiError(
+          caught,
+          "service_request_supplement_failed",
+          "补充暂时无法提交，请安全重试",
+        ).message,
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitCancellation = async () => {
+    if (!detail) return;
+    const reason = cancelReason.trim();
+    if (reason.length < 8) {
+      setError("请用至少 8 个字说明取消原因。");
+      return;
+    }
+    const idempotencyKey = serviceRequestCommandIdempotencyKey(
+      cancelKeyRef,
+      cancelFingerprintRef,
+      {
+        requestId: detail.request.id,
+        expectedVersion: detail.request.stateVersion,
+        reason,
+      },
+    );
+    setSubmitting(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const result = await cancelServiceRequest(sandbox, detail.request.id, {
+        idempotencyKey,
+        expectedVersion: detail.request.stateVersion,
+        reason,
+      });
+      setDetail(result);
+      setNotice(
+        result.cancellation?.status === "pending"
+          ? "取消意愿已记录，SLA 已停止；现场或备件责任核对完成前保持取消处理中。"
+          : "取消已完成，SLA 已停止并形成客户取消最终结果。",
+      );
+      cancelKeyRef.current = undefined;
+      cancelFingerprintRef.current = undefined;
+    } catch (caught: unknown) {
+      setError(
+        normalizeApiError(
+          caught,
+          "service_request_cancel_failed",
+          "取消意愿暂时无法提交，请安全重试",
         ).message,
       );
     } finally {
@@ -697,7 +799,7 @@ export function ServiceRequestWorkspace({
               </header>
               <fieldset className="service-request-symptoms">
                 <legend className="sr-only">观察到的症状</legend>
-                {symptomOptions.map((option) => (
+                {serviceRequestSymptomOptions.map((option) => (
                   <label key={option.value}>
                     <input
                       type="checkbox"
@@ -844,6 +946,298 @@ export function ServiceRequestWorkspace({
     );
   }
 
+  if (screenId === "WL-CUS06") {
+    return (
+      <div className="service-request-workspace service-request-workspace--manage">
+        <ScreenHeader
+          screenId="WL-CUS06"
+          eyebrow={`${workspace.identity.displayName} / 追加事实或取消意愿`}
+          title="补充与取消"
+          description="原始报修永久保留。你可以追加新观察和证据，或提出取消意愿，但不能改写已经提交的内容。"
+          action={
+            <Button variant="secondary" onClick={() => onNavigate("WL-CUS05")}>
+              <ArrowLeft size={17} aria-hidden /> 返回请求详情
+            </Button>
+          }
+        />
+        {notice ? (
+          <div className="service-request-notice" role="status">
+            <CheckCircle size={22} weight="fill" aria-hidden /> {notice}
+          </div>
+        ) : null}
+        {error ? (
+          <div className="service-request-error" role="alert">
+            <Warning size={22} weight="fill" aria-hidden /> {error}
+          </div>
+        ) : null}
+        {isDetailLoading ? <LoadingState /> : null}
+        {!isDetailLoading && !detail ? (
+          <section className="service-request-empty">
+            <Wrench size={34} weight="duotone" aria-hidden />
+            <h2>没有可补充的进行中服务请求</h2>
+            <p>返回设备列表选择一台设备，或先提交新的服务请求。</p>
+            <Button onClick={() => onNavigate("WL-CUS02")}>返回设备列表</Button>
+          </section>
+        ) : null}
+        {detail ? (
+          <div className="service-request-manage-layout">
+            <aside className="service-request-original-record">
+              <div>
+                <span className="eyebrow">原始报修 · 只读</span>
+                <Badge tone="success">不可变</Badge>
+              </div>
+              <h2>{detail.request.reference}</h2>
+              <p>{detail.request.description}</p>
+              <dl>
+                <div>
+                  <dt>报告人</dt>
+                  <dd>{detail.request.contactSnapshot.displayName}</dd>
+                </div>
+                <div>
+                  <dt>来源</dt>
+                  <dd>
+                    {detail.request.origin.type === "assisted"
+                      ? `调度代录 · ${detail.request.origin.recordedBy?.displayName ?? "罗宁"}`
+                      : "客户门户"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>受理时间</dt>
+                  <dd>{formatServiceRequestDate(detail.request.acceptedAt)}</dd>
+                </div>
+                <div>
+                  <dt>当前状态</dt>
+                  <dd>{requestStatusLabel(detail.request.status)}</dd>
+                </div>
+              </dl>
+              {detail.request.attachments.length ? (
+                <ul className="service-request-record-files">
+                  {detail.request.attachments.map((attachment) => (
+                    <li key={attachment.id}>
+                      <FileImage size={18} weight="duotone" aria-hidden />
+                      <a href={attachment.downloadUrl} target="_blank">
+                        {attachment.name}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <small>原始报修未附照片</small>
+              )}
+            </aside>
+
+            <main className="service-request-manage-panel">
+              <div className="service-request-action-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={actionMode === "supplement"}
+                  className={
+                    actionMode === "supplement" ? "is-active" : undefined
+                  }
+                  onClick={() => {
+                    setActionMode("supplement");
+                    setError(undefined);
+                    setNotice(undefined);
+                  }}
+                >
+                  追加新情况
+                  <small>保留为下一个不可变版本</small>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={actionMode === "cancel"}
+                  className={actionMode === "cancel" ? "is-active" : undefined}
+                  onClick={() => {
+                    setActionMode("cancel");
+                    setError(undefined);
+                    setNotice(undefined);
+                  }}
+                >
+                  提出取消
+                  <small>立即停止未结束的 SLA</small>
+                </button>
+              </div>
+
+              {actionMode === "supplement" ? (
+                <form
+                  className="service-request-manage-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitSupplement();
+                  }}
+                >
+                  {hasSafetySymptom ? (
+                    <SafetyGuidance deviceStatus={detail.device.status} />
+                  ) : null}
+                  <header>
+                    <span className="eyebrow">
+                      下一版本 V{detail.supplements.length + 1}
+                    </span>
+                    <h2>只填写这次新增观察</h2>
+                    <p>
+                      系统会重新判定严重度；安全症状可以升级处置，之后的普通补充不会降级已有安全历史。
+                    </p>
+                  </header>
+                  <fieldset className="service-request-symptoms">
+                    <legend className="sr-only">补充观察到的症状</legend>
+                    {serviceRequestSymptomOptions.map((option) => (
+                      <label key={option.value}>
+                        <input
+                          type="checkbox"
+                          checked={symptoms.includes(option.value)}
+                          onChange={() => toggleSymptom(option.value)}
+                        />
+                        <span>
+                          <strong>{option.label}</strong>
+                          <small>{option.hint}</small>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label className="service-request-description">
+                    <span>新增情况说明</span>
+                    <textarea
+                      value={description}
+                      placeholder="例如：半小时前新增异常发热，已继续保持停用并设置隔离提示。"
+                      rows={5}
+                      minLength={10}
+                      maxLength={1000}
+                      onChange={(event) => {
+                        setDescription(event.target.value);
+                        setError(undefined);
+                      }}
+                    />
+                    <small>{description.length} / 1000 字</small>
+                  </label>
+                  <label className="service-request-upload">
+                    <Camera size={24} weight="duotone" aria-hidden />
+                    <span>
+                      <strong>添加新证据（可选）</strong>
+                      <small>模拟资料 · 最多 3 张；原附件不会被替换</small>
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      onChange={(event) =>
+                        chooseAttachments(event.target.files)
+                      }
+                    />
+                  </label>
+                  {attachments.length ? (
+                    <ul
+                      className="service-request-attachments"
+                      aria-label="新增附件"
+                    >
+                      {attachments.map((file) => (
+                        <li key={`${file.name}-${file.size}`}>
+                          <FileImage size={18} weight="duotone" aria-hidden />
+                          <span>{file.name}</span>
+                          <small>
+                            {(file.size / 1024 / 1024).toFixed(1)} MB
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <Button type="submit" disabled={submitting}>
+                    {submitting ? (
+                      <SpinnerGap
+                        className="service-request-spinner"
+                        size={19}
+                        aria-hidden
+                      />
+                    ) : (
+                      <ShieldCheck size={19} weight="fill" aria-hidden />
+                    )}
+                    {submitting ? "正在追加…" : "确认追加新版本"}
+                  </Button>
+                </form>
+              ) : (
+                <form
+                  className="service-request-cancel-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitCancellation();
+                  }}
+                >
+                  <header>
+                    <span className="eyebrow">取消后果</span>
+                    <h2>先停止计时，再核对未结责任</h2>
+                    <p>
+                      提交后会立即停止尚未结束的
+                      SLA。没有现场工作或备件流转时直接形成客户取消结果；否则显示“取消处理中”。
+                    </p>
+                  </header>
+                  <div className="service-request-cancel-consequences">
+                    <article>
+                      <strong>立即发生</strong>
+                      <p>记录提交人和原因，停止响应与恢复 SLA。</p>
+                    </article>
+                    <article>
+                      <strong>可能需要后续处理</strong>
+                      <p>主管安全处置、现场工作确认或备件核对。</p>
+                    </article>
+                    <article>
+                      <strong>不会发生</strong>
+                      <p>不会删除原报修、补充版本或客户可见证据。</p>
+                    </article>
+                  </div>
+                  <label className="service-request-description">
+                    <span>取消原因</span>
+                    <textarea
+                      value={cancelReason}
+                      rows={5}
+                      minLength={8}
+                      maxLength={500}
+                      onChange={(event) => {
+                        setCancelReason(event.target.value);
+                        setError(undefined);
+                      }}
+                    />
+                    <small>{cancelReason.length} / 500 字</small>
+                  </label>
+                  <div className="service-request-review__boundary">
+                    <Warning size={19} weight="fill" aria-hidden />
+                    <span>
+                      <strong>提交的是取消意愿</strong>
+                      <small>
+                        若仍有责任待核对，页面会明确显示阻塞，不会提前标记为最终取消。
+                      </small>
+                    </span>
+                  </div>
+                  <Button
+                    type="submit"
+                    disabled={submitting || Boolean(detail.cancellation)}
+                  >
+                    {submitting ? (
+                      <SpinnerGap
+                        className="service-request-spinner"
+                        size={19}
+                        aria-hidden
+                      />
+                    ) : (
+                      <Warning size={19} weight="fill" aria-hidden />
+                    )}
+                    {detail.cancellation
+                      ? detail.cancellation.status === "pending"
+                        ? "取消处理中"
+                        : "取消已完成"
+                      : submitting
+                        ? "正在记录取消意愿…"
+                        : "确认提出取消"}
+                  </Button>
+                </form>
+              )}
+            </main>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="service-request-workspace service-request-workspace--detail">
       <ScreenHeader
@@ -899,32 +1293,109 @@ export function ServiceRequestWorkspace({
               </small>
             </div>
           </section>
-          {detail.safetySupplement ? (
-            <section className="service-request-safety-supplement">
+          {detail.cancellation ? (
+            <section
+              className={`service-request-cancellation-state service-request-cancellation-state--${detail.cancellation.status}`}
+              role="status"
+            >
               <div>
-                <span className="eyebrow">不可变安全补报</span>
-                <h2>原始报告与补报分别保留</h2>
+                <span className="eyebrow">客户取消意愿</span>
+                <h2>
+                  {detail.cancellation.status === "pending"
+                    ? "取消处理中"
+                    : "取消已完成"}
+                </h2>
+                <p>{detail.cancellation.reason}</p>
               </div>
-              <dl>
-                <div>
-                  <dt>原始报告</dt>
-                  <dd>{detail.request.description}</dd>
-                </div>
-                <div>
-                  <dt>安全补报</dt>
-                  <dd>{detail.safetySupplement.description}</dd>
-                </div>
-                <div>
-                  <dt>补报时间</dt>
-                  <dd>
-                    {formatServiceRequestDate(
-                      detail.safetySupplement.reportedAt,
-                    )}
-                  </dd>
-                </div>
-              </dl>
+              <div>
+                <strong>
+                  SLA 已于
+                  {detail.sla.responseStoppedAt
+                    ? ` ${formatServiceRequestDate(detail.sla.responseStoppedAt)} `
+                    : "提交取消时"}
+                  停止
+                </strong>
+                {detail.cancellation.blockers.length ? (
+                  <ul>
+                    {detail.cancellation.blockers.map((blocker) => (
+                      <li key={blocker}>{cancellationBlockerLabel(blocker)}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>无现场或备件阻塞，已形成客户取消最终结果。</p>
+                )}
+              </div>
             </section>
           ) : null}
+          <section className="service-request-report-ledger">
+            <header>
+              <div>
+                <span className="eyebrow">报修事实台账</span>
+                <h2>原始报告与补充版本分别保留</h2>
+              </div>
+              <Badge tone="success">不可变</Badge>
+            </header>
+            <article className="service-request-report-version">
+              <div>
+                <span>原始</span>
+                <div>
+                  <strong>{detail.request.contactSnapshot.displayName}</strong>
+                  <small>
+                    {detail.request.origin.type === "assisted"
+                      ? `调度代录 · ${detail.request.origin.recordedBy?.displayName ?? "罗宁"}`
+                      : "客户门户"}
+                    {" · "}
+                    {formatServiceRequestDate(detail.request.acceptedAt)}
+                  </small>
+                </div>
+              </div>
+              <p>{detail.request.description}</p>
+            </article>
+            {detail.supplements.map((supplement) => (
+              <article
+                className="service-request-report-version"
+                key={supplement.id}
+              >
+                <div>
+                  <span>V{supplement.version}</span>
+                  <div>
+                    <strong>{supplement.submittedBy.displayName}</strong>
+                    <small>
+                      {supplement.source === "assisted"
+                        ? `调度代录 · ${supplement.reportContactSnapshot?.displayName ?? "报告联系人"} · ${assistedSourceLabel(supplement.sourceChannel)}`
+                        : "客户门户"}
+                      {" · "}
+                      {formatServiceRequestDate(supplement.submittedAt)}
+                    </small>
+                  </div>
+                </div>
+                <p>{supplement.description}</p>
+                <small>
+                  症状：
+                  {supplement.symptoms
+                    .map(
+                      (symptom) =>
+                        serviceRequestSymptomOptions.find(
+                          (option) => option.value === symptom,
+                        )?.label ?? symptom,
+                    )
+                    .join("、")}
+                </small>
+                {supplement.attachments.length ? (
+                  <ul className="service-request-record-files">
+                    {supplement.attachments.map((attachment) => (
+                      <li key={attachment.id}>
+                        <FileImage size={18} weight="duotone" aria-hidden />
+                        <a href={attachment.downloadUrl} target="_blank">
+                          {attachment.name}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </article>
+            ))}
+          </section>
           {detail.request.attachments.length ? (
             <section
               className="service-request-attachment-records"
@@ -978,7 +1449,11 @@ export function ServiceRequestWorkspace({
               <span>04</span>
               <small>履约结果</small>
               <strong>
-                {detail.fulfillmentResult ? "已记录" : "待工程师记录"}
+                {detail.fulfillmentResult?.type === "customer_cancelled"
+                  ? "客户取消 · 最终"
+                  : detail.fulfillmentResult
+                    ? "已记录"
+                    : "待工程师记录"}
               </strong>
               <p>与工单状态独立</p>
             </article>
@@ -986,7 +1461,11 @@ export function ServiceRequestWorkspace({
               <span>05</span>
               <small>客户确认</small>
               <strong>
-                {detail.customerConfirmation ? "已确认" : "尚未确认"}
+                {detail.customerConfirmation?.result === "not_applicable"
+                  ? "取消后不适用"
+                  : detail.customerConfirmation
+                    ? "已确认"
+                    : "尚未确认"}
               </strong>
               <p>不会由履约结果自动代替</p>
             </article>
@@ -1023,7 +1502,11 @@ export function ServiceRequestWorkspace({
                   </div>
                   <div>
                     <dt>结果</dt>
-                    <dd>{detail.sla.responseResult ?? "计时中"}</dd>
+                    <dd>
+                      {detail.sla.responseResult === "cancelled"
+                        ? "因客户取消停止"
+                        : (detail.sla.responseResult ?? "计时中")}
+                    </dd>
                   </div>
                 </dl>
               </article>
@@ -1053,7 +1536,11 @@ export function ServiceRequestWorkspace({
                     </div>
                     <div>
                       <dt>结果</dt>
-                      <dd>{detail.sla.restorationResult ?? "计时中"}</dd>
+                      <dd>
+                        {detail.sla.restorationResult === "cancelled"
+                          ? "因客户取消停止"
+                          : (detail.sla.restorationResult ?? "计时中")}
+                      </dd>
                     </div>
                   </dl>
                 </article>
@@ -1142,6 +1629,21 @@ export function ServiceRequestWorkspace({
             <Button variant="secondary" onClick={() => onNavigate("WL-CUS02")}>
               返回设备列表
             </Button>
+            {!detail.cancellation ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSymptoms([]);
+                  setDescription("");
+                  setAttachments([]);
+                  setError(undefined);
+                  setNotice(undefined);
+                  onNavigate("WL-CUS06");
+                }}
+              >
+                补充或取消
+              </Button>
+            ) : null}
             <Button
               onClick={() =>
                 document

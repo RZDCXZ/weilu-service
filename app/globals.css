@@ -9509,6 +9509,521 @@ small {
   gap: 9px;
 }
 
+.service-request-manage-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.service-request-original-record,
+.service-request-manage-panel,
+.service-request-report-ledger,
+.service-request-cancellation-state,
+.assisted-request-form,
+.assisted-request-review {
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.service-request-original-record {
+  position: sticky;
+  top: 84px;
+  display: grid;
+  gap: 14px;
+  border-top: 4px solid var(--clay);
+  padding: 18px;
+}
+
+.service-request-original-record > div:first-child,
+.service-request-report-ledger > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.service-request-original-record h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.service-request-original-record > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.service-request-original-record dl,
+.assisted-request-review dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.service-request-original-record dl > div,
+.assisted-request-review dl > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  font-size: 11px;
+}
+
+.service-request-original-record dt,
+.assisted-request-review dt {
+  color: var(--muted);
+}
+
+.service-request-original-record dd,
+.assisted-request-review dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.service-request-original-record > small {
+  color: var(--muted);
+}
+
+.service-request-action-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.service-request-action-tabs button {
+  display: grid;
+  min-height: 76px;
+  gap: 3px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  padding: 15px 18px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 760;
+  text-align: left;
+  cursor: pointer;
+}
+
+.service-request-action-tabs button:last-child {
+  border-right: 0;
+}
+
+.service-request-action-tabs button.is-active {
+  border-bottom: 3px solid var(--clay);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.service-request-action-tabs button small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 520;
+}
+
+.service-request-manage-form,
+.service-request-cancel-form {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+}
+
+.service-request-manage-form > header,
+.service-request-cancel-form > header {
+  display: grid;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 15px;
+}
+
+.service-request-manage-form > header h2,
+.service-request-cancel-form > header h2 {
+  margin: 0;
+  font-size: 21px;
+}
+
+.service-request-manage-form > header p,
+.service-request-cancel-form > header p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.service-request-manage-form > .service-request-symptoms,
+.service-request-manage-form > .service-request-description {
+  padding: 0;
+}
+
+.service-request-manage-form > .service-request-upload {
+  margin: 0;
+}
+
+.service-request-manage-form > button,
+.service-request-cancel-form > button {
+  justify-self: end;
+  min-width: 220px;
+}
+
+.service-request-cancel-consequences {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+}
+
+.service-request-cancel-consequences article {
+  border-right: 1px solid var(--line);
+  padding: 14px;
+}
+
+.service-request-cancel-consequences article:last-child {
+  border-right: 0;
+}
+
+.service-request-cancel-consequences strong {
+  font-size: 11px;
+}
+
+.service-request-cancel-consequences p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.service-request-report-ledger {
+  overflow: hidden;
+}
+
+.service-request-report-ledger > header {
+  border-bottom: 1px solid var(--line-strong);
+  padding: 17px 20px;
+}
+
+.service-request-report-ledger > header h2 {
+  margin: 2px 0 0;
+  font-size: 19px;
+}
+
+.service-request-report-version {
+  display: grid;
+  gap: 9px;
+  border-bottom: 1px solid var(--line);
+  padding: 17px 20px;
+}
+
+.service-request-report-version:last-child {
+  border-bottom: 0;
+}
+
+.service-request-report-version > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.service-request-report-version > div:first-child > span {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--clay-dark);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.service-request-report-version > div:first-child > div {
+  display: grid;
+  gap: 2px;
+}
+
+.service-request-report-version small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.service-request-report-version > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.service-request-record-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-request-record-files li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  padding: 7px 9px;
+  background: var(--surface-2);
+  font-size: 10px;
+}
+
+.service-request-record-files a {
+  color: var(--clay-dark);
+  font-weight: 700;
+}
+
+.service-request-cancellation-state {
+  display: grid;
+  grid-template-columns: 1fr minmax(300px, 0.8fr);
+  gap: 18px;
+  border-left: 5px solid var(--warning);
+  padding: 18px 20px;
+}
+
+.service-request-cancellation-state--completed {
+  border-left-color: var(--success);
+}
+
+.service-request-cancellation-state h2 {
+  margin: 2px 0 5px;
+  font-size: 21px;
+}
+
+.service-request-cancellation-state p,
+.service-request-cancellation-state ul {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.service-request-cancellation-state > div:last-child {
+  display: grid;
+  align-content: center;
+  gap: 7px;
+  border-left: 1px solid var(--line);
+  padding-left: 18px;
+}
+
+.assisted-request-workspace {
+  display: grid;
+  max-width: 1320px;
+  gap: 16px;
+  margin: 0 auto;
+  padding: 32px 30px 54px;
+}
+
+.assisted-request-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 22px;
+  padding-bottom: 4px;
+}
+
+.assisted-request-header h1 {
+  margin: 5px 0 7px;
+  font-size: clamp(28px, 3vw, 40px);
+  letter-spacing: -0.035em;
+}
+
+.assisted-request-header p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.assisted-request-recorder {
+  display: flex;
+  min-width: 280px;
+  align-items: center;
+  gap: 10px;
+  border-top: 3px solid var(--clay);
+  border-bottom: 1px solid var(--line-strong);
+  padding: 13px 2px;
+}
+
+.assisted-request-recorder > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.assisted-request-recorder small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.assisted-request-data-hint,
+.assisted-request-safety {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line-strong);
+  padding: 11px 14px;
+  background: var(--surface-2);
+}
+
+.assisted-request-data-hint p,
+.assisted-request-safety p {
+  margin: 0;
+  font-size: 11px;
+}
+
+.assisted-request-data-hint strong,
+.assisted-request-safety strong {
+  margin-right: 7px;
+}
+
+.assisted-request-safety {
+  border-color: rgba(165, 58, 45, 0.34);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.assisted-request-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.assisted-request-form {
+  overflow: hidden;
+}
+
+.assisted-request-form > section {
+  display: grid;
+  gap: 15px;
+  border-bottom: 1px solid var(--line-strong);
+  padding: 20px;
+}
+
+.assisted-request-form > section:last-child {
+  border-bottom: 0;
+}
+
+.assisted-request-form > section > header {
+  display: flex;
+  gap: 12px;
+}
+
+.assisted-request-form > section > header > span {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--clay-dark);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.assisted-request-form h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.assisted-request-form header p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.assisted-request-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.assisted-request-fields--two {
+  grid-template-columns: 1.4fr 0.6fr;
+}
+
+.assisted-request-fields label,
+.assisted-request-field {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.assisted-request-fields select,
+.assisted-request-field select {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 0 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.assisted-request-form .service-request-symptoms,
+.assisted-request-form .service-request-description {
+  padding: 0;
+}
+
+.assisted-request-form .service-request-upload {
+  margin: 0;
+}
+
+.assisted-request-review {
+  position: sticky;
+  top: 84px;
+  display: grid;
+  gap: 13px;
+  border-top: 4px solid var(--clay);
+  padding: 18px;
+}
+
+.assisted-request-review h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.assisted-request-review > p {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.assisted-request-permission {
+  display: flex;
+  gap: 9px;
+  border: 1px solid rgba(47, 111, 78, 0.26);
+  padding: 12px;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.assisted-request-permission > span {
+  display: grid;
+  gap: 4px;
+}
+
+.assisted-request-permission small {
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.assisted-request-review > button {
+  width: 100%;
+}
+
 @media (max-width: 1180px) {
   .service-request-device-row {
     grid-template-columns: 220px minmax(0, 1fr);
@@ -9533,6 +10048,20 @@ small {
 }
 
 @media (max-width: 900px) {
+  .service-request-manage-layout,
+  .assisted-request-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .service-request-original-record,
+  .assisted-request-review {
+    position: static;
+  }
+
+  .assisted-request-review {
+    order: -1;
+  }
+
   .service-request-device-hero {
     grid-template-columns: 1fr;
   }
@@ -9572,6 +10101,33 @@ small {
 }
 
 @media (max-width: 760px) {
+  .assisted-request-workspace {
+    gap: 13px;
+    padding: 18px 14px 96px;
+  }
+
+  .assisted-request-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .assisted-request-recorder {
+    min-width: 0;
+  }
+
+  .assisted-request-fields--two,
+  .service-request-cancel-consequences,
+  .service-request-cancellation-state {
+    grid-template-columns: 1fr;
+  }
+
+  .service-request-cancellation-state > div:last-child {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    padding-top: 14px;
+    padding-left: 0;
+  }
+
   .service-request-workspace {
     gap: 13px;
     padding: 18px 14px 96px;
@@ -9579,6 +10135,7 @@ small {
   }
 
   .service-request-workspace--form,
+  .service-request-workspace--manage,
   .service-request-workspace--detail {
     padding-bottom: 150px;
   }
@@ -9618,6 +10175,47 @@ small {
 
   .service-request-header__action button {
     width: 100%;
+  }
+
+  .service-request-action-tabs button {
+    min-height: 68px;
+    padding: 12px;
+    font-size: 12px;
+  }
+
+  .service-request-manage-form,
+  .service-request-cancel-form {
+    gap: 15px;
+    padding: 14px;
+  }
+
+  .service-request-manage-form > button,
+  .service-request-cancel-form > button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .service-request-cancel-consequences article {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-request-cancel-consequences article:last-child {
+    border-bottom: 0;
+  }
+
+  .service-request-report-ledger > header,
+  .service-request-report-version {
+    padding: 14px;
+  }
+
+  .service-request-report-ledger > header h2 {
+    font-size: 16px;
+  }
+
+  .assisted-request-form > section,
+  .assisted-request-review {
+    padding: 14px;
   }
 
   .service-request-site > header {
@@ -9917,7 +10515,7 @@ small {
     bottom: 66px;
     left: 0;
     display: grid;
-    grid-template-columns: 1fr 1.2fr;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
     gap: 7px;
     border-top: 1px solid var(--line-strong);
     padding: 9px 14px;

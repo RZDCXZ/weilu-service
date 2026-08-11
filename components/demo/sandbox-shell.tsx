@@ -28,6 +28,7 @@ import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { InstallationAcceptanceWorkspace } from "@/components/customer/installation-acceptance-workspace";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
+import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -124,7 +125,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
   sales: salesNavigation,
   dispatch: [
     ["调度工作台", Gauge, "WL-DSP01"],
-    ["服务请求", ClipboardText, "WL-DSP03"],
+    ["协助报修", ClipboardText, "WL-DSP10"],
     ["工单", Wrench, "WL-DSP05"],
     ["排期", FileText, "WL-DSP02"],
     ["勘察与安装", ShieldCheck, "WL-DSP08"],
@@ -477,29 +478,31 @@ function RequestStatesScreen({
 }
 
 function pageHasUnsavedFormDraft() {
-  return Array.from(document.forms).some((form) =>
-    Array.from(form.elements).some((control) => {
-      if (control.matches(":disabled")) return false;
-      if (control instanceof HTMLInputElement) {
-        if (control.disabled) return false;
-        if (["button", "hidden", "reset", "submit"].includes(control.type))
-          return false;
-        if (["checkbox", "radio"].includes(control.type))
-          return control.checked !== control.defaultChecked;
-        return control.value !== control.defaultValue;
-      }
-      if (control instanceof HTMLTextAreaElement) {
-        if (control.disabled) return false;
-        return control.value !== control.defaultValue;
-      }
-      if (control instanceof HTMLSelectElement) {
-        if (control.disabled) return false;
-        return Array.from(control.options).some(
-          (option) => option.selected !== option.defaultSelected,
-        );
-      }
-      return false;
-    }),
+  return Array.from(document.forms).some(
+    (form) =>
+      form.dataset.draftClean !== "true" &&
+      Array.from(form.elements).some((control) => {
+        if (control.matches(":disabled")) return false;
+        if (control instanceof HTMLInputElement) {
+          if (control.disabled) return false;
+          if (["button", "hidden", "reset", "submit"].includes(control.type))
+            return false;
+          if (["checkbox", "radio"].includes(control.type))
+            return control.checked !== control.defaultChecked;
+          return control.value !== control.defaultValue;
+        }
+        if (control instanceof HTMLTextAreaElement) {
+          if (control.disabled) return false;
+          return control.value !== control.defaultValue;
+        }
+        if (control instanceof HTMLSelectElement) {
+          if (control.disabled) return false;
+          return Array.from(control.options).some(
+            (option) => option.selected !== option.defaultSelected,
+          );
+        }
+        return false;
+      }),
   );
 }
 
@@ -970,6 +973,7 @@ export function SandboxShell({
         "WL-CUS03",
         "WL-CUS04",
         "WL-CUS05",
+        "WL-CUS06",
         "WL-CUS11",
         "WL-CUS12",
         "WL-CUS13",
@@ -978,6 +982,7 @@ export function SandboxShell({
       ].includes(selectedScreen ?? "")) ||
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
+    (identity.identityKey === "dispatch" && selectedScreen === "WL-DSP10") ||
     (identity.identityKey === "engineer" &&
       ["WL-ENG03", "WL-ENG04", "WL-ENG05", "WL-ENG06", "WL-G10"].includes(
         selectedScreen ?? "",
@@ -1013,7 +1018,7 @@ export function SandboxShell({
           ? matchingNavigationIndex
           : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
             ? 1
-            : ["WL-CUS03", "WL-CUS04"].includes(activeScreen)
+            : ["WL-CUS03", "WL-CUS04", "WL-CUS06"].includes(activeScreen)
               ? navigation.findIndex(
                   ([, , screenId]) => screenId === "WL-CUS02",
                 )
@@ -1655,17 +1660,24 @@ export function SandboxShell({
           ) : ["customer_admin", "customer_operator"].includes(
               identity.identityKey,
             ) &&
-            ["WL-CUS02", "WL-CUS03", "WL-CUS04", "WL-CUS05"].includes(
-              activeScreen,
-            ) ? (
+            [
+              "WL-CUS02",
+              "WL-CUS03",
+              "WL-CUS04",
+              "WL-CUS05",
+              "WL-CUS06",
+            ].includes(activeScreen) ? (
             <ServiceRequestWorkspace
               sandbox={sandbox}
               screenId={
                 activeScreen as
-                  "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05"
+                  "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05" | "WL-CUS06"
               }
               onNavigate={navigateScreen}
             />
+          ) : identity.identityKey === "dispatch" &&
+            activeScreen === "WL-DSP10" ? (
+            <AssistedServiceRequestWorkspace sandbox={sandbox} />
           ) : (
             <IdentityLanding identity={identity} screenId={activeScreen} />
           )}

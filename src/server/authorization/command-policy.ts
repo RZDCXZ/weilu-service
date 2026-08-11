@@ -24,7 +24,7 @@ const allowedCommands: Record<string, Record<string, readonly string[]>> = {
     work_order: ["accept-service-result"],
   },
   customer_operator: {
-    service_request: ["supplement-service-request"],
+    service_request: ["cancel-service-request", "supplement-service-request"],
     work_order: ["accept-service-result"],
   },
   reviewer: {

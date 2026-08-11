@@ -66,12 +66,14 @@ import {
   ServiceRequestIdempotencyMismatchError,
   ServiceRequestInputInvalidError,
   ServiceRequestNotFoundError,
+  ServiceRequestVersionMismatchError,
   RetiredDeviceServiceRequestError,
   SandboxNotFoundError,
 } from "@/src/server/sandbox/types";
 
 import type {
   AuthorizedObjectList,
+  AssistedServiceRequestOptions,
   CustomerPortalAccess,
   CustomerDetail,
   CustomerList,
@@ -93,6 +95,7 @@ import type {
   ServiceContractWorkspace,
   ServiceRequestWorkspace,
   ServiceRequestDetail,
+  ServiceRequestCommandResult,
   SubmitServiceRequestResult,
   LeadCommandResult,
   LeadConversionResult,
@@ -180,6 +183,20 @@ export function listServiceRequestsStatement(input: {
   `;
 }
 
+export function listAssistedServiceRequestOptionsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  asOf: string;
+}) {
+  return sql`
+    select app.list_assisted_service_request_options(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
 export function submitServiceRequestStatement(
   input: Parameters<
     import("@/src/server/sandbox/types").SandboxStore["submitServiceRequest"]
@@ -198,6 +215,76 @@ export function submitServiceRequestStatement(
       ),
       ${input.description},
       ${JSON.stringify(input.attachments)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function submitAssistedServiceRequestStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["submitAssistedServiceRequest"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.submit_assisted_service_request(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.expectedVersion},
+      ${input.deviceId}::uuid,
+      ${input.reportContactId}::uuid,
+      ${input.sourceChannel},
+      array(
+        select jsonb_array_elements_text(${JSON.stringify(input.symptoms)}::jsonb)
+      ),
+      ${input.description},
+      ${JSON.stringify(input.attachments)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function addServiceRequestSupplementStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["addServiceRequestSupplement"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.add_customer_service_request_supplement(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      array(
+        select jsonb_array_elements_text(${JSON.stringify(input.symptoms)}::jsonb)
+      ),
+      ${input.description},
+      ${JSON.stringify(input.attachments)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function requestServiceRequestCancellationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["requestServiceRequestCancellation"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.request_customer_service_request_cancellation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      ${input.reason},
       ${input.now}::timestamptz
     )
   `;
@@ -1695,6 +1782,17 @@ export function serviceRequestWorkspaceFromResult(
   };
 }
 
+export function assistedServiceRequestOptionsFromResult(
+  result: unknown,
+): AssistedServiceRequestOptions {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("协助报修选项查询没有返回结果");
+  const options = jsonValue<AssistedServiceRequestOptions>(
+    row.payload as string | AssistedServiceRequestOptions,
+  );
+  return { ...options, asOf: iso(options.asOf) };
+}
+
 function throwServiceRequestError(errorCode: string | null) {
   if (!errorCode) return;
   if (errorCode === "WEILU_IDENTITY_REVISION_MISMATCH") {
@@ -1714,6 +1812,9 @@ function throwServiceRequestError(errorCode: string | null) {
   }
   if (errorCode === "WEILU_SERVICE_REQUEST_INPUT_INVALID") {
     throw new ServiceRequestInputInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_VERSION_MISMATCH") {
+    throw new ServiceRequestVersionMismatchError();
   }
   if (errorCode === "WEILU_SERVICE_REQUEST_RETIRED_DEVICE") {
     throw new RetiredDeviceServiceRequestError();
@@ -1748,6 +1849,32 @@ export function submitServiceRequestFromResult(
   };
 }
 
+export function serviceRequestCommandFromResult(
+  result: unknown,
+): ServiceRequestCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: ServiceRequestDetail | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceRequestNotFoundError();
+  throwServiceRequestError(row.error_code);
+  return {
+    ...normalizeServiceRequestDetail(
+      jsonValue<ServiceRequestDetail>(
+        row.result_snapshot as ServiceRequestDetail | string,
+      ),
+    ),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
 function normalizeServiceRequestDetail(
   detail: ServiceRequestDetail,
 ): ServiceRequestDetail {
@@ -1763,6 +1890,10 @@ function normalizeServiceRequestDetail(
           reportedAt: iso(detail.safetySupplement.reportedAt),
         }
       : null,
+    supplements: detail.supplements.map((supplement) => ({
+      ...supplement,
+      submittedAt: iso(supplement.submittedAt),
+    })),
     entitlementSnapshot: {
       ...detail.entitlementSnapshot,
       acceptedAt: iso(detail.entitlementSnapshot.acceptedAt),
@@ -1785,11 +1916,29 @@ function normalizeServiceRequestDetail(
       restorationDueAt: detail.sla.restorationDueAt
         ? iso(detail.sla.restorationDueAt)
         : null,
+      responseStoppedAt: detail.sla.responseStoppedAt
+        ? iso(detail.sla.responseStoppedAt)
+        : null,
+      restorationStoppedAt: detail.sla.restorationStoppedAt
+        ? iso(detail.sla.restorationStoppedAt)
+        : null,
     },
     safetyHazard: detail.safetyHazard
       ? {
           ...detail.safetyHazard,
           recordedAt: iso(detail.safetyHazard.recordedAt),
+        }
+      : null,
+    cancellation: detail.cancellation
+      ? {
+          ...detail.cancellation,
+          requestedAt: iso(detail.cancellation.requestedAt),
+        }
+      : null,
+    fulfillmentResult: detail.fulfillmentResult
+      ? {
+          ...detail.fulfillmentResult,
+          recordedAt: iso(detail.fulfillmentResult.recordedAt),
         }
       : null,
     timeline: detail.timeline.map((event) => ({

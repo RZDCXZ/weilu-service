@@ -1,6 +1,8 @@
 import type { SQL } from "drizzle-orm";
 
 import {
+  addServiceRequestSupplementStatement,
+  assistedServiceRequestOptionsFromResult,
   acceptPortalInvitationStatement,
   commandResultFromResult,
   consumePortalInvitationPermitStatement,
@@ -46,6 +48,7 @@ import {
   listLeadsStatement,
   listServiceContractsStatement,
   listServiceRequestsStatement,
+  listAssistedServiceRequestOptionsStatement,
   listCustomersStatement,
   listInstallationContractsStatement,
   listInstallationChangesStatement,
@@ -61,6 +64,7 @@ import {
   portalMembershipCommandFromResult,
   provisionSandboxStatement,
   recordPortalInvitationAcceptanceDenialStatement,
+  requestServiceRequestCancellationStatement,
   resetSandboxStatement,
   recordCommandDenialStatement,
   removeSurveyAttachmentStatement,
@@ -95,7 +99,9 @@ import {
   serviceRequestWorkspaceFromResult,
   serviceRequestDetailFromResult,
   serviceRequestAttachmentFromResult,
+  serviceRequestCommandFromResult,
   submitServiceRequestFromResult,
+  submitAssistedServiceRequestStatement,
   submitServiceRequestStatement,
   submitSurveyVersionStatement,
   uploadSurveyAttachmentStatement,
@@ -129,6 +135,7 @@ import {
   SandboxNotFoundError,
   SandboxRequestRetiredError,
   ServiceRequestAccessForbiddenError,
+  ServiceRequestVersionMismatchError,
   SurveyAccessForbiddenError,
   SurveyIdempotencyMismatchError,
   SurveyNotFoundError,
@@ -230,6 +237,9 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_ACCESS_FORBIDDEN")) {
     throw new ServiceRequestAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_VERSION_MISMATCH")) {
+    throw new ServiceRequestVersionMismatchError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -539,6 +549,16 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       }
     },
 
+    async listAssistedServiceRequestOptions(input) {
+      try {
+        return assistedServiceRequestOptionsFromResult(
+          await execute(listAssistedServiceRequestOptionsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
     async getServiceRequest(input) {
       try {
         return serviceRequestDetailFromResult(
@@ -571,6 +591,36 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return submitServiceRequestFromResult(
           await execute(submitServiceRequestStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async submitAssistedServiceRequest(input) {
+      try {
+        return submitServiceRequestFromResult(
+          await execute(submitAssistedServiceRequestStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async addServiceRequestSupplement(input) {
+      try {
+        return serviceRequestCommandFromResult(
+          await execute(addServiceRequestSupplementStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async requestServiceRequestCancellation(input) {
+      try {
+        return serviceRequestCommandFromResult(
+          await execute(requestServiceRequestCancellationStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);
