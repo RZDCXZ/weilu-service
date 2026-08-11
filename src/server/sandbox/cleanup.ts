@@ -13,6 +13,10 @@ export type SandboxCleanupJob = {
 };
 
 export interface SandboxCleanupStore {
+  advanceDispatchInvitationExpirations(input: {
+    asOf: Date;
+    limit: number;
+  }): Promise<number>;
   advanceServiceSlaEvents?(input: {
     asOf: Date;
     limit: number;
@@ -152,6 +156,10 @@ export async function runSandboxCleanupBatch(input: {
 
   let processed = 0;
   let retriesScheduled = 0;
+  await input.store.advanceDispatchInvitationExpirations({
+    asOf: cleanupTimestamp(input),
+    limit: 1000,
+  });
   await input.store.advancePortalInvitationExpirations({
     asOf: cleanupTimestamp(input),
   });

@@ -8,6 +8,14 @@ import {
   DataCorrectionNotFoundError,
   DataCorrectionStateInvalidError,
   DataCorrectionTargetInvalidError,
+  DispatchInvitationAccessForbiddenError,
+  DispatchInvitationCandidateIneligibleError,
+  DispatchInvitationExpiredError,
+  DispatchInvitationIdempotencyMismatchError,
+  DispatchInvitationInputInvalidError,
+  DispatchInvitationNotFoundError,
+  DispatchInvitationStateInvalidError,
+  DispatchInvitationVersionMismatchError,
   LastPortalAdministratorError,
   InstallationContractAccessForbiddenError,
   InstallationContractIdempotencyMismatchError,
@@ -93,7 +101,12 @@ import type {
   DemoMode,
   DispatchServiceRequestCommandResult,
   DispatchServiceRequestDetail,
+  DispatchInvitation,
+  DispatchInvitationCommandResult,
+  DispatchWorkOrderCandidates,
+  DispatchWorkOrderContext,
   DispatchTriageQueue,
+  EngineerDispatchInvitationWorkspace,
   EngineerRemoteServiceCommandResult,
   EngineerRemoteServiceRequestDetail,
   EngineerRemoteServiceWorkspace,
@@ -361,6 +374,113 @@ export function listDispatchTriageQueueStatement(
       ${input.filter},
       ${input.asOf}::timestamptz
     ) as payload
+  `;
+}
+
+export function getDispatchWorkOrderCandidatesStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["getDispatchWorkOrderCandidates"]
+  >[0],
+) {
+  return sql`
+    select app.get_dispatch_work_order_candidates(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.workOrderId}::uuid,
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function createDispatchInvitationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["createDispatchInvitation"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.create_dispatch_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.workOrderId}::uuid,
+      ${input.expectedVersion},
+      ${input.candidateId}::uuid,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function withdrawDispatchInvitationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["withdrawDispatchInvitation"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.withdraw_dispatch_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.invitationId}::uuid,
+      ${input.expectedVersion},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getEngineerDispatchInvitationWorkspaceStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["getEngineerDispatchInvitationWorkspace"]
+  >[0],
+) {
+  return sql`
+    select app.get_engineer_dispatch_invitation_workspace(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function acceptDispatchInvitationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["acceptDispatchInvitation"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.accept_dispatch_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.invitationId}::uuid,
+      ${input.expectedVersion},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function rejectDispatchInvitationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["rejectDispatchInvitation"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.reject_dispatch_invitation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.invitationId}::uuid,
+      ${input.expectedVersion},
+      ${input.reason},
+      ${input.now}::timestamptz
+    )
   `;
 }
 
@@ -2321,6 +2441,159 @@ export function dispatchServiceRequestCommandFromResult(
         row.result_snapshot as DispatchServiceRequestDetail | string,
       ),
     ),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+function throwDispatchInvitationError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_IDENTITY_REVISION_MISMATCH") {
+    throw new IdentityRevisionMismatchError();
+  }
+  if (errorCode === "WEILU_SANDBOX_SESSION_INVALID") {
+    throw new SandboxNotFoundError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_ACCESS_FORBIDDEN") {
+    throw new DispatchInvitationAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_NOT_FOUND") {
+    throw new DispatchInvitationNotFoundError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_CANDIDATE_INELIGIBLE") {
+    throw new DispatchInvitationCandidateIneligibleError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_STATE_INVALID") {
+    throw new DispatchInvitationStateInvalidError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_VERSION_MISMATCH") {
+    throw new DispatchInvitationVersionMismatchError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_EXPIRED") {
+    throw new DispatchInvitationExpiredError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_IDEMPOTENCY_MISMATCH") {
+    throw new DispatchInvitationIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_DISPATCH_INVITATION_INPUT_INVALID") {
+    throw new DispatchInvitationInputInvalidError();
+  }
+  throw new Error(`未知的派工邀请错误：${errorCode}`);
+}
+
+function normalizeDispatchWorkOrderContext(
+  workOrder: DispatchWorkOrderContext,
+): DispatchWorkOrderContext {
+  return {
+    ...workOrder,
+    plannedVisit: {
+      ...workOrder.plannedVisit,
+      startsAt: iso(workOrder.plannedVisit.startsAt),
+      endsAt: iso(workOrder.plannedVisit.endsAt),
+    },
+    currentResponsibility: workOrder.currentResponsibility
+      ? {
+          ...workOrder.currentResponsibility,
+          acceptedAt: iso(workOrder.currentResponsibility.acceptedAt),
+        }
+      : null,
+  };
+}
+
+function normalizeDispatchInvitation(
+  invitation: DispatchInvitation,
+): DispatchInvitation {
+  return {
+    ...invitation,
+    expiresAt: iso(invitation.expiresAt),
+    workOrder: normalizeDispatchWorkOrderContext(invitation.workOrder),
+    invitedAt: iso(invitation.invitedAt),
+    withdrawnAt: isoOrNull(invitation.withdrawnAt),
+    rejectedAt: isoOrNull(invitation.rejectedAt),
+    acceptedAt: isoOrNull(invitation.acceptedAt),
+  };
+}
+
+export function dispatchWorkOrderCandidatesFromResult(
+  result: unknown,
+): DispatchWorkOrderCandidates {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new DispatchInvitationNotFoundError();
+  const candidates = jsonValue<DispatchWorkOrderCandidates>(
+    row.payload as string | DispatchWorkOrderCandidates,
+  );
+  return {
+    ...candidates,
+    asOf: iso(candidates.asOf),
+    workOrder: normalizeDispatchWorkOrderContext(candidates.workOrder),
+    activeInvitation: candidates.activeInvitation
+      ? normalizeDispatchInvitation(candidates.activeInvitation)
+      : null,
+    candidates: candidates.candidates.map((candidate) => ({
+      ...candidate,
+      safetyQualification: {
+        ...candidate.safetyQualification,
+        validUntil: iso(candidate.safetyQualification.validUntil),
+      },
+    })),
+  };
+}
+
+export function engineerDispatchInvitationWorkspaceFromResult(
+  result: unknown,
+): EngineerDispatchInvitationWorkspace {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new DispatchInvitationNotFoundError();
+  const workspace = jsonValue<EngineerDispatchInvitationWorkspace>(
+    row.payload as string | EngineerDispatchInvitationWorkspace,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    pending: workspace.pending.map(normalizeDispatchInvitation),
+    currentResponsibilities: workspace.currentResponsibilities.map(
+      (responsibility) => ({
+        ...responsibility,
+        acceptedAt: iso(responsibility.acceptedAt),
+        workOrder: normalizeDispatchWorkOrderContext(responsibility.workOrder),
+      }),
+    ),
+  };
+}
+
+export function dispatchInvitationCommandFromResult(
+  result: unknown,
+): DispatchInvitationCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: DispatchInvitationCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) {
+    throw new DispatchInvitationNotFoundError();
+  }
+  throwDispatchInvitationError(row.error_code);
+  if (row.result_snapshot === null) {
+    throw new DispatchInvitationNotFoundError();
+  }
+  const snapshot = jsonValue<DispatchInvitationCommandResult>(
+    row.result_snapshot as string | DispatchInvitationCommandResult,
+  );
+  return {
+    ...snapshot,
+    invitation: normalizeDispatchInvitation(snapshot.invitation),
+    workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
+    currentResponsibility: snapshot.currentResponsibility
+      ? {
+          ...snapshot.currentResponsibility,
+          acceptedAt: iso(snapshot.currentResponsibility.acceptedAt),
+        }
+      : undefined,
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
   };

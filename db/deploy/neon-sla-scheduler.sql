@@ -4,6 +4,7 @@ select cron.schedule(
   'weilu-service-sla-events',
   '* * * * *',
   $job$
+    select app.advance_due_dispatch_invitations(clock_timestamp(), 1000);
     select app.advance_service_sla_events(clock_timestamp(), 1000);
     select app.deliver_pending_service_request_notifications(
       clock_timestamp(), 1000

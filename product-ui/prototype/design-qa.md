@@ -132,6 +132,51 @@ final result: passed
 
 ---
 
+## Ticket 18 · 工程师候选、邀请与明确接受
+
+- QA 日期：2026-08-12
+- 视觉方向：方案 1「现场账本」
+- source visual truth：`../visual-targets/option-1-field-ledger.png`
+- 真实实现：`http://localhost:3018/sandbox/{sandboxId}?screen=WL-DSP07&request={requestId}`
+- 核验环境：Codex Desktop 内置浏览器 + 本地 PostgreSQL；截图不含浏览器外框。
+
+### 并排与视口证据
+
+| 状态 | CSS 视口 | 实现原始像素 | 最终证据 |
+| --- | ---: | ---: | --- |
+| `WL-DSP07` 安全现场工单；陈川可邀、其余候选显示资格过期、不可用例外、技能/访问冲突 | 1440 × 1024 | 1425 × 1013 | `qa/ticket18-comparison-field-ledger-left-actual-dispatch-right-1440x1024.png` |
+| `WL-DSP07` 已邀请陈川；真实倒计时、撤回与候选禁用解释 | 1194 × 834 | 1179 × 824 | `qa/ticket18-actual-dispatch-active-1194x834.png` |
+| `WL-ENG01` 本人唯一待决定邀请，以及 `WL-ENG02` 风险、站点、设备、访问意图、匹配依据、接受/拒绝 | 390 × 844 | 375 × 812 | `qa/ticket18-comparison-field-ledger-left-actual-engineer-right-390x844.png` |
+| `WL-ENG02` 窄屏拒绝原因表单与自动焦点 | 360 × 800 | 345 × 767 | `qa/ticket18-actual-engineer-rejection-360x800-viewport.png` |
+| `WL-DSP07` 发出邀请确认；对象、V1、硬约束证据、后果和禁用确认 | 1440 × 1024 | 1440 × 1024 | `qa/ticket18-comparison-field-ledger-left-confirm-invite-right-1440x1024.png` |
+| `WL-DSP07` 撤回确认；保留尝试、版本与撤回历史的后果 | 1194 × 834 | 1194 × 834 | `qa/ticket18-confirm-withdraw-1194x834.png` |
+| `WL-ENG02` 带原因拒绝确认；原因为不可静默改写的证据 | 390 × 844 | 390 × 844 | `qa/ticket18-confirm-reject-390x844.png` |
+| `WL-ENG02` 接受确认；唯一当前责任与安全隔离后果 | 360 × 800 | 360 × 800 | `qa/ticket18-comparison-field-ledger-left-confirm-accept-right-360x800.png` |
+
+已在同一比较输入中复核批准设计板与真实 `WL-DSP07`、`WL-ENG02` 截图：暖白画布、矿物灰文字、陶土橙主动作、危险红边界、细线台账分组和移动工程师动作层级一致。源设计板是跨端三联画布，实际页面按各自职责保留完整信息密度；这是页面范围差异，不是视觉缺失。
+
+确认面板也在同一图片输入中与批准设计板比对：桌面邀请见 `qa/ticket18-comparison-field-ledger-left-confirm-invite-right-1440x1024.png`，移动接受见 `qa/ticket18-comparison-field-ledger-left-confirm-accept-right-360x800.png`。面板复用现场账本文字层级、暖白面、陶土色确认动作和危险语义边界；确认前禁用主动作，未出现遮挡或横向溢出。
+
+### 交互、倒计时与可达性
+
+- 真实流程已走通：周岚提交安全报修 → 罗宁记录首次响应并确认现场履约 → `WL-DSP07` 只允许邀请陈川 → 陈川在 `WL-ENG02` 明确接受 → `WL-ENG02` 清空待决定并显示唯一当前现场责任。
+- 候选列表先显示硬约束结果，再显示明确标注的演示距离排序；页面没有坐标、路线、里程承诺或 ETA。安全资格过期、不可用例外、产品技能缺失和访问冲突均有可读禁用原因，主管没有资格豁免入口。
+- 倒计时使用服务端 `asOf` 校正本地时钟并每秒更新；回归实测 `05:13 → 05:12`，先前完整流程也持续递减。到零后页面触发重新读取，由后台/服务端事实决定过期，而非由页面自行改写状态。
+- 390 × 844 与 360 × 800 保持单列可读；360px 下 `scrollWidth` 345 小于 `innerWidth` 360，无页面级横向溢出。主操作沿用 44px 最小触控高度，移动底部导航不遮挡接受页动作。
+- 点击“带原因拒绝”后，焦点落在 `#engineer-dispatch-rejection-reason` textarea；360px 下自动滚至该字段，保留可读说明、校验和取消回退。控制台 error / warning 为 0。
+- 邀请、撤回、接受和拒绝四种写命令均先进入确认面板，复述当前对象、预期版本、硬约束或拒绝原因和业务后果；确认复选框获得初始焦点，未勾选时主操作禁用，关闭后焦点回到原动作。
+- 本次真实本地 PostgreSQL 回归已走通：周岚报修 → 罗宁首次响应与现场履约 → 邀请陈川 → 复核撤回（不提交）→ 陈川复核拒绝（不提交）→ 明确接受 → 唯一当前责任。1440 × 1024、1194 × 834、390 × 844、360 × 800 的文档 `scrollWidth` 均不超过 `innerWidth`。
+- 目标集成/单元测试 12/12、全量 Vitest 30 个文件 263/263、TypeScript、ESLint、Prettier 和 Next.js 生产构建均通过。
+
+### Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- [P3] 内置浏览器会裁去 15px 右侧内容边界，因此记录 CSS 视口和实际光栅尺寸；以等比并排图判断排版、颜色、边框、控件状态与层级。
+
+final result: passed
+
+---
+
 ## Ticket 09 · 安装项目、设备登记与测试版本
 
 - QA 日期：2026-08-10

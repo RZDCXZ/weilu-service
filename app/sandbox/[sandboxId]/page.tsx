@@ -5,6 +5,7 @@ type SandboxPageProps = {
   searchParams: Promise<{
     screen?: string | string[];
     customer?: string | string[];
+    request?: string | string[];
   }>;
 };
 
@@ -16,11 +17,13 @@ export default async function SandboxPage({
   const query = await searchParams;
   const screen = query.screen;
   const customer = query.customer;
+  const request = query.request;
   return (
     <SandboxShell
       expectedSandboxId={sandboxId}
       initialScreen={typeof screen === "string" ? screen : undefined}
       initialCustomerKey={typeof customer === "string" ? customer : undefined}
+      initialRequestId={typeof request === "string" ? request : undefined}
     />
   );
 }

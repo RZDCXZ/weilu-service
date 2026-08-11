@@ -19,6 +19,15 @@ import {
   deliverServiceRequestNotificationsStatement,
   decideDispatchServiceRequestTriageStatement,
   decideServiceSlaPauseStatement,
+  createDispatchInvitationStatement,
+  withdrawDispatchInvitationStatement,
+  acceptDispatchInvitationStatement,
+  rejectDispatchInvitationStatement,
+  getDispatchWorkOrderCandidatesStatement,
+  getEngineerDispatchInvitationWorkspaceStatement,
+  dispatchInvitationCommandFromResult,
+  dispatchWorkOrderCandidatesFromResult,
+  engineerDispatchInvitationWorkspaceFromResult,
   dispatchServiceRequestCommandFromResult,
   dispatchServiceRequestDetailFromResult,
   dispatchTriageQueueFromResult,
@@ -132,6 +141,14 @@ import {
   CommandIdempotencyMismatchError,
   CustomerAccessForbiddenError,
   CustomerAssociationInvalidError,
+  DispatchInvitationAccessForbiddenError,
+  DispatchInvitationCandidateIneligibleError,
+  DispatchInvitationExpiredError,
+  DispatchInvitationIdempotencyMismatchError,
+  DispatchInvitationInputInvalidError,
+  DispatchInvitationNotFoundError,
+  DispatchInvitationStateInvalidError,
+  DispatchInvitationVersionMismatchError,
   IdentityRevisionMismatchError,
   IdempotencyPayloadMismatchError,
   InstallationContractAccessForbiddenError,
@@ -264,6 +281,34 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_ACCESS_FORBIDDEN")) {
     throw new ServiceRequestAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_ACCESS_FORBIDDEN")) {
+    throw new DispatchInvitationAccessForbiddenError();
+  }
+  if (errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_NOT_FOUND")) {
+    throw new DispatchInvitationNotFoundError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_CANDIDATE_INELIGIBLE")
+  ) {
+    throw new DispatchInvitationCandidateIneligibleError();
+  }
+  if (errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_STATE_INVALID")) {
+    throw new DispatchInvitationStateInvalidError();
+  }
+  if (errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_VERSION_MISMATCH")) {
+    throw new DispatchInvitationVersionMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_EXPIRED")) {
+    throw new DispatchInvitationExpiredError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_IDEMPOTENCY_MISMATCH")
+  ) {
+    throw new DispatchInvitationIdempotencyMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_DISPATCH_INVITATION_INPUT_INVALID")) {
+    throw new DispatchInvitationInputInvalidError();
   }
   if (
     errorChainIncludes(
@@ -728,6 +773,36 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       }
     },
 
+    async getDispatchWorkOrderCandidates(input) {
+      try {
+        return dispatchWorkOrderCandidatesFromResult(
+          await execute(getDispatchWorkOrderCandidatesStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async createDispatchInvitation(input) {
+      try {
+        return dispatchInvitationCommandFromResult(
+          await execute(createDispatchInvitationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async withdrawDispatchInvitation(input) {
+      try {
+        return dispatchInvitationCommandFromResult(
+          await execute(withdrawDispatchInvitationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
     async recordDispatchServiceRequestFirstResponse(input) {
       try {
         return dispatchServiceRequestCommandFromResult(
@@ -804,6 +879,36 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return engineerRemoteServiceWorkspaceFromResult(
           await execute(listEngineerRemoteServiceRequestsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getEngineerDispatchInvitationWorkspace(input) {
+      try {
+        return engineerDispatchInvitationWorkspaceFromResult(
+          await execute(getEngineerDispatchInvitationWorkspaceStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async acceptDispatchInvitation(input) {
+      try {
+        return dispatchInvitationCommandFromResult(
+          await execute(acceptDispatchInvitationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async rejectDispatchInvitation(input) {
+      try {
+        return dispatchInvitationCommandFromResult(
+          await execute(rejectDispatchInvitationStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

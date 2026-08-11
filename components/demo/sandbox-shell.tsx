@@ -31,7 +31,9 @@ import { MembershipWorkspace } from "@/components/customer/membership-workspace"
 import { CustomerRemoteResolutionWorkspace } from "@/components/customer/remote-resolution-workspace";
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
 import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
+import { DispatchInvitationWorkspace } from "@/components/dispatch/dispatch-invitation-workspace";
 import { DispatchTriageWorkspace } from "@/components/dispatch/dispatch-triage-workspace";
+import { EngineerDispatchInvitationWorkspace } from "@/components/engineer/dispatch-invitation-workspace";
 import { EngineerRemoteServiceWorkspace } from "@/components/engineer/remote-service-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
@@ -133,7 +135,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["调度工作台", Gauge, "WL-DSP01"],
     ["服务请求队列", Siren, "WL-DSP03"],
     ["协助报修", ClipboardText, "WL-DSP10"],
-    ["工单", Wrench, "WL-DSP05"],
+    ["候选与邀请", Wrench, "WL-DSP07"],
     ["排期", FileText, "WL-DSP02"],
     ["勘察与安装", ShieldCheck, "WL-DSP08"],
   ],
@@ -774,10 +776,12 @@ export function SandboxShell({
   expectedSandboxId,
   initialScreen,
   initialCustomerKey,
+  initialRequestId,
 }: {
   expectedSandboxId: string;
   initialScreen?: string;
   initialCustomerKey?: string;
+  initialRequestId?: string;
 }) {
   const [state, setState] = useState<ShellState>({ status: "loading" });
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -788,6 +792,7 @@ export function SandboxShell({
   const [selectedCustomerKey, setSelectedCustomerKey] = useState(
     initialCustomerKey ?? "qingcheng-yunqili",
   );
+  const [selectedRequestId, setSelectedRequestId] = useState(initialRequestId);
   const [switcherOpen, setSwitcherOpen] = useState(initialScreen === "WL-G05");
   const [switchError, setSwitchError] = useState<ApiError>();
   const [switchingIdentity, setSwitchingIdentity] = useState<string>();
@@ -993,11 +998,13 @@ export function SandboxShell({
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "dispatch" &&
-      ["WL-DSP01", "WL-DSP03", "WL-DSP04", "WL-DSP10"].includes(
+      ["WL-DSP01", "WL-DSP03", "WL-DSP04", "WL-DSP07", "WL-DSP10"].includes(
         selectedScreen ?? "",
       )) ||
     (identity.identityKey === "engineer" &&
       [
+        "WL-ENG01",
+        "WL-ENG02",
         "WL-ENG03",
         "WL-ENG04",
         "WL-ENG05",
@@ -1046,14 +1053,18 @@ export function SandboxShell({
 
   const navigateScreen = (
     screen: string,
-    routeState?: { customerKey?: string },
+    routeState?: { customerKey?: string; requestId?: string },
   ) => {
     setSelectedScreen(screen);
     if (routeState?.customerKey) {
       setSelectedCustomerKey(routeState.customerKey);
     }
+    if (routeState?.requestId) {
+      setSelectedRequestId(routeState.requestId);
+    }
     const query = new URLSearchParams({ screen });
     if (routeState?.customerKey) query.set("customer", routeState.customerKey);
+    if (routeState?.requestId) query.set("request", routeState.requestId);
     window.history.pushState(
       {},
       "",
@@ -1562,6 +1573,20 @@ export function SandboxShell({
             <InstallationProjectWorkspace
               sandbox={sandbox}
               screenId="WL-DSP02"
+              onNavigate={navigateScreen}
+            />
+          ) : activeScreen === "WL-DSP07" &&
+            identity.identityKey === "dispatch" ? (
+            <DispatchInvitationWorkspace
+              sandbox={sandbox}
+              requestId={selectedRequestId ?? contextObject?.id}
+              onNavigate={navigateScreen}
+            />
+          ) : ["WL-ENG01", "WL-ENG02"].includes(activeScreen) &&
+            identity.identityKey === "engineer" ? (
+            <EngineerDispatchInvitationWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-ENG01" | "WL-ENG02"}
               onNavigate={navigateScreen}
             />
           ) : ["WL-ENG05", "WL-ENG06"].includes(activeScreen) &&

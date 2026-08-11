@@ -30,7 +30,8 @@ try {
     verification.rowCount !== 1 ||
     job.schedule !== "* * * * *" ||
     job.active !== true ||
-    !job.command.includes("app.advance_service_sla_events")
+    !job.command.includes("app.advance_service_sla_events") ||
+    !job.command.includes("app.advance_due_dispatch_invitations")
   ) {
     throw new Error("SLA 分钟级 pg_cron 任务未通过配置后验证");
   }

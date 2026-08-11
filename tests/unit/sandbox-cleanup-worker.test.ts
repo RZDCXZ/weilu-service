@@ -23,6 +23,7 @@ function cleanupStore(
   overrides: Partial<SandboxCleanupStore> = {},
 ): SandboxCleanupStore {
   return {
+    advanceDispatchInvitationExpirations: vi.fn().mockResolvedValue(0),
     advancePortalInvitationExpirations: vi.fn().mockResolvedValue(0),
     advanceInstallationContractExpirations: vi.fn().mockResolvedValue(0),
     advanceServiceContractExpirations: vi.fn().mockResolvedValue(0),
@@ -41,6 +42,22 @@ function fileCleaner(
 }
 
 describe("沙箱清理 worker", () => {
+  it("批处理先推进到期派工邀请，使过期不依赖工程师刷新页面", async () => {
+    const advanceDispatchInvitationExpirations = vi.fn().mockResolvedValue(2);
+    const store = cleanupStore({ advanceDispatchInvitationExpirations });
+
+    await runSandboxCleanupBatch({
+      store,
+      fileCleaner: fileCleaner(),
+      now: NOW,
+    });
+
+    expect(advanceDispatchInvitationExpirations).toHaveBeenCalledWith({
+      asOf: NOW,
+      limit: 1_000,
+    });
+  });
+
   it("通知重试失败不会阻断到期沙箱登记与清理", async () => {
     const store = cleanupStore({
       deliverPendingServiceRequestNotifications: vi
@@ -114,6 +131,7 @@ describe("沙箱清理 worker", () => {
       .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(enqueuedAt)
+      .mockReturnValueOnce(enqueuedAt)
       .mockReturnValueOnce(claimedAt)
       .mockReturnValueOnce(completedAt)
       .mockReturnValueOnce(nextEnqueuedAt)
@@ -139,6 +157,10 @@ describe("沙箱清理 worker", () => {
     ]);
     expect(store.advancePortalInvitationExpirations).toHaveBeenCalledWith({
       asOf: enqueuedAt,
+    });
+    expect(store.advanceDispatchInvitationExpirations).toHaveBeenCalledWith({
+      asOf: enqueuedAt,
+      limit: 1_000,
     });
     expect(store.advanceInstallationContractExpirations).toHaveBeenCalledWith({
       asOf: enqueuedAt,

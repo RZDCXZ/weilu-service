@@ -117,6 +117,18 @@ const lazyStore: SandboxStore = {
     databaseStore().getDispatchServiceRequest(input),
   listDispatchTriageQueue: (input) =>
     databaseStore().listDispatchTriageQueue(input),
+  getDispatchWorkOrderCandidates: (input) =>
+    databaseStore().getDispatchWorkOrderCandidates(input),
+  createDispatchInvitation: (input) =>
+    databaseStore().createDispatchInvitation(input),
+  withdrawDispatchInvitation: (input) =>
+    databaseStore().withdrawDispatchInvitation(input),
+  getEngineerDispatchInvitationWorkspace: (input) =>
+    databaseStore().getEngineerDispatchInvitationWorkspace(input),
+  acceptDispatchInvitation: (input) =>
+    databaseStore().acceptDispatchInvitation(input),
+  rejectDispatchInvitation: (input) =>
+    databaseStore().rejectDispatchInvitation(input),
   recordDispatchServiceRequestFirstResponse: (input) =>
     databaseStore().recordDispatchServiceRequestFirstResponse(input),
   decideDispatchServiceRequestTriage: (input) =>
@@ -175,6 +187,8 @@ const lazyStore: SandboxStore = {
 };
 
 const lazyCleanupStore: SandboxCleanupStore = {
+  advanceDispatchInvitationExpirations: (input) =>
+    cleanupDatabaseStore().advanceDispatchInvitationExpirations(input),
   advanceServiceSlaEvents: (input) =>
     cleanupDatabaseStore().advanceServiceSlaEvents!(input),
   advancePortalInvitationExpirations: (input) =>

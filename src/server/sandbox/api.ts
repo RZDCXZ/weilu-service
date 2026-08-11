@@ -32,6 +32,14 @@ import {
   DataCorrectionNotFoundError,
   DataCorrectionStateInvalidError,
   DataCorrectionTargetInvalidError,
+  DispatchInvitationAccessForbiddenError,
+  DispatchInvitationCandidateIneligibleError,
+  DispatchInvitationExpiredError,
+  DispatchInvitationIdempotencyMismatchError,
+  DispatchInvitationInputInvalidError,
+  DispatchInvitationNotFoundError,
+  DispatchInvitationStateInvalidError,
+  DispatchInvitationVersionMismatchError,
   IdentityRevisionMismatchError,
   InstallationContractAccessForbiddenError,
   InstallationContractIdempotencyMismatchError,
@@ -633,6 +641,27 @@ const dispatchTriageBody = z
     ]),
   })
   .strict();
+
+const dispatchInvitationCreateBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    candidateId: z.uuid(),
+  })
+  .strict();
+
+const dispatchInvitationCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+  })
+  .strict();
+
+const dispatchInvitationRejectBody = dispatchInvitationCommandBody.extend({
+  reason: z.string().trim().min(5).max(600),
+});
 
 const serviceSlaPauseReason = z.enum(restorationPauseReasons);
 
@@ -1451,6 +1480,40 @@ function serviceRequestDomainError(
   }
   if (error instanceof RetiredDeviceServiceRequestError) {
     return jsonError(409, "retired_device", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
+function dispatchInvitationDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof DispatchInvitationIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof DispatchInvitationAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof DispatchInvitationNotFoundError) {
+    return jsonError(404, "dispatch_invitation_not_found", error.message);
+  }
+  if (error instanceof DispatchInvitationCandidateIneligibleError) {
+    return jsonError(422, "engineer_ineligible", error.message);
+  }
+  if (error instanceof DispatchInvitationInputInvalidError) {
+    return jsonError(422, "invalid_dispatch_invitation", error.message);
+  }
+  if (error instanceof DispatchInvitationVersionMismatchError) {
+    return jsonError(409, "dispatch_invitation_changed", error.message);
+  }
+  if (error instanceof DispatchInvitationExpiredError) {
+    return jsonError(409, "dispatch_invitation_expired", error.message);
+  }
+  if (error instanceof DispatchInvitationStateInvalidError) {
+    return jsonError(409, "dispatch_invitation_unavailable", error.message);
   }
   if (error instanceof SandboxNotFoundError) {
     return jsonError(404, "sandbox_not_found", error.message);
@@ -2433,6 +2496,337 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "dispatch_triage_failed",
           message: "分诊决定暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/dispatch/work-orders/:workOrderId/candidates", async (c) => {
+    const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!workOrderId.success || !sessionToken || !sandboxId) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "工单不存在" },
+        404,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.getDispatchWorkOrderCandidates({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        workOrderId: workOrderId.data,
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_work_order_candidates_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_work_order_candidates_failed",
+          message: "暂时无法读取工程师候选与硬约束",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/dispatch/work-orders/:workOrderId/invitations", async (c) => {
+    const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
+    if (!workOrderId.success) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "工单不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源派工邀请",
+        csrf: "派工邀请校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = dispatchInvitationCreateBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: "invalid_dispatch_invitation",
+          message: "候选人或工单版本无效",
+        },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.createDispatchInvitation({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        workOrderId: workOrderId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_invitation_create_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_invitation_create_failed",
+          message: "派工邀请暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/dispatch/invitations/:invitationId/withdraw", async (c) => {
+    const invitationId = z.uuid().safeParse(c.req.param("invitationId"));
+    if (!invitationId.success) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "派工邀请不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源撤回派工邀请",
+        csrf: "撤回派工邀请校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = dispatchInvitationCommandBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_dispatch_invitation", message: "派工邀请版本无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.withdrawDispatchInvitation({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        invitationId: invitationId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_invitation_withdraw_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_invitation_withdraw_failed",
+          message: "派工邀请暂时无法撤回，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/engineer/dispatch-invitations", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const workspace =
+        await options.sandboxStore.getEngineerDispatchInvitationWorkspace({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          asOf: (options.now?.() ?? new Date()).toISOString(),
+        });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(workspace);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("engineer_dispatch_invitation_workspace_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "engineer_dispatch_invitation_workspace_failed",
+          message: "暂时无法读取派工邀请",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/engineer/dispatch-invitations/:invitationId/accept", async (c) => {
+    const invitationId = z.uuid().safeParse(c.req.param("invitationId"));
+    if (!invitationId.success) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "派工邀请不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源接受派工",
+        csrf: "接受派工校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = dispatchInvitationCommandBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_dispatch_invitation", message: "派工邀请版本无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.acceptDispatchInvitation({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        invitationId: invitationId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_invitation_accept_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_invitation_accept_failed",
+          message: "派工接受暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/engineer/dispatch-invitations/:invitationId/reject", async (c) => {
+    const invitationId = z.uuid().safeParse(c.req.param("invitationId"));
+    if (!invitationId.success) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "派工邀请不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源拒绝派工",
+        csrf: "拒绝派工校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = dispatchInvitationRejectBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: "invalid_dispatch_invitation",
+          message: "派工邀请版本或拒绝原因无效",
+        },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.rejectDispatchInvitation({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        invitationId: invitationId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_invitation_reject_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_invitation_reject_failed",
+          message: "派工拒绝暂时无法提交，请安全重试",
           correlationId,
         },
         503,

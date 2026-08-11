@@ -15,6 +15,9 @@ describe("SLA 数据库调度配置", () => {
     expect(sql).toContain(
       "app.advance_service_sla_events(clock_timestamp(), 1000)",
     );
+    expect(sql).toContain(
+      "app.advance_due_dispatch_invitations(clock_timestamp(), 1000)",
+    );
     expect(sql).toContain("cron.job_run_details");
   });
 });

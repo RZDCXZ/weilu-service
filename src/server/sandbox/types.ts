@@ -1064,10 +1064,17 @@ export type ServiceRequestDetail = {
   workOrder: {
     id: string;
     reference: string;
+    stateVersion?: number;
     status: string;
     emergency: boolean;
     currentEngineer: null;
     nextVisit: null;
+    currentResponsibility?: {
+      id: string;
+      workOrderId: string;
+      engineer: { displayName: string };
+      acceptedAt: string;
+    } | null;
   } | null;
   cancellation: {
     id: string;
@@ -1252,6 +1259,123 @@ export type DispatchServiceRequestCommandResult =
     replayed: boolean;
     completedAt: string;
   };
+
+export type DispatchWorkOrderContext = {
+  id: string;
+  reference: string;
+  stateVersion: number;
+  status: string;
+  emergency: boolean;
+  plannedVisit: {
+    startsAt: string;
+    endsAt: string;
+    timezone: "Asia/Shanghai";
+  };
+  risk: {
+    severity: ServiceRequestDetail["request"]["severity"];
+    priority: ServiceRequestDetail["request"]["priority"];
+    safetyHazard: boolean;
+  };
+  device: Pick<
+    ServiceRequestDetail["device"],
+    "id" | "productModel" | "serialNumber" | "location" | "status"
+  >;
+  site: { id: string; name: string; address: string };
+  accessIntent: string;
+  currentResponsibility: {
+    id: string;
+    workOrderId: string;
+    engineer: { displayName: string };
+    acceptedAt: string;
+  } | null;
+};
+
+export type DispatchEngineerCandidate = {
+  id: string;
+  displayName: string;
+  eligible: boolean;
+  ineligibilityReasons: string[];
+  matchingBasis: string[];
+  safetyQualification: {
+    validUntil: string;
+    validForPlannedVisit: boolean;
+  };
+  workHours: {
+    label: string;
+    startsAt: string;
+    endsAt: string;
+    fitsPlannedVisit: boolean;
+  };
+  demoDistance: {
+    label: "演示距离";
+    order: number;
+    boundary: string;
+  };
+};
+
+export type DispatchWorkOrderCandidates = {
+  asOf: string;
+  identity: {
+    identityKey: "dispatch";
+    displayName: string;
+    role: string;
+  };
+  workOrder: DispatchWorkOrderContext;
+  activeInvitation: DispatchInvitation | null;
+  candidates: DispatchEngineerCandidate[];
+};
+
+export type DispatchInvitation = {
+  id: string;
+  stateVersion: number;
+  status: "active" | "withdrawn" | "rejected" | "expired" | "accepted";
+  timeoutMinutes: 5 | 15;
+  expiresAt: string;
+  remainingSeconds: number;
+  engineer: { id: string; displayName: string };
+  workOrder: DispatchWorkOrderContext;
+  matchingBasis: string[];
+  invitedBy: {
+    identityKey: "dispatch";
+    displayName: string;
+    role: string;
+  };
+  invitedAt: string;
+  withdrawnAt: string | null;
+  rejectionReason: string | null;
+  rejectedAt: string | null;
+  acceptedAt: string | null;
+  immutable: boolean;
+};
+
+export type EngineerDispatchInvitationWorkspace = {
+  asOf: string;
+  identity: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  pending: DispatchInvitation[];
+  currentResponsibilities: Array<{
+    id: string;
+    workOrderId: string;
+    workOrder: DispatchWorkOrderContext;
+    acceptedAt: string;
+  }>;
+};
+
+export type DispatchInvitationCommandResult = {
+  invitation: DispatchInvitation;
+  workOrder: DispatchWorkOrderContext;
+  currentResponsibility?: {
+    id: string;
+    workOrderId: string;
+    engineer: { displayName: string };
+    acceptedAt: string;
+  };
+  replayed: boolean;
+  completedAt: string;
+};
 
 export type RemoteServiceGuidanceStep = {
   instruction: string;
@@ -1911,6 +2035,55 @@ export interface SandboxStore {
     filter: DispatchTriageQueue["filter"];
     asOf: string;
   }): Promise<DispatchTriageQueue>;
+  getDispatchWorkOrderCandidates(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    workOrderId: string;
+    asOf: string;
+  }): Promise<DispatchWorkOrderCandidates>;
+  createDispatchInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    workOrderId: string;
+    expectedVersion: number;
+    candidateId: string;
+    now: string;
+  }): Promise<DispatchInvitationCommandResult>;
+  withdrawDispatchInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    invitationId: string;
+    expectedVersion: number;
+    now: string;
+  }): Promise<DispatchInvitationCommandResult>;
+  getEngineerDispatchInvitationWorkspace(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<EngineerDispatchInvitationWorkspace>;
+  acceptDispatchInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    invitationId: string;
+    expectedVersion: number;
+    now: string;
+  }): Promise<DispatchInvitationCommandResult>;
+  rejectDispatchInvitation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    invitationId: string;
+    expectedVersion: number;
+    reason: string;
+    now: string;
+  }): Promise<DispatchInvitationCommandResult>;
   recordDispatchServiceRequestFirstResponse(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2581,6 +2754,62 @@ export class ServiceRequestFulfillmentPathInvalidError extends Error {
   constructor() {
     super("安全请求必须沿既有紧急工单继续，不能选择远程或拒绝路径");
     this.name = "ServiceRequestFulfillmentPathInvalidError";
+  }
+}
+
+export class DispatchInvitationAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能查看或操作该派工邀请");
+    this.name = "DispatchInvitationAccessForbiddenError";
+  }
+}
+
+export class DispatchInvitationNotFoundError extends Error {
+  constructor() {
+    super("工单、候选人或派工邀请不存在或不在当前范围内");
+    this.name = "DispatchInvitationNotFoundError";
+  }
+}
+
+export class DispatchInvitationCandidateIneligibleError extends Error {
+  constructor() {
+    super("该工程师不满足产品技能、安全资格、工作时段或访问冲突等硬约束");
+    this.name = "DispatchInvitationCandidateIneligibleError";
+  }
+}
+
+export class DispatchInvitationStateInvalidError extends Error {
+  constructor() {
+    super("当前派工邀请或工单状态不允许执行该动作");
+    this.name = "DispatchInvitationStateInvalidError";
+  }
+}
+
+export class DispatchInvitationVersionMismatchError extends Error {
+  constructor() {
+    super("派工邀请或工单已变化，请刷新后继续");
+    this.name = "DispatchInvitationVersionMismatchError";
+  }
+}
+
+export class DispatchInvitationExpiredError extends Error {
+  constructor() {
+    super("派工邀请已过期，不能再接受、拒绝或撤回");
+    this.name = "DispatchInvitationExpiredError";
+  }
+}
+
+export class DispatchInvitationIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的派工邀请命令或载荷");
+    this.name = "DispatchInvitationIdempotencyMismatchError";
+  }
+}
+
+export class DispatchInvitationInputInvalidError extends Error {
+  constructor() {
+    super("派工邀请的版本、候选人或拒绝原因无效");
+    this.name = "DispatchInvitationInputInvalidError";
   }
 }
 

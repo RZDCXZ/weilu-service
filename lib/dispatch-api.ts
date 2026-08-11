@@ -1,9 +1,12 @@
 import { readApiResponse, type SandboxResponse } from "@/lib/demo-api";
 import { remoteServiceRequiresOnsiteTest } from "@/lib/remote-service-api";
 import type {
+  DispatchInvitationCommandResult,
   DispatchServiceRequestCommandResult,
   DispatchServiceRequestDetail,
   DispatchTriageQueue,
+  DispatchWorkOrderCandidates,
+  EngineerDispatchInvitationWorkspace,
   ServiceRequestDetail,
   ServiceRequestSymptom,
 } from "@/src/server/sandbox/types";
@@ -83,6 +86,135 @@ export function readDispatchServiceRequest(
       response,
       "dispatch_service_request_detail_failed",
       "暂时无法读取调度分诊详情",
+    ),
+  );
+}
+
+export function readDispatchWorkOrderCandidates(
+  workOrderId: string,
+  signal?: AbortSignal,
+) {
+  return fetch(`/api/dispatch/work-orders/${workOrderId}/candidates`, {
+    cache: "no-store",
+    signal,
+  }).then((response) =>
+    readApiResponse<DispatchWorkOrderCandidates>(
+      response,
+      "dispatch_invitation_candidates_failed",
+      "暂时无法读取工程师候选与硬约束",
+    ),
+  );
+}
+
+export function createDispatchInvitation(
+  sandbox: SandboxResponse,
+  workOrderId: string,
+  input: {
+    idempotencyKey: string;
+    expectedVersion: number;
+    candidateId: string;
+  },
+) {
+  return fetch(`/api/dispatch/work-orders/${workOrderId}/invitations`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<DispatchInvitationCommandResult>(
+      response,
+      "dispatch_invitation_create_failed",
+      "派工邀请暂时无法提交，请安全重试",
+    ),
+  );
+}
+
+export function withdrawDispatchInvitation(
+  sandbox: SandboxResponse,
+  invitationId: string,
+  input: { idempotencyKey: string; expectedVersion: number },
+) {
+  return fetch(`/api/dispatch/invitations/${invitationId}/withdraw`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<DispatchInvitationCommandResult>(
+      response,
+      "dispatch_invitation_withdraw_failed",
+      "派工邀请暂时无法撤回，请安全重试",
+    ),
+  );
+}
+
+export function readEngineerDispatchInvitationWorkspace(signal?: AbortSignal) {
+  return fetch("/api/engineer/dispatch-invitations", {
+    cache: "no-store",
+    signal,
+  }).then((response) =>
+    readApiResponse<EngineerDispatchInvitationWorkspace>(
+      response,
+      "engineer_dispatch_invitation_list_failed",
+      "暂时无法读取待接受派工",
+    ),
+  );
+}
+
+export function acceptDispatchInvitation(
+  sandbox: SandboxResponse,
+  invitationId: string,
+  input: { idempotencyKey: string; expectedVersion: number },
+) {
+  return fetch(`/api/engineer/dispatch-invitations/${invitationId}/accept`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<DispatchInvitationCommandResult>(
+      response,
+      "dispatch_invitation_accept_failed",
+      "派工接受暂时无法提交，请安全重试",
+    ),
+  );
+}
+
+export function rejectDispatchInvitation(
+  sandbox: SandboxResponse,
+  invitationId: string,
+  input: { idempotencyKey: string; expectedVersion: number; reason: string },
+) {
+  return fetch(`/api/engineer/dispatch-invitations/${invitationId}/reject`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<DispatchInvitationCommandResult>(
+      response,
+      "dispatch_invitation_reject_failed",
+      "派工拒绝暂时无法提交，请安全重试",
     ),
   );
 }

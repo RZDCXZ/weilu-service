@@ -12,6 +12,8 @@ export function SlaCommandConfirmation({
   evidence,
   consequence,
   confirmLabel,
+  eyebrow = "SLA 写命令 · 提交前再次核对",
+  confirmVariant = "default",
   pending,
   errorMessage,
   onClose,
@@ -23,6 +25,8 @@ export function SlaCommandConfirmation({
   evidence: string;
   consequence: string;
   confirmLabel: string;
+  eyebrow?: string;
+  confirmVariant?: "default" | "danger";
   pending: boolean;
   errorMessage?: string;
   onClose(): void;
@@ -82,12 +86,12 @@ export function SlaCommandConfirmation({
       >
         <div className="contract-dialog__header">
           <div>
-            <span className="eyebrow">SLA 写命令 · 提交前再次核对</span>
+            <span className="eyebrow">{eyebrow}</span>
             <h2 id={titleId}>{title}</h2>
           </div>
           <button
             type="button"
-            aria-label="关闭 SLA 命令确认"
+            aria-label="关闭命令确认"
             disabled={pending}
             onClick={onClose}
           >
@@ -135,7 +139,11 @@ export function SlaCommandConfirmation({
           <Button variant="secondary" disabled={pending} onClick={onClose}>
             返回核对
           </Button>
-          <Button disabled={!acknowledged || pending} onClick={onConfirm}>
+          <Button
+            disabled={!acknowledged || pending}
+            onClick={onConfirm}
+            variant={confirmVariant}
+          >
             {pending ? "正在提交…" : confirmLabel}
           </Button>
         </div>

@@ -149,7 +149,7 @@ export function DispatchTriageWorkspace({
 }: {
   sandbox: SandboxResponse;
   screenId: ScreenId;
-  onNavigate: (screen: string) => void;
+  onNavigate: (screen: string, routeState?: { requestId?: string }) => void;
 }) {
   const [filter, setFilter] = useState<QueueFilter>("all");
   const [queue, setQueue] = useState<DispatchTriageQueue>();
@@ -709,6 +709,7 @@ export function DispatchTriageWorkspace({
           setWarning(undefined);
           onNavigate("WL-DSP03");
         }}
+        onNavigate={onNavigate}
         onResponseChannel={setResponseChannel}
         onResponseSummary={(value) => {
           setResponseSummary(value);
@@ -970,6 +971,7 @@ type DispatchDetailProps = {
   severityChanged: boolean;
   priorityChanged: boolean;
   onBack: () => void;
+  onNavigate: (screen: string, routeState?: { requestId?: string }) => void;
   onResponseChannel: (value: DispatchDetailProps["responseChannel"]) => void;
   onResponseSummary: (value: string) => void;
   onSeverity: (value: Severity) => void;
@@ -1712,6 +1714,19 @@ function DispatchDetail(props: DispatchDetailProps) {
                 </Button>
               </div>
             )}
+            {detail.workOrder ? (
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  props.onNavigate("WL-DSP07", {
+                    requestId: detail.request.id,
+                  })
+                }
+              >
+                <Wrench aria-hidden />
+                进入候选与邀请
+              </Button>
+            ) : null}
           </section>
         </aside>
       </div>

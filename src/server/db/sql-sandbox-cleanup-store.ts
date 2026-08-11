@@ -1,6 +1,7 @@
 import type { SQL } from "drizzle-orm";
 
 import {
+  advanceDispatchInvitationExpirationsStatement,
   advanceServiceSlaEventsStatement,
   advanceInstallationContractExpirationsStatement,
   advancePortalInvitationExpirationsStatement,
@@ -79,6 +80,18 @@ export function createSqlSandboxCleanupStore(
   execute: ExecuteStatement,
 ): SandboxCleanupStore {
   return {
+    async advanceDispatchInvitationExpirations(input) {
+      const row = rowsFromResult<RawExpirationCountRow>(
+        await execute(advanceDispatchInvitationExpirationsStatement(input)),
+      )[0];
+      if (!row) throw new Error("派工邀请过期任务没有返回结果");
+      const count = Number(row.expired_count);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error("派工邀请过期任务返回了无效数量");
+      }
+      return count;
+    },
+
     async advanceServiceSlaEvents(input) {
       const row = rowsFromResult<RawSlaEventAdvancementRow>(
         await execute(advanceServiceSlaEventsStatement(input)),
