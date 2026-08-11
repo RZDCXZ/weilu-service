@@ -11853,6 +11853,35 @@ small {
   border-top: 1px solid var(--line);
 }
 
+.remote-customer-history-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.remote-customer-history-steps li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.remote-customer-history-steps li > span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 760;
+}
+
 .remote-onsite-banner {
   margin-bottom: 16px;
   border-left: 3px solid var(--clay);

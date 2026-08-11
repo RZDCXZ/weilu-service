@@ -293,7 +293,23 @@ export function CustomerRemoteResolutionWorkspace({
                     </Badge>
                   </div>
                   <small>{formatServiceRequestDate(version.submittedAt)}</small>
-                  <p>{version.customerFeedback}</p>
+                  <p>
+                    <strong>症状记录：</strong>
+                    {version.customerSymptoms}
+                  </p>
+                  <ol className="remote-customer-history-steps">
+                    {version.guidanceSteps.map((step, stepIndex) => (
+                      <li key={stepIndex}>
+                        <span>{stepIndex + 1}</span>
+                        {step.instruction}
+                      </li>
+                    ))}
+                  </ol>
+                  <p>
+                    <strong>即时反馈：</strong>
+                    {version.customerFeedback}
+                  </p>
+                  <small>本版远程服务用时 {version.durationMinutes} 分钟</small>
                   {version.correctionReason ? (
                     <p className="remote-correction-reason">
                       更正原因：{version.correctionReason}
