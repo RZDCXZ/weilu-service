@@ -3,8 +3,35 @@ import type {
   EngineerRemoteServiceCommandResult,
   EngineerRemoteServiceWorkspace,
   RemoteServiceGuidanceStep,
+  ServiceRequestSymptom,
   ServiceRequestCommandResult,
 } from "@/src/server/sandbox/types";
+
+export const defaultRemoteOnsiteFallbackReason =
+  "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。";
+
+type RemoteOnsiteTestDetail = {
+  request: { symptoms: ServiceRequestSymptom[] };
+  supplements: Array<{ symptoms: ServiceRequestSymptom[] }>;
+};
+
+export function remoteServiceRequiresOnsiteTest(
+  detail: RemoteOnsiteTestDetail,
+) {
+  const onsiteSymptoms = new Set(["visible_damage", "connector_problem"]);
+  return (
+    detail.request.symptoms.some((symptom) => onsiteSymptoms.has(symptom)) ||
+    detail.supplements.some((supplement) =>
+      supplement.symptoms.some((symptom) => onsiteSymptoms.has(symptom)),
+    )
+  );
+}
+
+export function remoteOnsiteFallbackReason(detail: RemoteOnsiteTestDetail) {
+  return remoteServiceRequiresOnsiteTest(detail)
+    ? "补充症状要求现场检查或测试，必须终止远程路径并安排现场服务。"
+    : defaultRemoteOnsiteFallbackReason;
+}
 
 export function readEngineerRemoteServiceWorkspace() {
   return fetch("/api/engineer/remote-service-requests", {

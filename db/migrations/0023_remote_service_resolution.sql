@@ -1501,7 +1501,10 @@ begin
     actor_key, occurred_at
   ) values (
     p_sandbox_id, p_request_id, 'remote-path-moved-onsite',
-    '客户尚未确认远程恢复，调度沿原服务请求转入现场履约。',
+    case when app.remote_service_requires_onsite_test(
+      p_sandbox_id, p_request_id
+    ) then '补充症状要求现场检查或测试，调度沿原服务请求转入现场履约。'
+    else '客户尚未确认远程恢复，调度沿原服务请求转入现场履约。' end,
     true, v_identity.identity_key, p_now
   );
 

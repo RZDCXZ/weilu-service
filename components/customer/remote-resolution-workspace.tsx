@@ -20,7 +20,10 @@ import {
   type ApiError,
   type SandboxResponse,
 } from "@/lib/demo-api";
-import { confirmCustomerRemoteResolution } from "@/lib/remote-service-api";
+import {
+  confirmCustomerRemoteResolution,
+  remoteServiceRequiresOnsiteTest,
+} from "@/lib/remote-service-api";
 import {
   formatServiceRequestDate,
   readServiceRequest,
@@ -31,16 +34,6 @@ import type { ServiceRequestDetail } from "@/src/server/sandbox/types";
 
 function latestRecord(detail: ServiceRequestDetail) {
   return detail.remoteServiceRecords.at(-1);
-}
-
-function requiresOnsiteTest(detail: ServiceRequestDetail) {
-  const onsiteSymptoms = new Set(["visible_damage", "connector_problem"]);
-  return (
-    detail.request.symptoms.some((symptom) => onsiteSymptoms.has(symptom)) ||
-    detail.supplements.some((supplement) =>
-      supplement.symptoms.some((symptom) => onsiteSymptoms.has(symptom)),
-    )
-  );
 }
 
 export function CustomerRemoteResolutionWorkspace({
@@ -81,7 +74,7 @@ export function CustomerRemoteResolutionWorkspace({
               !request.remoteOnsiteFallback &&
               request.request.severity !== "safety_hazard" &&
               !request.workOrder &&
-              !requiresOnsiteTest(request),
+              !remoteServiceRequiresOnsiteTest(request),
           ) ??
           requests.find(
             (request) =>
@@ -116,7 +109,9 @@ export function CustomerRemoteResolutionWorkspace({
     detail?.request.severity === "safety_hazard" ||
     detail?.workOrder?.emergency,
   );
-  const onsiteTestRequired = detail ? requiresOnsiteTest(detail) : false;
+  const onsiteTestRequired = detail
+    ? remoteServiceRequiresOnsiteTest(detail)
+    : false;
   const remoteConfirmationClosed =
     movedOnsite || safetyEscalated || onsiteTestRequired;
 

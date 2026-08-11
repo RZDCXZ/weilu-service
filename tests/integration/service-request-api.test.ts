@@ -4465,6 +4465,12 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
     await expect(fallback.json()).resolves.toMatchObject({
       remoteOnsiteFallback: expect.objectContaining({ immutable: true }),
       workOrder: { emergency: false, status: "pending_dispatch" },
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          eventKey: "remote-path-moved-onsite",
+          summary: "补充症状要求现场检查或测试，调度沿原服务请求转入现场履约。",
+        }),
+      ]),
     });
 
     const confirmationSession = await createSession();

@@ -37,6 +37,11 @@ import {
   formatServiceRequestDate,
   serviceRequestCommandIdempotencyKey,
 } from "@/lib/service-request-api";
+import {
+  defaultRemoteOnsiteFallbackReason,
+  remoteOnsiteFallbackReason,
+  remoteServiceRequiresOnsiteTest,
+} from "@/lib/remote-service-api";
 import type {
   DispatchServiceRequestDetail,
   DispatchTriageQueue,
@@ -120,16 +125,6 @@ function currentStateLabel(detail: DispatchServiceRequestDetail) {
   return "等待首次有效响应";
 }
 
-function requiresOnsiteTest(detail: ServiceRequestDetail) {
-  const onsiteSymptoms = new Set(["visible_damage", "connector_problem"]);
-  return (
-    detail.request.symptoms.some((symptom) => onsiteSymptoms.has(symptom)) ||
-    detail.supplements.some((supplement) =>
-      supplement.symptoms.some((symptom) => onsiteSymptoms.has(symptom)),
-    )
-  );
-}
-
 function queueRowTitle(item: DispatchTriageQueue["items"][number]) {
   return `${item.customer.displayName} · ${item.device.productModel}`;
 }
@@ -190,7 +185,7 @@ export function DispatchTriageWorkspace({
   >("invalid_customer_device_relationship");
   const [rejectionDetail, setRejectionDetail] = useState("");
   const [onsiteFallbackReason, setOnsiteFallbackReason] = useState(
-    "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+    defaultRemoteOnsiteFallbackReason,
   );
   const commandKeyRef = useRef<string | undefined>(undefined);
   const commandFingerprintRef = useRef<string | undefined>(undefined);
@@ -262,9 +257,7 @@ export function DispatchTriageWorkspace({
       setPriorityReason("");
       setRejectionReason("invalid_customer_device_relationship");
       setRejectionDetail("");
-      setOnsiteFallbackReason(
-        "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
-      );
+      setOnsiteFallbackReason(defaultRemoteOnsiteFallbackReason);
       commandKeyRef.current = undefined;
       commandFingerprintRef.current = undefined;
       void readDispatchServiceRequest(selectedRequestId, controller.signal)
@@ -277,6 +270,7 @@ export function DispatchTriageWorkspace({
               ? "onsite"
               : "remote",
           );
+          setOnsiteFallbackReason(remoteOnsiteFallbackReason(result));
         })
         .catch((caught: unknown) => {
           if (controller.signal.aborted) return;
@@ -907,7 +901,7 @@ export function DispatchTriageWorkspace({
           <header>
             <div>
               <span className="eyebrow">远程履约后续</span>
-              <h2 id="dispatch-remote-followups-title">等待客户确认</h2>
+              <h2 id="dispatch-remote-followups-title">待处理后续</h2>
             </div>
             <Badge tone="accent">{remoteFollowups.length} 项</Badge>
           </header>
@@ -930,7 +924,7 @@ export function DispatchTriageWorkspace({
                   </small>
                 </span>
                 <span>
-                  {requiresOnsiteTest(item)
+                  {remoteServiceRequiresOnsiteTest(item)
                     ? "现场检查必需 · 沿同一请求转现场"
                     : "客户未确认 · 可沿同一请求转现场"}
                   <ArrowRight size={17} aria-hidden="true" />
@@ -1393,19 +1387,19 @@ function DispatchDetail(props: DispatchDetailProps) {
               </div>
             ) : detail.triageDecision?.decision === "remote" &&
               (detail.remoteServiceRecords.length > 0 ||
-                requiresOnsiteTest(detail)) &&
+                remoteServiceRequiresOnsiteTest(detail)) &&
               detail.customerConfirmation?.result !== "accepted" ? (
               <div className="dispatch-command-form">
                 <div className="dispatch-first-response-fact">
                   <Headset size={19} aria-hidden />
                   <span>
                     <strong>
-                      {requiresOnsiteTest(detail)
+                      {remoteServiceRequiresOnsiteTest(detail)
                         ? "补充症状要求现场检查或测试"
                         : `远程记录 v${detail.remoteServiceRecords.at(-1)?.version} 已提交`}
                     </strong>
                     <small>
-                      {requiresOnsiteTest(detail)
+                      {remoteServiceRequiresOnsiteTest(detail)
                         ? "远程记录与确认已关闭；必须沿原请求转入现场。"
                         : "客户尚未确认恢复；如远程路径无法闭环，可沿原请求转现场。"}
                     </small>
