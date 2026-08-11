@@ -1,14 +1,14 @@
-# Prototype implementation
+# 原型实现
 
-This file adds the prototype workflow and delivery checks to the product and visual contract in `../AGENTS.md`.
+本文件在 `../AGENTS.md` 的产品与视觉契约上增加原型工作流和交付检查。
 
-## Working loop
+## 工作循环
 
-1. Start or reuse the local server yourself and open the affected route in the browser available to this environment. The step is complete when the current state and viewport are directly observable.
-2. Build application UI in `src/`. Treat `../visual-targets/option-1-field-ledger.png` as the layout, anatomy, density and hierarchy reference; use `../DESIGN_SYSTEM.md` for exact reusable rules.
-3. Recheck every affected route at its target desktop or tablet width and at 360/390 px when the change can reach mobile. The step is complete when there is no horizontal overflow, clipped primary action, overlapping navigation, unreadable wrapping, console error or warning.
-4. Record page-specific findings and evidence in `design-qa.md`. Promote only a genuinely reusable product or visual decision to `../AGENTS.md` or its single-source design document.
+1. 启动或复用本地服务，在当前环境可用的浏览器中打开受影响路由。当前状态和视口可直接观察时完成。
+2. 在 `src/` 实现界面，以 `../visual-targets/option-1-field-ledger.png` 校准布局、结构、密度和层级，以 `../DESIGN_SYSTEM.md` 落实可复用规则。所有受影响状态均符合两项来源时完成。
+3. 在目标桌面或平板宽度复核每个受影响路由；改动可触达移动端时同时检查 360 px 和 390 px。没有横向溢出、主要动作裁切、导航重叠、不可读换行及控制台错误或警告时完成。
+4. 在 `design-qa.md` 记录页面、状态、视口、发现和证据；只把可跨页面复用的产品或视觉决定提升到 `../AGENTS.md` 或对应的单一来源文档。所有受影响组合均有结果时完成。
 
-## Delivery contract
+## 交付契约
 
-Keep `.openai/hosting.json`, `worker/index.js`, `scripts/prepare-sites-build.mjs`, and `tests/sites-worker.test.mjs` compatible with a Sites handoff. Before handoff, run `npm run build` and `npm run test:sites`; completion requires `dist/client/index.html`, `dist/server/index.js`, `dist/.openai/hosting.json`, and a passing Sites test suite.
+保持 `.openai/hosting.json`、`worker/index.js`、`scripts/prepare-sites-build.mjs` 和 `tests/sites-worker.test.mjs` 可交接给 Sites。交接前运行 `npm run build` 和 `npm run test:sites`；`dist/client/index.html`、`dist/server/index.js`、`dist/.openai/hosting.json` 均存在且 Sites 测试通过时完成。

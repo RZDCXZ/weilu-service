@@ -1,33 +1,14 @@
-# Domain Docs
+# 领域工作
 
-This repository uses the single-context layout: one `CONTEXT.md` at the repo root and ADRs under `docs/adr/`.
+根目录 `CONTEXT.md` 是业务语言的单一来源，`docs/adr/` 保存已接受的业务与架构决定。
 
-## Before exploring, read these
+## 工作步骤
 
-- **`CONTEXT.md`** at the repo root.
-- **`docs/adr/`** — read ADRs that touch the area you're about to work in.
+1. 先读 `CONTEXT.md` 中与任务有关的概念、关系、不变量及“避免”用语。完成条件是任务会命名或改变的每个业务概念都已定位。
+2. 再读 `docs/adr/` 中可能约束该任务的决定。完成条件是每条拟修改的业务规则都已追溯到 `CONTEXT.md` 或现有 ADR，或被明确识别为尚无决定覆盖的缺口。
+3. 在代码、测试、事项和文档中使用词汇表的原词。词汇表没有所需概念时，把候选名称与定义作为领域缺口显式提出。
+4. 方案与 ADR 冲突时，注明 ADR 编号、冲突点和重新讨论的理由，使新决定可以被单独评审。
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
+## 完成标准
 
-## File structure
-
-```text
-/
-├── CONTEXT.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
-```
-
-## Use the glossary's vocabulary
-
-When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md`. Don't drift to synonyms the glossary explicitly avoids.
-
-If the concept you need isn't in the glossary yet, that's a signal — either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
-
-## Flag ADR conflicts
-
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
-
-> _Contradicts ADR-0007 (event-sourced orders) — but worth reopening because…_
+所有受影响的业务概念均与 `CONTEXT.md` 一致；所有受影响的业务规则均有 `CONTEXT.md`、ADR 来源或显式缺口；任何冲突均可见且未覆盖原决定。

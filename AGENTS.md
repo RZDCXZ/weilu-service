@@ -1,15 +1,14 @@
-# Agent references
+# Agent 入口
 
-## Communication
+## 沟通
 
-Reply in Chinese.
+使用中文回复。
 
-## Context pointers
+## 上下文指针
 
-- **Domain** — Before naming domain concepts or changing business rules, read `docs/agents/domain.md`.
-- **Product design** — Before changing design documentation or anything under `product-ui/`, read `product-ui/AGENTS.md`.
-- **Issues** — When creating, publishing, or updating local issues and specs, read `docs/agents/issue-tracker.md`.
-- **Triage** — When assigning a canonical triage role, read `docs/agents/triage-labels.md`.
+- **领域** — 命名业务概念或修改业务规则前，读 `docs/agents/domain.md`。
+- **产品设计** — 修改产品设计或 `product-ui/` 下的文件前，读 `product-ui/AGENTS.md`。
+- **本地事项** — 创建或更新 `.scratch/` 下的规格、事项或评论前，读 `docs/agents/issue-tracker.md`。
 
 <!-- BEGIN:nextjs-agent-rules -->
 
