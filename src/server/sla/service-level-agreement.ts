@@ -3,11 +3,13 @@ export type ServiceCalendarVersion =
 export type ServiceRequestSeverity =
   "safety_hazard" | "unavailable" | "degraded" | "consultation";
 export type ServiceLevel = "standard" | "priority";
-export type RestorationPauseReason =
-  | "customer_access_unavailable"
-  | "customer_rescheduled"
-  | "awaiting_paid_repair_decision"
-  | "external_power_outage";
+export const restorationPauseReasons = [
+  "customer_access_unavailable",
+  "customer_rescheduled",
+  "awaiting_paid_repair_decision",
+  "external_power_outage",
+] as const;
+export type RestorationPauseReason = (typeof restorationPauseReasons)[number];
 
 export type SlaTargets = {
   responseMinutes: number;
@@ -59,15 +61,12 @@ const targetMatrix: Record<
   },
 };
 
-export const restorationPauseReasonLabels: Record<
-  RestorationPauseReason,
-  string
-> = {
+export const restorationPauseReasonLabels = {
   customer_access_unavailable: "客户无法进入现场",
   customer_rescheduled: "客户主动改期",
   awaiting_paid_repair_decision: "等待客户付费维修决定",
   external_power_outage: "外部供电故障",
-};
+} as const satisfies Record<RestorationPauseReason, string>;
 
 export function isAllowedRestorationPauseReason(
   value: string,

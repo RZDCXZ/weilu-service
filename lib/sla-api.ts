@@ -4,19 +4,19 @@ import type {
   SlaPauseCommandResult,
   SlaSupervision,
 } from "@/src/server/sandbox/types";
+import {
+  restorationPauseReasonLabels,
+  restorationPauseReasons,
+} from "@/src/server/sla/service-level-agreement";
 
-export const slaPauseReasonOptions = [
-  ["customer_access_unavailable", "客户无法进入现场"],
-  ["customer_rescheduled", "客户主动改期"],
-  ["awaiting_paid_repair_decision", "等待客户付费维修决定"],
-  ["external_power_outage", "外部供电故障"],
-] as const satisfies ReadonlyArray<
-  readonly [ServiceSlaPause["reasonCode"], string]
->;
+export const slaPauseReasonOptions = restorationPauseReasons.map(
+  (reason) => [reason, restorationPauseReasonLabels[reason]] as const,
+) satisfies ReadonlyArray<readonly [ServiceSlaPause["reasonCode"], string]>;
 
-export const slaPauseReasonLabels = Object.fromEntries(
-  slaPauseReasonOptions,
-) as Record<ServiceSlaPause["reasonCode"], string>;
+export const slaPauseReasonLabels: Record<
+  ServiceSlaPause["reasonCode"],
+  string
+> = restorationPauseReasonLabels;
 
 function postSlaCommand<T>(
   sandbox: SandboxResponse,

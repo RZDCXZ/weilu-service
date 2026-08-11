@@ -8,6 +8,8 @@
     "build": "next build",
     "start": "next start",
     "db:migrate": "node scripts/migrate.mjs",
+    "db:configure:sla-cron": "node scripts/configure-sla-scheduler.mjs",
+    "db:deploy": "npm run db:migrate && npm run db:configure:sla-cron",
     "format": "prettier --check .",
     "format:write": "prettier --write .",
     "lint": "eslint .",

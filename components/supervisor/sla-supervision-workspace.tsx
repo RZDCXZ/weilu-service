@@ -12,6 +12,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { SlaClockPair } from "@/components/sla/sla-clock-pair";
+import { SlaCommandConfirmation } from "@/components/sla/sla-command-confirmation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -61,6 +62,9 @@ export function SlaSupervisionWorkspace({
   const [error, setError] = useState<ApiError>();
   const [success, setSuccess] = useState<string>();
   const [rejectionReason, setRejectionReason] = useState("");
+  const [pendingCommand, setPendingCommand] = useState<
+    "approve" | "reject" | "end"
+  >();
   const commandKeyRef = useRef<string | undefined>(undefined);
   const commandFingerprintRef = useRef<string | undefined>(undefined);
 
@@ -101,7 +105,7 @@ export function SlaSupervisionWorkspace({
   );
   const pause = selected ? decisionPause(selected) : undefined;
 
-  const runCommand = async (command: "approve" | "reject" | "end") => {
+  const requestCommand = (command: "approve" | "reject" | "end") => {
     if (!pause) return;
     const reason = rejectionReason.trim();
     if (command === "reject" && (reason.length < 5 || reason.length > 600)) {
@@ -111,6 +115,13 @@ export function SlaSupervisionWorkspace({
       });
       return;
     }
+    setError(undefined);
+    setPendingCommand(command);
+  };
+
+  const runCommand = async (command: "approve" | "reject" | "end") => {
+    if (!pause) return;
+    const reason = rejectionReason.trim();
     const payload = {
       command,
       pauseId: pause.id,
@@ -147,6 +158,7 @@ export function SlaSupervisionWorkspace({
               : "恢复时钟已从当前时刻恢复计时。",
       );
       setRejectionReason("");
+      setPendingCommand(undefined);
       commandKeyRef.current = undefined;
       commandFingerprintRef.current = undefined;
       setReloadKey((current) => current + 1);
@@ -161,6 +173,7 @@ export function SlaSupervisionWorkspace({
         normalized.error === "sla_pause_changed" ||
         normalized.error === "identity_changed"
       ) {
+        setPendingCommand(undefined);
         setReloadKey((current) => current + 1);
       }
     } finally {
@@ -344,15 +357,17 @@ export function SlaSupervisionWorkspace({
                   </label>
                   <div>
                     <Button
-                      onClick={() => void runCommand("approve")}
+                      onClick={() => requestCommand("approve")}
                       disabled={submitting}
+                      aria-haspopup="dialog"
                     >
                       <Check size={17} aria-hidden /> 批准暂停
                     </Button>
                     <Button
                       variant="secondary"
-                      onClick={() => void runCommand("reject")}
+                      onClick={() => requestCommand("reject")}
                       disabled={submitting}
+                      aria-haspopup="dialog"
                     >
                       <X size={17} aria-hidden /> 拒绝申请
                     </Button>
@@ -367,8 +382,9 @@ export function SlaSupervisionWorkspace({
                   </div>
                   <Button
                     variant="secondary"
-                    onClick={() => void runCommand("end")}
+                    onClick={() => requestCommand("end")}
                     disabled={submitting}
+                    aria-haspopup="dialog"
                   >
                     结束暂停
                   </Button>
@@ -384,6 +400,42 @@ export function SlaSupervisionWorkspace({
           <p>新的服务请求、预警或暂停申请会进入这里。</p>
         </div>
       )}
+      {selected && pause && pendingCommand ? (
+        <SlaCommandConfirmation
+          title={
+            pendingCommand === "approve"
+              ? "批准恢复时钟暂停"
+              : pendingCommand === "reject"
+                ? "拒绝恢复时钟暂停"
+                : "结束恢复时钟暂停"
+          }
+          objectLabel={selected.request.reference}
+          expectedVersion={pause.stateVersion}
+          evidence={
+            pendingCommand === "reject"
+              ? `${slaPauseReasonLabels[pause.reasonCode]}：${rejectionReason.trim()}`
+              : `${slaPauseReasonLabels[pause.reasonCode]}：${pause.evidence}`
+          }
+          consequence={
+            pendingCommand === "approve"
+              ? "批准后只按证据区间扣除恢复 SLA；响应 SLA 始终继续。若审批前已越过 100%，命令会被拒绝。"
+              : pendingCommand === "reject"
+                ? "拒绝后该区间不从恢复 SLA 扣除，时钟继续消耗；理由进入审计事实。"
+                : "暂停区间在当前时刻结束，恢复 SLA 继续消耗；既有预警和超时事实不会改写。"
+          }
+          confirmLabel={
+            pendingCommand === "approve"
+              ? "确认批准暂停"
+              : pendingCommand === "reject"
+                ? "确认拒绝申请"
+                : "确认结束暂停"
+          }
+          pending={submitting}
+          errorMessage={error?.message}
+          onClose={() => setPendingCommand(undefined)}
+          onConfirm={() => void runCommand(pendingCommand)}
+        />
+      ) : null}
     </div>
   );
 }

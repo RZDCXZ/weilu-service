@@ -377,6 +377,61 @@ begin
 end
 $$;
 
+create function app.service_sla_elapsed_minutes(
+  p_cycle_id uuid,
+  p_clock_kind text,
+  p_as_of timestamptz
+)
+returns numeric
+language plpgsql
+stable
+security invoker
+set search_path = app, pg_temp
+as $$
+declare
+  v_cycle app.service_sla_cycles%rowtype;
+  v_started_at timestamptz;
+  v_stopped_at timestamptz;
+  v_effective_end timestamptz;
+  v_raw_elapsed numeric;
+  v_paused_minutes numeric := 0;
+begin
+  select cycle.* into strict v_cycle
+  from app.service_sla_cycles cycle
+  where cycle.id = p_cycle_id;
+  if p_clock_kind = 'response' then
+    v_started_at := v_cycle.response_started_at;
+    v_stopped_at := v_cycle.response_stopped_at;
+  elsif p_clock_kind = 'restoration' then
+    v_started_at := v_cycle.restoration_started_at;
+    v_stopped_at := v_cycle.restoration_stopped_at;
+  else
+    raise exception using errcode = '22023', message = '未知 SLA 时钟';
+  end if;
+  if v_started_at is null then
+    return null;
+  end if;
+  v_effective_end := least(p_as_of, coalesce(v_stopped_at, p_as_of));
+  v_raw_elapsed := app.service_calendar_minutes_between(
+    v_started_at, v_effective_end, v_cycle.applied_calendar_version
+  );
+  if p_clock_kind = 'restoration' then
+    select coalesce(sum(app.service_calendar_minutes_between(
+      greatest(pause.starts_at, v_started_at),
+      least(coalesce(pause.ended_at, v_effective_end), v_effective_end),
+      v_cycle.applied_calendar_version
+    )), 0)
+    into v_paused_minutes
+    from app.service_sla_pauses pause
+    where pause.cycle_id = v_cycle.id
+      and pause.status in ('approved', 'ended')
+      and pause.starts_at < v_effective_end
+      and coalesce(pause.ended_at, v_effective_end) > v_started_at;
+  end if;
+  return greatest(0, v_raw_elapsed - v_paused_minutes);
+end
+$$;
+
 create function app.service_sla_clock_json(
   p_cycle_id uuid,
   p_clock_kind text,
@@ -646,11 +701,32 @@ begin
     from app.service_sla_cycles cycle
     where cycle.sandbox_id = p_sandbox_id
     order by cycle.request_id, cycle.cycle_number desc
+  ), current_cycles as (
+    select cycle.*
+    from latest_cycles cycle
+    join app.service_requests request
+      on request.sandbox_id = cycle.sandbox_id
+     and request.id = cycle.request_id
+    where request.status in (
+      'submitted', 'triage', 'in_progress', 'waiting_acceptance',
+      'cancellation_pending'
+    )
   ), items as (
     select
       request.id,
       request.accepted_at,
       request.severity,
+      coalesce(risk.has_breach, false) as has_breach,
+      coalesce(risk.has_warning, false) as has_warning,
+      coalesce(risk.has_pending_pause, false) as has_pending_pause,
+      coalesce(risk.has_active_pause, false) as has_active_pause,
+      least(
+        (sla.payload #>> '{response,dueAt}')::timestamptz,
+        coalesce(
+          (sla.payload #>> '{restoration,dueAt}')::timestamptz,
+          'infinity'::timestamptz
+        )
+      ) as next_due_at,
       jsonb_build_object(
         'request', jsonb_build_object(
           'id', request.id,
@@ -678,12 +754,10 @@ begin
           when work_order.id is not null then '调度 / 现场工单'
           else '调度 / 服务请求'
         end,
-        'sla', app.service_request_sla_json(
-          request.sandbox_id, request.id, p_as_of
-        )
+        'sla', sla.payload
       ) as payload
     from app.service_requests request
-    join latest_cycles cycle on cycle.request_id = request.id
+    join current_cycles cycle on cycle.request_id = request.id
     join app.demo_customers customer
       on customer.sandbox_id = request.sandbox_id
      and customer.customer_key = request.customer_key
@@ -696,6 +770,38 @@ begin
     left join app.service_work_orders work_order
       on work_order.sandbox_id = request.sandbox_id
      and work_order.request_id = request.id
+    cross join lateral (
+      select app.service_request_sla_json(
+        request.sandbox_id, request.id, p_as_of
+      ) as payload
+    ) sla
+    cross join lateral (
+      select
+        exists (
+          select 1 from app.service_sla_events event
+          where event.sandbox_id = request.sandbox_id
+            and event.cycle_id = cycle.id
+            and event.event_kind = 'breach'
+        ) as has_breach,
+        exists (
+          select 1 from app.service_sla_events event
+          where event.sandbox_id = request.sandbox_id
+            and event.cycle_id = cycle.id
+            and event.event_kind = 'warning'
+        ) as has_warning,
+        exists (
+          select 1 from app.service_sla_pauses pause
+          where pause.sandbox_id = request.sandbox_id
+            and pause.cycle_id = cycle.id
+            and pause.status = 'pending'
+        ) as has_pending_pause,
+        exists (
+          select 1 from app.service_sla_pauses pause
+          where pause.sandbox_id = request.sandbox_id
+            and pause.cycle_id = cycle.id
+            and pause.status = 'approved'
+        ) as has_active_pause
+    ) risk
     where request.sandbox_id = p_sandbox_id
   )
   select jsonb_build_object(
@@ -707,25 +813,41 @@ begin
     ),
     'counts', jsonb_build_object(
       'pendingApprovals', (
-        select count(*) from app.service_sla_pauses pause
+        select count(*)
+        from app.service_sla_pauses pause
+        join current_cycles cycle on cycle.id = pause.cycle_id
         where pause.sandbox_id = p_sandbox_id and pause.status = 'pending'
       ),
       'activePauses', (
-        select count(*) from app.service_sla_pauses pause
+        select count(*)
+        from app.service_sla_pauses pause
+        join current_cycles cycle on cycle.id = pause.cycle_id
         where pause.sandbox_id = p_sandbox_id and pause.status = 'approved'
       ),
       'warnings', (
-        select count(*) from app.service_sla_events event
+        select count(*)
+        from app.service_sla_events event
+        join current_cycles cycle on cycle.id = event.cycle_id
         where event.sandbox_id = p_sandbox_id and event.event_kind = 'warning'
       ),
       'breaches', (
-        select count(*) from app.service_sla_events event
+        select count(*)
+        from app.service_sla_events event
+        join current_cycles cycle on cycle.id = event.cycle_id
         where event.sandbox_id = p_sandbox_id and event.event_kind = 'breach'
       )
     ),
     'items', coalesce((
       select jsonb_agg(item.payload order by
+        case
+          when item.has_breach then 0
+          when item.has_warning then 1
+          when item.has_pending_pause then 2
+          when item.has_active_pause then 3
+          else 4
+        end,
         case item.severity when 'safety_hazard' then 0 else 1 end,
+        item.next_due_at,
         item.accepted_at, item.id)
       from items item
     ), '[]'::jsonb)
@@ -853,6 +975,12 @@ begin
       select 1 from app.service_sla_pauses pause
       where pause.cycle_id = v_cycle.id
         and pause.status in ('pending', 'approved')
+    )
+    or exists (
+      select 1 from app.service_sla_pauses pause
+      where pause.cycle_id = v_cycle.id
+        and pause.status = 'ended'
+        and p_starts_at < pause.ended_at
     ) then
     return query select null::jsonb, false, p_now,
       'WEILU_SLA_PAUSE_STATE_INVALID'::text;
@@ -930,10 +1058,12 @@ as $$
 declare
   v_identity app.sandbox_role_presets%rowtype;
   v_pause app.service_sla_pauses%rowtype;
+  v_cycle app.service_sla_cycles%rowtype;
   v_existing app.service_sla_command_records%rowtype;
   v_payload jsonb;
   v_result jsonb;
   v_command_key text;
+  v_restoration_elapsed numeric;
 begin
   perform set_config('app.current_sandbox_id', p_sandbox_id::text, true);
   select identity.* into v_identity
@@ -1002,6 +1132,11 @@ begin
       'WEILU_SLA_PAUSE_NOT_FOUND'::text;
     return;
   end if;
+  select cycle.* into strict v_cycle
+  from app.service_sla_cycles cycle
+  where cycle.sandbox_id = p_sandbox_id
+    and cycle.id = v_pause.cycle_id
+  for update;
   if v_pause.status <> 'pending'
     or v_pause.state_version <> p_expected_version
     or (
@@ -1009,7 +1144,7 @@ begin
       and exists (
         select 1 from app.service_sla_events event
         where event.sandbox_id = p_sandbox_id
-          and event.request_id = v_pause.request_id
+          and event.cycle_id = v_pause.cycle_id
           and event.clock_kind = 'restoration'
           and event.event_kind = 'breach'
       )
@@ -1017,6 +1152,31 @@ begin
     return query select null::jsonb, false, p_now,
       'WEILU_SLA_PAUSE_STATE_INVALID'::text;
     return;
+  end if;
+  if p_decision = 'approve' then
+    select greatest(
+      app.service_calendar_minutes_between(
+        v_cycle.restoration_started_at,
+        p_now,
+        v_cycle.applied_calendar_version
+      ) - coalesce(sum(app.service_calendar_minutes_between(
+        greatest(pause.starts_at, v_cycle.restoration_started_at),
+        least(coalesce(pause.ended_at, p_now), p_now),
+        v_cycle.applied_calendar_version
+      )) filter (where
+        pause.status in ('approved', 'ended')
+        and pause.starts_at < p_now
+      ), 0),
+      0
+    ) into v_restoration_elapsed
+    from app.service_sla_pauses pause
+    where pause.sandbox_id = p_sandbox_id
+      and pause.cycle_id = v_cycle.id;
+    if v_restoration_elapsed >= v_cycle.restoration_target_minutes then
+      return query select null::jsonb, false, p_now,
+        'WEILU_SLA_PAUSE_STATE_INVALID'::text;
+      return;
+    end if;
   end if;
   update app.service_sla_pauses pause
   set status = case when p_decision = 'approve' then 'approved' else 'rejected' end,
@@ -1205,20 +1365,48 @@ begin
   if p_limit < 1 or p_limit > 10000 then
     raise exception using errcode = '22023', message = 'SLA 任务批次上限无效';
   end if;
-  with clock_candidates as (
+  with locked_cycles as materialized (
+    select cycle.*
+    from app.service_sla_cycles cycle
+    where (
+      app.service_sla_elapsed_minutes(cycle.id, 'response', p_as_of)
+        >= cycle.response_target_minutes * 0.75
+      and not exists (
+        select 1 from app.service_sla_events event
+        where event.sandbox_id = cycle.sandbox_id
+          and event.cycle_id = cycle.id
+          and event.clock_kind = 'response'
+          and event.event_kind = 'warning'
+      )
+    ) or (
+      cycle.restoration_target_minutes is not null
+      and app.service_sla_elapsed_minutes(cycle.id, 'restoration', p_as_of)
+        >= cycle.restoration_target_minutes * 0.75
+      and not exists (
+        select 1 from app.service_sla_events event
+        where event.sandbox_id = cycle.sandbox_id
+          and event.cycle_id = cycle.id
+          and event.clock_kind = 'restoration'
+          and event.event_kind = 'warning'
+      )
+    )
+    order by cycle.sandbox_id, cycle.request_id, cycle.cycle_number
+    for update skip locked
+    limit p_limit
+  ), clock_candidates as (
     select cycle.sandbox_id, cycle.id as cycle_id, cycle.request_id,
       'response'::text as clock_kind,
       cycle.response_started_at as started_at,
       cycle.response_stopped_at as stopped_at,
       cycle.response_target_minutes as target_minutes,
       cycle.applied_calendar_version
-    from app.service_sla_cycles cycle
+    from locked_cycles cycle
     union all
     select cycle.sandbox_id, cycle.id, cycle.request_id,
       'restoration', cycle.restoration_started_at,
       cycle.restoration_stopped_at, cycle.restoration_target_minutes,
       cycle.applied_calendar_version
-    from app.service_sla_cycles cycle
+    from locked_cycles cycle
     where cycle.restoration_target_minutes is not null
   ), progress as (
     select candidate.*,
@@ -1254,9 +1442,8 @@ begin
           and event.cycle_id = progress.cycle_id
           and event.clock_kind = progress.clock_kind
           and event.event_kind = 'warning'
-      )
+    )
     order by sandbox_id, request_id, clock_kind
-    limit p_limit
   ), inserted as (
     insert into app.service_sla_events (
       sandbox_id, cycle_id, request_id, clock_kind, event_kind,
@@ -1274,20 +1461,48 @@ begin
   )
   select count(*) into v_warning_count from inserted;
 
-  with clock_candidates as (
+  with locked_cycles as materialized (
+    select cycle.*
+    from app.service_sla_cycles cycle
+    where (
+      app.service_sla_elapsed_minutes(cycle.id, 'response', p_as_of)
+        >= cycle.response_target_minutes
+      and not exists (
+        select 1 from app.service_sla_events event
+        where event.sandbox_id = cycle.sandbox_id
+          and event.cycle_id = cycle.id
+          and event.clock_kind = 'response'
+          and event.event_kind = 'breach'
+      )
+    ) or (
+      cycle.restoration_target_minutes is not null
+      and app.service_sla_elapsed_minutes(cycle.id, 'restoration', p_as_of)
+        >= cycle.restoration_target_minutes
+      and not exists (
+        select 1 from app.service_sla_events event
+        where event.sandbox_id = cycle.sandbox_id
+          and event.cycle_id = cycle.id
+          and event.clock_kind = 'restoration'
+          and event.event_kind = 'breach'
+      )
+    )
+    order by cycle.sandbox_id, cycle.request_id, cycle.cycle_number
+    for update skip locked
+    limit p_limit
+  ), clock_candidates as (
     select cycle.sandbox_id, cycle.id as cycle_id, cycle.request_id,
       'response'::text as clock_kind,
       cycle.response_started_at as started_at,
       cycle.response_stopped_at as stopped_at,
       cycle.response_target_minutes as target_minutes,
       cycle.applied_calendar_version
-    from app.service_sla_cycles cycle
+    from locked_cycles cycle
     union all
     select cycle.sandbox_id, cycle.id, cycle.request_id,
       'restoration', cycle.restoration_started_at,
       cycle.restoration_stopped_at, cycle.restoration_target_minutes,
       cycle.applied_calendar_version
-    from app.service_sla_cycles cycle
+    from locked_cycles cycle
     where cycle.restoration_target_minutes is not null
   ), progress as (
     select candidate.*,
@@ -1323,9 +1538,8 @@ begin
           and event.cycle_id = progress.cycle_id
           and event.clock_kind = progress.clock_kind
           and event.event_kind = 'breach'
-      )
+    )
     order by sandbox_id, request_id, clock_kind
-    limit p_limit
   ), inserted as (
     insert into app.service_sla_events (
       sandbox_id, cycle_id, request_id, clock_kind, event_kind,
@@ -1383,6 +1597,8 @@ revoke all on function app.service_sla_pause_json(app.service_sla_pauses)
 revoke all on function app.service_sla_threshold_at(uuid, text, numeric, timestamptz)
   from public;
 revoke all on function app.service_sla_clock_json(uuid, text, timestamptz)
+  from public;
+revoke all on function app.service_sla_elapsed_minutes(uuid, text, timestamptz)
   from public;
 revoke all on function app.service_request_sla_json(uuid, uuid, timestamptz)
   from public;

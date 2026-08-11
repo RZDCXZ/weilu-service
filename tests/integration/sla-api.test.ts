@@ -323,6 +323,87 @@ describe("完整 SLA 日历、暂停、预警与超时 HTTP 接口", () => {
     });
   });
 
+  it("结束后的新暂停不能回溯重叠，连续区间仍可从上一段终点开始", async () => {
+    const session = await createSession();
+    const acceptedAt = clock;
+    const accepted = await createUnavailableRequest(session);
+    await switchIdentity(session, "dispatch");
+    const proposedResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 1,
+        reasonCode: "customer_access_unavailable",
+        evidence: "客户确认一小时内无法安排人员进入设备所在停车区。",
+        startsAt: acceptedAt.toISOString(),
+      },
+    );
+    expect(proposedResponse.status).toBe(201);
+    const proposed = await proposedResponse.json();
+
+    await switchIdentity(session, "supervisor");
+    const approvedResponse = await jsonCommand(
+      session,
+      `/api/sla/pauses/${proposed.pause.id}/commands/approve`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 1,
+      },
+    );
+    expect(approvedResponse.status).toBe(200);
+
+    const firstEndedAt = new Date(acceptedAt.getTime() + 60 * 60_000);
+    clock = firstEndedAt;
+    await switchIdentity(session, "dispatch");
+    const endedResponse = await jsonCommand(
+      session,
+      `/api/sla/pauses/${proposed.pause.id}/commands/end`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 2,
+      },
+    );
+    expect(endedResponse.status).toBe(200);
+
+    clock = new Date(acceptedAt.getTime() + 90 * 60_000);
+    const overlappingResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 1,
+        reasonCode: "customer_rescheduled",
+        evidence: "客户改约并要求继续等待，但申请区间回溯进入上一段暂停。",
+        startsAt: new Date(acceptedAt.getTime() + 30 * 60_000).toISOString(),
+      },
+    );
+    expect(overlappingResponse.status).toBe(409);
+    await expect(overlappingResponse.json()).resolves.toMatchObject({
+      error: "sla_pause_changed",
+    });
+
+    const contiguousResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 1,
+        reasonCode: "customer_rescheduled",
+        evidence: "客户改约并要求从上一段暂停结束时继续等待现场访问。",
+        startsAt: firstEndedAt.toISOString(),
+      },
+    );
+    expect(contiguousResponse.status).toBe(201);
+    await expect(contiguousResponse.json()).resolves.toMatchObject({
+      pause: {
+        status: "pending",
+        startsAt: firstEndedAt.toISOString(),
+      },
+    });
+    clock = acceptedAt;
+  });
+
   it("后台任务只形成一次 75% 预警和一次不可撤销超时，迟到响应不改写事实", async () => {
     const session = await createSession();
     const acceptedAt = clock;
@@ -447,6 +528,451 @@ describe("完整 SLA 日历、暂停、预警与超时 HTTP 接口", () => {
         [eventsBeforeResponse.rows[1].id],
       ),
     ).rejects.toThrow(/WEILU_SLA_EVENT_IMMUTABLE/);
+  });
+
+  it("主管不能用追溯暂停抹去审批前已经越过的恢复超时", async () => {
+    const session = await createSession();
+    const acceptedAt = clock;
+    const accepted = await createSafetyRequest(session);
+    await switchIdentity(session, "dispatch");
+    const proposedResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 1,
+        reasonCode: "customer_access_unavailable",
+        evidence: "客户书面确认停车区持续封闭，当前无法安排人员进入设备现场。",
+        startsAt: acceptedAt.toISOString(),
+      },
+    );
+    expect(proposedResponse.status).toBe(201);
+    const proposed = await proposedResponse.json();
+
+    clock = new Date(acceptedAt.getTime() + 481 * 60_000);
+    await switchIdentity(session, "supervisor");
+    const approvedResponse = await jsonCommand(
+      session,
+      `/api/sla/pauses/${proposed.pause.id}/commands/approve`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 1,
+      },
+    );
+    expect(approvedResponse.status).toBe(409);
+    await expect(approvedResponse.json()).resolves.toMatchObject({
+      error: "sla_pause_changed",
+    });
+
+    const advanceResponse = await fetch(
+      `${apiServer.baseUrl}/api/jobs/sla-events`,
+      { method: "POST" },
+    );
+    expect(advanceResponse.status).toBe(200);
+    const detailResponse = await fetch(
+      `${apiServer.baseUrl}/api/sla/supervision`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(detailResponse.status).toBe(200);
+    const supervision = await detailResponse.json();
+    const item = supervision.items.find(
+      (candidate: { request: { id: string } }) =>
+        candidate.request.id === accepted.request.id,
+    );
+    expect(item.sla.restoration).toMatchObject({
+      status: "breached",
+      breach: { immutable: true, thresholdPercent: 100 },
+    });
+    expect(item.sla.pauses).toEqual([
+      expect.objectContaining({ id: proposed.pause.id, status: "pending" }),
+    ]);
+    clock = acceptedAt;
+  });
+
+  it("分钟任务先固化超时时，审批等待同一周期并在任务提交后拒绝", async () => {
+    const session = await createSession();
+    const acceptedAt = clock;
+    const accepted = await createSafetyRequest(session);
+    await switchIdentity(session, "dispatch");
+    const proposedResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 1,
+        reasonCode: "customer_access_unavailable",
+        evidence: "客户书面确认停车区持续封闭，当前无法安排人员进入设备现场。",
+        startsAt: acceptedAt.toISOString(),
+      },
+    );
+    expect(proposedResponse.status).toBe(201);
+    const proposed = await proposedResponse.json();
+
+    clock = new Date(acceptedAt.getTime() + 481 * 60_000);
+    await switchIdentity(session, "supervisor");
+    const cleanupClient = await fixture.cleanupPool.connect();
+    let cleanupTransactionOpen = false;
+    try {
+      await cleanupClient.query("begin");
+      cleanupTransactionOpen = true;
+      const advanced = await cleanupClient.query<{ result: unknown }>(
+        `select app.advance_service_sla_events(
+           $1::timestamptz, 1000
+         ) as result`,
+        [clock.toISOString()],
+      );
+      expect(advanced.rows[0].result).toMatchObject({ breachesCreated: 2 });
+
+      const approvalPromise = jsonCommand(
+        session,
+        `/api/sla/pauses/${proposed.pause.id}/commands/approve`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: 1,
+        },
+      );
+      const approvalState = await Promise.race([
+        approvalPromise.then(() => "settled" as const),
+        new Promise<"waiting">((resolve) => {
+          setTimeout(() => resolve("waiting"), 100);
+        }),
+      ]);
+      expect(approvalState).toBe("waiting");
+
+      await cleanupClient.query("commit");
+      cleanupTransactionOpen = false;
+      const approvalResponse = await approvalPromise;
+      expect(approvalResponse.status).toBe(409);
+      await expect(approvalResponse.json()).resolves.toMatchObject({
+        error: "sla_pause_changed",
+      });
+
+      const breach = await fixture.adminPool.query(
+        `select 1
+         from app.service_sla_events event
+         join app.service_sla_cycles cycle on cycle.id = event.cycle_id
+         where event.sandbox_id = $1
+           and cycle.request_id = $2
+           and event.clock_kind = 'restoration'
+           and event.event_kind = 'breach'`,
+        [session.sandboxId, accepted.request.id],
+      );
+      expect(breach.rowCount).toBe(1);
+    } finally {
+      if (cleanupTransactionOpen) {
+        await cleanupClient.query("rollback");
+      }
+      cleanupClient.release();
+      clock = acceptedAt;
+    }
+  });
+
+  it("审批先锁定周期时分钟任务跳过，提交后按已批准暂停重算", async () => {
+    const session = await createSession();
+    const acceptedAt = clock;
+    const accepted = await createSafetyRequest(session);
+    await switchIdentity(session, "dispatch");
+    const proposedResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 1,
+        reasonCode: "customer_access_unavailable",
+        evidence: "客户书面确认停车区持续封闭，当前无法安排人员进入设备现场。",
+        startsAt: acceptedAt.toISOString(),
+      },
+    );
+    expect(proposedResponse.status).toBe(201);
+    const proposed = await proposedResponse.json();
+
+    clock = new Date(acceptedAt.getTime() + 479 * 60_000);
+    await switchIdentity(session, "supervisor");
+    const sessionRow = await fixture.adminPool.query<{ token_hash: string }>(
+      `select token_hash
+       from app.sandbox_sessions
+       where sandbox_id = $1`,
+      [session.sandboxId],
+    );
+    expect(sessionRow.rowCount).toBe(1);
+
+    const appClient = await fixture.appPool.connect();
+    let appTransactionOpen = false;
+    try {
+      await appClient.query("begin");
+      appTransactionOpen = true;
+      const approved = await appClient.query<{
+        error_code: string | null;
+        result_snapshot: { pause: { status: string } };
+      }>(
+        `select * from app.decide_service_sla_pause(
+           $1::uuid, $2::text, $3::integer, $4::uuid, $5::uuid,
+           $6::integer, $7::text, $8::text, $9::timestamptz
+         )`,
+        [
+          session.sandboxId,
+          sessionRow.rows[0].token_hash,
+          session.identityRevision,
+          randomUUID(),
+          proposed.pause.id,
+          1,
+          "approve",
+          null,
+          clock.toISOString(),
+        ],
+      );
+      expect(approved.rows[0]).toMatchObject({
+        error_code: null,
+        result_snapshot: { pause: { status: "approved" } },
+      });
+
+      const cleanupClient = await fixture.cleanupPool.connect();
+      try {
+        await cleanupClient.query("begin");
+        await cleanupClient.query("set local statement_timeout = '1000ms'");
+        clock = new Date(acceptedAt.getTime() + 481 * 60_000);
+        await cleanupClient.query(
+          `select app.advance_service_sla_events(
+             $1::timestamptz, 1000
+           )`,
+          [clock.toISOString()],
+        );
+        await cleanupClient.query("commit");
+      } catch (error) {
+        await cleanupClient.query("rollback");
+        throw error;
+      } finally {
+        cleanupClient.release();
+      }
+
+      const breachBeforeCommit = await fixture.adminPool.query(
+        `select 1
+         from app.service_sla_events event
+         join app.service_sla_cycles cycle on cycle.id = event.cycle_id
+         where event.sandbox_id = $1
+           and cycle.request_id = $2
+           and event.clock_kind = 'restoration'
+           and event.event_kind = 'breach'`,
+        [session.sandboxId, accepted.request.id],
+      );
+      expect(breachBeforeCommit.rowCount).toBe(0);
+
+      await appClient.query("commit");
+      appTransactionOpen = false;
+      await fixture.cleanupPool.query(
+        `select app.advance_service_sla_events(
+           $1::timestamptz, 1000
+         )`,
+        [clock.toISOString()],
+      );
+
+      const breachAfterCommit = await fixture.adminPool.query(
+        `select 1
+         from app.service_sla_events event
+         join app.service_sla_cycles cycle on cycle.id = event.cycle_id
+         where event.sandbox_id = $1
+           and cycle.request_id = $2
+           and event.clock_kind = 'restoration'
+           and event.event_kind = 'breach'`,
+        [session.sandboxId, accepted.request.id],
+      );
+      expect(breachAfterCommit.rowCount).toBe(0);
+    } finally {
+      if (appTransactionOpen) {
+        await appClient.query("rollback");
+      }
+      appClient.release();
+      clock = acceptedAt;
+    }
+  });
+
+  it("小批次会跳过已固化周期并在下一轮推进后续到期周期", async () => {
+    await fixture.adminPool.query(
+      `update app.service_sla_cycles
+       set response_stopped_at = response_started_at,
+           restoration_stopped_at = restoration_started_at
+       where response_stopped_at is null
+          or restoration_stopped_at is null`,
+    );
+    const session = await createSession();
+    const acceptedAt = clock;
+    const accepted = await createSafetyRequest(session);
+    const inserted = await fixture.adminPool.query(
+      `insert into app.service_sla_cycles (
+         sandbox_id, request_id, cycle_number, entitlement_snapshot_id,
+         response_target_minutes, restoration_target_minutes,
+         applied_calendar_version, started_at, response_started_at,
+         restoration_started_at, response_due_at, restoration_due_at
+       )
+       select sandbox_id, request_id, 2, entitlement_snapshot_id,
+         response_target_minutes, restoration_target_minutes,
+         applied_calendar_version, started_at, response_started_at,
+         restoration_started_at, response_due_at, restoration_due_at
+       from app.service_sla_cycles
+       where sandbox_id = $1 and request_id = $2 and cycle_number = 1`,
+      [session.sandboxId, accepted.request.id],
+    );
+    expect(inserted.rowCount).toBe(1);
+    clock = new Date(acceptedAt.getTime() + 481 * 60_000);
+
+    try {
+      const firstRun = await fixture.cleanupPool.query<{ result: unknown }>(
+        `select app.advance_service_sla_events(
+           $1::timestamptz, 1
+         ) as result`,
+        [clock.toISOString()],
+      );
+      expect(firstRun.rows[0].result).toMatchObject({
+        warningsCreated: 2,
+        breachesCreated: 2,
+      });
+      const firstFacts = await fixture.adminPool.query<{
+        cycle_number: number;
+      }>(
+        `select cycle.cycle_number
+         from app.service_sla_events event
+         join app.service_sla_cycles cycle on cycle.id = event.cycle_id
+         where event.sandbox_id = $1
+           and event.request_id = $2
+           and event.clock_kind = 'restoration'
+           and event.event_kind = 'breach'
+         order by cycle.cycle_number`,
+        [session.sandboxId, accepted.request.id],
+      );
+      expect(firstFacts.rows).toEqual([{ cycle_number: 1 }]);
+
+      const secondRun = await fixture.cleanupPool.query<{ result: unknown }>(
+        `select app.advance_service_sla_events(
+           $1::timestamptz, 1
+         ) as result`,
+        [clock.toISOString()],
+      );
+      expect(secondRun.rows[0].result).toMatchObject({
+        warningsCreated: 2,
+        breachesCreated: 2,
+      });
+      const allFacts = await fixture.adminPool.query<{ cycle_number: number }>(
+        `select cycle.cycle_number
+         from app.service_sla_events event
+         join app.service_sla_cycles cycle on cycle.id = event.cycle_id
+         where event.sandbox_id = $1
+           and event.request_id = $2
+           and event.clock_kind = 'restoration'
+           and event.event_kind = 'breach'
+         order by cycle.cycle_number`,
+        [session.sandboxId, accepted.request.id],
+      );
+      expect(allFacts.rows).toEqual([{ cycle_number: 1 }, { cycle_number: 2 }]);
+    } finally {
+      clock = acceptedAt;
+    }
+  });
+
+  it("新 SLA 周期可独立审批暂停，不受旧周期超时事实阻断", async () => {
+    const session = await createSession();
+    const acceptedAt = clock;
+    const accepted = await createSafetyRequest(session);
+    clock = new Date(acceptedAt.getTime() + 16 * 60_000);
+    const advanceResponse = await fetch(
+      `${apiServer.baseUrl}/api/jobs/sla-events`,
+      { method: "POST" },
+    );
+    expect(advanceResponse.status).toBe(200);
+
+    const inserted = await fixture.adminPool.query<{ id: string }>(
+      `insert into app.service_sla_cycles (
+         sandbox_id, request_id, cycle_number, entitlement_snapshot_id,
+         response_target_minutes, restoration_target_minutes,
+         applied_calendar_version, started_at, response_started_at,
+         restoration_started_at, response_due_at, restoration_due_at
+       )
+       select sandbox_id, request_id, 2, entitlement_snapshot_id,
+         response_target_minutes, restoration_target_minutes,
+         applied_calendar_version, $3::timestamptz, $3::timestamptz,
+         $3::timestamptz,
+         app.add_service_calendar_minutes(
+           $3::timestamptz, response_target_minutes, applied_calendar_version
+         ),
+         app.add_service_calendar_minutes(
+           $3::timestamptz, restoration_target_minutes, applied_calendar_version
+         )
+       from app.service_sla_cycles
+       where sandbox_id = $1 and request_id = $2 and cycle_number = 1
+       returning id`,
+      [session.sandboxId, accepted.request.id, clock.toISOString()],
+    );
+    expect(inserted.rowCount).toBe(1);
+
+    await switchIdentity(session, "dispatch");
+    const proposedResponse = await jsonCommand(
+      session,
+      `/api/sla/service-requests/${accepted.request.id}/pauses`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedCycleNumber: 2,
+        reasonCode: "external_power_outage",
+        evidence: "供电公司工单确认当前片区外部供电中断，设备无法恢复运行。",
+        startsAt: clock.toISOString(),
+      },
+    );
+    expect(proposedResponse.status).toBe(201);
+    const proposed = await proposedResponse.json();
+
+    await switchIdentity(session, "supervisor");
+    const approvedResponse = await jsonCommand(
+      session,
+      `/api/sla/pauses/${proposed.pause.id}/commands/approve`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: 1,
+      },
+    );
+    expect(approvedResponse.status).toBe(200);
+    await expect(approvedResponse.json()).resolves.toMatchObject({
+      pause: { cycleNumber: 2, status: "approved" },
+    });
+    clock = acceptedAt;
+  });
+
+  it("主管队列只统计当前请求，并把预警风险排在正常截止之前", async () => {
+    const session = await createSession();
+    const historicalAt = clock;
+    const historical = await createSafetyRequest(session);
+    clock = new Date(historicalAt.getTime() + 16 * 60_000);
+    const historicalAdvance = await fetch(
+      `${apiServer.baseUrl}/api/jobs/sla-events`,
+      { method: "POST" },
+    );
+    expect(historicalAdvance.status).toBe(200);
+    await fixture.adminPool.query(
+      `update app.service_requests set status = 'resolved'
+       where sandbox_id = $1 and id = $2`,
+      [session.sandboxId, historical.request.id],
+    );
+
+    const normal = await createUnavailableRequest(session);
+    const warningAt = clock;
+    const warning = await createSafetyRequest(session);
+    clock = new Date(warningAt.getTime() + 12 * 60_000);
+    const warningAdvance = await fetch(
+      `${apiServer.baseUrl}/api/jobs/sla-events`,
+      { method: "POST" },
+    );
+    expect(warningAdvance.status).toBe(200);
+
+    await switchIdentity(session, "supervisor");
+    const response = await fetch(`${apiServer.baseUrl}/api/sla/supervision`, {
+      headers: { cookie: session.cookie },
+    });
+    expect(response.status).toBe(200);
+    const supervision = await response.json();
+    expect(
+      supervision.items.map(
+        (item: { request: { id: string } }) => item.request.id,
+      ),
+    ).toEqual([warning.request.id, normal.request.id]);
+    expect(supervision.counts).toMatchObject({ warnings: 1, breaches: 0 });
+    clock = historicalAt;
   });
 
   it("主管拒绝暂停时记录理由且恢复时钟不扣除待审批区间", async () => {

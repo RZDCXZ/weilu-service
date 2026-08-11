@@ -1108,6 +1108,7 @@ function DispatchDetail(props: DispatchDetailProps) {
             <SlaPauseProposalPanel
               sandbox={props.sandbox}
               requestId={detail.request.id}
+              requestReference={detail.request.reference}
               cycleNumber={detail.sla.cycleNumber}
               pauses={detail.sla.pauses ?? []}
               onSaved={props.onSlaChanged}

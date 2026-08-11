@@ -1,3 +1,5 @@
+import type { RestorationPauseReason } from "@/src/server/sla/service-level-agreement";
+
 export type DemoMode = "full" | "quick";
 
 export type ProvisionSandboxInput = {
@@ -880,11 +882,7 @@ export type ServiceRequestSymptom =
   | "connector_problem"
   | "other";
 
-export type ServiceSlaPauseReason =
-  | "customer_access_unavailable"
-  | "customer_rescheduled"
-  | "awaiting_paid_repair_decision"
-  | "external_power_outage";
+export type ServiceSlaPauseReason = RestorationPauseReason;
 
 export type ServiceSlaPause = {
   id: string;

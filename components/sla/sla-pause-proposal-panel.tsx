@@ -3,6 +3,7 @@
 import { PauseCircle, SpinnerGap, Warning } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 
+import { SlaCommandConfirmation } from "@/components/sla/sla-command-confirmation";
 import { Button } from "@/components/ui/button";
 import {
   normalizeApiError,
@@ -20,12 +21,14 @@ import type { ServiceSlaPause } from "@/src/server/sandbox/types";
 export function SlaPauseProposalPanel({
   sandbox,
   requestId,
+  requestReference,
   cycleNumber,
   pauses,
   onSaved,
 }: {
   sandbox: SandboxResponse;
   requestId: string;
+  requestReference: string;
   cycleNumber: number;
   pauses: ServiceSlaPause[];
   onSaved: () => Promise<void>;
@@ -37,6 +40,7 @@ export function SlaPauseProposalPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<ApiError>();
   const [success, setSuccess] = useState<string>();
+  const [confirmation, setConfirmation] = useState<"propose" | "end">();
   const keyRef = useRef<string | undefined>(undefined);
   const fingerprintRef = useRef<string | undefined>(undefined);
   const currentPause = pauses.find((pause) =>
@@ -69,6 +73,7 @@ export function SlaPauseProposalPanel({
       keyRef.current = undefined;
       fingerprintRef.current = undefined;
       await onSaved();
+      setConfirmation(undefined);
     } catch (caught: unknown) {
       setError(
         normalizeApiError(
@@ -84,40 +89,57 @@ export function SlaPauseProposalPanel({
 
   if (currentPause) {
     return (
-      <aside className="sla-pause-proposal sla-pause-proposal--current">
-        <PauseCircle size={20} weight="duotone" aria-hidden />
-        <div>
-          <strong>
-            {currentPause.status === "pending"
-              ? "暂停申请正在等待主管审批"
-              : "恢复时钟当前已暂停"}
-          </strong>
-          <p>当前周期不能并行申请第二段暂停；完整证据与审批链显示在上方。</p>
-          {error ? (
-            <p className="sla-command-message is-error" role="alert">
-              {error.message}
-            </p>
+      <>
+        <aside className="sla-pause-proposal sla-pause-proposal--current">
+          <PauseCircle size={20} weight="duotone" aria-hidden />
+          <div>
+            <strong>
+              {currentPause.status === "pending"
+                ? "暂停申请正在等待主管审批"
+                : "恢复时钟当前已暂停"}
+            </strong>
+            <p>当前周期不能并行申请第二段暂停；完整证据与审批链显示在上方。</p>
+            {error ? (
+              <p className="sla-command-message is-error" role="alert">
+                {error.message}
+              </p>
+            ) : null}
+            {success ? (
+              <p className="sla-command-message is-success" role="status">
+                {success}
+              </p>
+            ) : null}
+          </div>
+          {currentPause.status === "approved" ? (
+            <Button
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => setConfirmation("end")}
+              aria-haspopup="dialog"
+            >
+              现场条件已恢复 · 继续计时
+            </Button>
           ) : null}
-          {success ? (
-            <p className="sla-command-message is-success" role="status">
-              {success}
-            </p>
-          ) : null}
-        </div>
-        {currentPause.status === "approved" ? (
-          <Button
-            variant="secondary"
-            disabled={submitting}
-            onClick={() => void endCurrentPause(currentPause)}
-          >
-            现场条件已恢复 · 继续计时
-          </Button>
+        </aside>
+        {confirmation === "end" ? (
+          <SlaCommandConfirmation
+            title="结束恢复时钟暂停"
+            objectLabel={requestReference}
+            expectedVersion={currentPause.stateVersion}
+            evidence={`${slaPauseReasonOptions.find(([value]) => value === currentPause.reasonCode)?.[1]}：${currentPause.evidence}`}
+            consequence="当前暂停区间将在此刻结束，恢复 SLA 继续消耗；响应 SLA 始终未停止。"
+            confirmLabel="确认结束暂停"
+            pending={submitting}
+            errorMessage={error?.message}
+            onClose={() => setConfirmation(undefined)}
+            onConfirm={() => void endCurrentPause(currentPause)}
+          />
         ) : null}
-      </aside>
+      </>
     );
   }
 
-  const submit = async () => {
+  const requestProposalConfirmation = () => {
     const normalizedEvidence = evidence.trim();
     if (normalizedEvidence.length < 10 || normalizedEvidence.length > 1_000) {
       setError({
@@ -126,6 +148,12 @@ export function SlaPauseProposalPanel({
       });
       return;
     }
+    setError(undefined);
+    setConfirmation("propose");
+  };
+
+  const submit = async () => {
+    const normalizedEvidence = evidence.trim();
     const payload = {
       expectedCycleNumber: cycleNumber,
       reasonCode,
@@ -153,6 +181,7 @@ export function SlaPauseProposalPanel({
       keyRef.current = undefined;
       fingerprintRef.current = undefined;
       await onSaved();
+      setConfirmation(undefined);
     } catch (caught: unknown) {
       setError(
         normalizeApiError(
@@ -209,10 +238,28 @@ export function SlaPauseProposalPanel({
           {success}
         </p>
       ) : null}
-      <Button onClick={() => void submit()} disabled={submitting}>
+      <Button
+        onClick={requestProposalConfirmation}
+        disabled={submitting}
+        aria-haspopup="dialog"
+      >
         {submitting ? <SpinnerGap className="service-request-spinner" /> : null}
         提交主管审批
       </Button>
+      {confirmation === "propose" ? (
+        <SlaCommandConfirmation
+          title="提交恢复时钟暂停申请"
+          objectLabel={requestReference}
+          expectedVersion={cycleNumber}
+          evidence={`${slaPauseReasonOptions.find(([value]) => value === reasonCode)?.[1]}：${evidence.trim()}`}
+          consequence="主管批准前恢复时钟继续消耗；批准后只扣除恢复 SLA，响应 SLA 始终继续。"
+          confirmLabel="确认提交审批"
+          pending={submitting}
+          errorMessage={error?.message}
+          onClose={() => setConfirmation(undefined)}
+          onConfirm={() => void submit()}
+        />
+      ) : null}
     </section>
   );
 }

@@ -21,7 +21,7 @@ Ticket 01 可以按既定边界落地：Next.js App Router 的 Node.js Route Han
 
 ## 明确能力差距
 
-- EdgeOne `schedules` 虽支持五段 cron，但官方文档同时说明最短间隔为一天。这不足以推进后续分钟/小时级 SLA 预警。Ticket 01 不伪造后台任务；后续后台任务 ticket 必须验证 Neon 数据库调度或另一个可靠触发器，再调用可重入的数据库任务。
+- EdgeOne `schedules` 虽支持五段 cron，但官方文档同时说明最短间隔为一天，不承担分钟级 SLA。Ticket 17 已用 Neon `pg_cron` 具名任务每分钟调用可重入数据库函数；配置、发布阻断与运行历史冒烟见 `docs/implementation/sla-scheduler.md`。
 - Cloud Functions 本地文件系统不是持久存储，且 6 MB 请求/响应限制不适合作为后续现场证据文件通道。Ticket 01 不上传文件；私有 Blob 访问、对象级授权、大小限制和下载签发必须在证据 ticket 中重新核验。
 - Next.js 平台适配仍需线上预览验证。部署 ticket 必须运行迁移、配置非 `BYPASSRLS` 应用角色、注入 `DATABASE_URL`/`SESSION_SECRET`，再从 EdgeOne 域名执行同源创建和刷新读取。这里不会把本地构建等同于已部署。
 

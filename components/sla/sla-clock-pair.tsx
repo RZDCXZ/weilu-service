@@ -90,6 +90,13 @@ function ClockLedger({
     100,
     Math.round((clock.elapsedMinutes / clock.targetMinutes) * 100),
   );
+  const awaitingWarningFact = clock.status === "warning" && !clock.warning;
+  const awaitingBreachFact = clock.status === "breached" && !clock.breach;
+  const statusLabel = awaitingBreachFact
+    ? "已达 100% · 待固化"
+    : awaitingWarningFact
+      ? "已达 75% · 待固化"
+      : statusLabels[clock.status];
   return (
     <article className={`sla-ledger sla-ledger--${clock.status}`}>
       <header>
@@ -97,7 +104,7 @@ function ClockLedger({
           <Icon size={22} weight="duotone" aria-hidden />
           <span>{label}</span>
         </div>
-        <strong>{statusLabels[clock.status]}</strong>
+        <strong>{statusLabel}</strong>
       </header>
       <div className="sla-ledger__progress">
         <span style={{ width: `${progress}%` }} />
@@ -153,6 +160,16 @@ function ClockLedger({
             </p>
           ) : null}
         </div>
+      ) : awaitingBreachFact ? (
+        <p className="sla-ledger__quiet">
+          <SealWarning size={16} weight="duotone" aria-hidden />
+          已达 100% 阈值；后台任务将固化不可撤销超时事实
+        </p>
+      ) : awaitingWarningFact ? (
+        <p className="sla-ledger__quiet">
+          <Warning size={16} weight="duotone" aria-hidden />
+          已达 75% 阈值；后台任务将固化预警事实
+        </p>
       ) : (
         <p className="sla-ledger__quiet">
           <CheckCircle size={16} weight="duotone" aria-hidden />

@@ -22,6 +22,7 @@ import {
   sandboxIdForReset,
   validateCsrfToken,
 } from "@/src/server/security/session-token";
+import { restorationPauseReasons } from "@/src/server/sla/service-level-agreement";
 import {
   CommandIdempotencyMismatchError,
   CustomerAccessForbiddenError,
@@ -633,12 +634,7 @@ const dispatchTriageBody = z
   })
   .strict();
 
-const serviceSlaPauseReason = z.enum([
-  "customer_access_unavailable",
-  "customer_rescheduled",
-  "awaiting_paid_repair_decision",
-  "external_power_outage",
-]);
+const serviceSlaPauseReason = z.enum(restorationPauseReasons);
 
 const proposeServiceSlaPauseBody = z
   .object({

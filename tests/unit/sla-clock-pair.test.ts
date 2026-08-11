@@ -107,4 +107,46 @@ describe("共享双 SLA 账本", () => {
     expect(markup).toContain("响应时钟从不暂停");
     expect(markup).not.toContain("库存不足");
   });
+
+  it("把动态越线与已经固化的不可撤销超时事实分开表达", () => {
+    const sla = {
+      cycleNumber: 1,
+      responseTargetMinutes: 15,
+      restorationTargetMinutes: 480,
+      appliedCalendarVersion: "safety-24x7-v1",
+      startedAt: "2026-08-11T02:30:00.000Z",
+      responseStartedAt: "2026-08-11T02:30:00.000Z",
+      restorationStartedAt: "2026-08-11T02:30:00.000Z",
+      responseDueAt: "2026-08-11T02:45:00.000Z",
+      restorationDueAt: "2026-08-11T10:30:00.000Z",
+      responseStoppedAt: null,
+      restorationStoppedAt: null,
+      responseResult: null,
+      restorationResult: null,
+      response: {
+        kind: "response",
+        targetMinutes: 15,
+        startedAt: "2026-08-11T02:30:00.000Z",
+        calendarVersion: "safety-24x7-v1",
+        elapsedMinutes: 16,
+        remainingMinutes: 0,
+        pausedMinutes: 0,
+        dueAt: "2026-08-11T02:45:00.000Z",
+        status: "breached",
+        warning: null,
+        breach: null,
+        result: null,
+        stoppedAt: null,
+        activePause: null,
+      },
+      restoration: null,
+      pauses: [],
+    } satisfies ServiceRequestDetail["sla"];
+
+    const markup = renderToStaticMarkup(createElement(SlaClockPair, { sla }));
+
+    expect(markup).toContain("已达 100% · 待固化");
+    expect(markup).toContain("后台任务将固化不可撤销超时事实");
+    expect(markup).not.toContain("已形成超时事实");
+  });
 });
