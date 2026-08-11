@@ -119,6 +119,33 @@ as $$
     )
 $$;
 
+create function app.remote_service_requires_onsite_test(
+  p_sandbox_id uuid,
+  p_request_id uuid
+)
+returns boolean
+language sql
+stable
+security invoker
+set search_path = app, pg_temp
+as $$
+  select exists (
+    select 1
+    from app.service_requests request
+    where request.sandbox_id = p_sandbox_id
+      and request.id = p_request_id
+      and request.symptoms
+        && array['visible_damage', 'connector_problem']::text[]
+  ) or exists (
+    select 1
+    from app.service_request_supplements supplement
+    where supplement.sandbox_id = p_sandbox_id
+      and supplement.request_id = p_request_id
+      and supplement.symptoms
+        && array['visible_damage', 'connector_problem']::text[]
+  )
+$$;
+
 alter table app.service_request_remote_records
   add constraint service_request_remote_records_guidance_valid
     check (app.validate_remote_guidance_steps(guidance_steps));
@@ -158,12 +185,8 @@ begin
     return new;
   end if;
 
-  if exists (
-    select 1
-    from app.service_requests request
-    where request.sandbox_id = new.sandbox_id
-      and request.id = new.request_id
-      and request.symptoms && array['visible_damage', 'connector_problem']::text[]
+  if app.remote_service_requires_onsite_test(
+    new.sandbox_id, new.request_id
   ) then
     raise exception using errcode = 'P0001',
       message = 'WEILU_REMOTE_ONSITE_TEST_REQUIRED';
@@ -375,6 +398,9 @@ begin
       where assignment.sandbox_id = p_sandbox_id
         and assignment.engineer_key = v_engineer_key
         and request.status in ('in_progress', 'resolved')
+        and not app.remote_service_requires_onsite_test(
+          assignment.sandbox_id, assignment.request_id
+        )
         and not exists (
           select 1
           from app.service_request_triage_supersessions supersession
@@ -500,6 +526,9 @@ begin
   end if;
   if v_request.status <> 'in_progress'
     or v_request.severity = 'safety_hazard'
+    or app.remote_service_requires_onsite_test(
+      p_sandbox_id, p_request_id
+    )
     or exists (
       select 1 from app.service_work_orders work_order
       where work_order.sandbox_id = p_sandbox_id
@@ -651,6 +680,8 @@ end
 $$;
 
 revoke all on function app.validate_remote_guidance_steps(jsonb) from public;
+revoke all on function app.remote_service_requires_onsite_test(uuid, uuid)
+  from public;
 revoke all on function app.protect_remote_service_fact() from public;
 revoke all on function app.assign_remote_service_engineer() from public;
 revoke all on function app.remote_service_assignment_json(uuid, uuid)
@@ -667,6 +698,8 @@ revoke all on function app.submit_engineer_remote_service_record(
   uuid, text, timestamptz
 ) from public;
 grant execute on function app.validate_remote_guidance_steps(jsonb) to weilu_app;
+grant execute on function app.remote_service_requires_onsite_test(uuid, uuid)
+  to weilu_app;
 grant execute on function app.remote_service_assignment_json(uuid, uuid)
   to weilu_app;
 grant execute on function app.remote_service_records_json(uuid, uuid, boolean)
@@ -934,6 +967,9 @@ begin
   end if;
   if v_request.status <> 'in_progress'
     or v_request.severity = 'safety_hazard'
+    or app.remote_service_requires_onsite_test(
+      p_sandbox_id, p_request_id
+    )
     or exists (
       select 1 from app.service_work_orders work_order
       where work_order.sandbox_id = p_sandbox_id
@@ -1239,11 +1275,16 @@ begin
         and decision.request_id = request.id
         and decision.decision = 'remote'
     )
-    and exists (
-      select 1
-      from app.service_request_remote_records record
-      where record.sandbox_id = request.sandbox_id
-        and record.request_id = request.id
+    and (
+      exists (
+        select 1
+        from app.service_request_remote_records record
+        where record.sandbox_id = request.sandbox_id
+          and record.request_id = request.id
+      )
+      or app.remote_service_requires_onsite_test(
+        request.sandbox_id, request.id
+      )
     )
     and not exists (
       select 1
@@ -1383,10 +1424,15 @@ begin
         and decision.request_id = p_request_id
         and decision.decision = 'remote'
     )
-    or not exists (
-      select 1 from app.service_request_remote_records record
-      where record.sandbox_id = p_sandbox_id
-        and record.request_id = p_request_id
+    or (
+      not exists (
+        select 1 from app.service_request_remote_records record
+        where record.sandbox_id = p_sandbox_id
+          and record.request_id = p_request_id
+      )
+      and not app.remote_service_requires_onsite_test(
+        p_sandbox_id, p_request_id
+      )
     )
     or exists (
       select 1 from app.service_request_remote_confirmations confirmation

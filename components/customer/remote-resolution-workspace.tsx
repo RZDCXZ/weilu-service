@@ -33,6 +33,16 @@ function latestRecord(detail: ServiceRequestDetail) {
   return detail.remoteServiceRecords.at(-1);
 }
 
+function requiresOnsiteTest(detail: ServiceRequestDetail) {
+  const onsiteSymptoms = new Set(["visible_damage", "connector_problem"]);
+  return (
+    detail.request.symptoms.some((symptom) => onsiteSymptoms.has(symptom)) ||
+    detail.supplements.some((supplement) =>
+      supplement.symptoms.some((symptom) => onsiteSymptoms.has(symptom)),
+    )
+  );
+}
+
 export function CustomerRemoteResolutionWorkspace({
   sandbox,
 }: {
@@ -70,7 +80,8 @@ export function CustomerRemoteResolutionWorkspace({
               !request.customerConfirmation &&
               !request.remoteOnsiteFallback &&
               request.request.severity !== "safety_hazard" &&
-              !request.workOrder,
+              !request.workOrder &&
+              !requiresOnsiteTest(request),
           ) ??
           requests.find(
             (request) =>
@@ -105,7 +116,9 @@ export function CustomerRemoteResolutionWorkspace({
     detail?.request.severity === "safety_hazard" ||
     detail?.workOrder?.emergency,
   );
-  const remoteConfirmationClosed = movedOnsite || safetyEscalated;
+  const onsiteTestRequired = detail ? requiresOnsiteTest(detail) : false;
+  const remoteConfirmationClosed =
+    movedOnsite || safetyEscalated || onsiteTestRequired;
 
   async function confirmRestored() {
     if (!detail || !record) return;
@@ -204,9 +217,11 @@ export function CustomerRemoteResolutionWorkspace({
               ? "功能已确认恢复"
               : safetyEscalated
                 ? "安全升级，已转现场处置"
-                : movedOnsite
-                  ? "已转入现场服务"
-                  : "请确认设备是否恢复"}
+                : onsiteTestRequired
+                  ? "需要现场检查，远程确认已关闭"
+                  : movedOnsite
+                    ? "已转入现场服务"
+                    : "请确认设备是否恢复"}
           </h1>
           <p>
             {detail.request.reference} · {detail.device.productModel}
@@ -216,7 +231,7 @@ export function CustomerRemoteResolutionWorkspace({
           tone={
             safetyEscalated
               ? "danger"
-              : confirmed || movedOnsite
+              : confirmed || movedOnsite || onsiteTestRequired
                 ? "success"
                 : "accent"
           }
@@ -225,9 +240,11 @@ export function CustomerRemoteResolutionWorkspace({
             ? "已完成"
             : safetyEscalated
               ? "安全现场处置"
-              : movedOnsite
-                ? "现场履约中"
-                : "等待你的确认"}
+              : onsiteTestRequired
+                ? "等待转现场"
+                : movedOnsite
+                  ? "现场履约中"
+                  : "等待你的确认"}
         </Badge>
       </header>
 
@@ -259,6 +276,12 @@ export function CustomerRemoteResolutionWorkspace({
         <div className="remote-alert is-error" role="status">
           <ShieldWarning size={22} weight="duotone" aria-hidden="true" />
           已补报安全危险，远程恢复确认关闭；请保持设备停用并等待现场处置。
+        </div>
+      ) : null}
+      {!safetyEscalated && onsiteTestRequired && !movedOnsite ? (
+        <div className="remote-alert is-success" role="status">
+          <Wrench size={22} weight="duotone" aria-hidden="true" />
+          补充症状需要现场检查或测试，远程恢复确认已关闭；调度将沿同一请求转入现场服务。
         </div>
       ) : null}
 
@@ -377,9 +400,11 @@ export function CustomerRemoteResolutionWorkspace({
                 ? "远程解决"
                 : safetyEscalated
                   ? "安全现场履约"
-                  : movedOnsite
-                    ? "现场履约中"
-                    : "等待确认"}
+                  : onsiteTestRequired
+                    ? "现场检查必需"
+                    : movedOnsite
+                      ? "现场履约中"
+                      : "等待确认"}
             </strong>
           </article>
           <article>
