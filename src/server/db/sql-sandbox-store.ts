@@ -5,6 +5,7 @@ import {
   assistedServiceRequestOptionsFromResult,
   acceptPortalInvitationStatement,
   commandResultFromResult,
+  confirmCustomerRemoteResolutionStatement,
   consumePortalInvitationPermitStatement,
   consumeWritePermitStatement,
   convertLeadStatement,
@@ -20,6 +21,8 @@ import {
   dispatchServiceRequestCommandFromResult,
   dispatchServiceRequestDetailFromResult,
   dispatchTriageQueueFromResult,
+  engineerRemoteServiceCommandFromResult,
+  engineerRemoteServiceWorkspaceFromResult,
   customerDetailFromResult,
   customerListFromResult,
   dataCorrectionCommandFromResult,
@@ -51,6 +54,8 @@ import {
   leadDetailFromResult,
   leadListFromResult,
   listLeadsStatement,
+  listEngineerRemoteServiceRequestsStatement,
+  moveRemoteServiceRequestOnsiteStatement,
   listDispatchTriageQueueStatement,
   listServiceContractsStatement,
   listServiceRequestsStatement,
@@ -109,6 +114,7 @@ import {
   serviceRequestCommandFromResult,
   submitServiceRequestFromResult,
   submitAssistedServiceRequestStatement,
+  submitEngineerRemoteServiceRecordStatement,
   submitServiceRequestStatement,
   submitSurveyVersionStatement,
   uploadSurveyAttachmentStatement,
@@ -139,6 +145,7 @@ import {
   PortalInvitationInvalidError,
   PortalUserAlreadyAssignedError,
   ResetIdempotencyMismatchError,
+  RemoteServiceRecordStaleError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
   ServiceRequestAccessForbiddenError,
@@ -253,6 +260,16 @@ function translateDatabaseError(error: unknown): never {
     throw new ServiceRequestAccessForbiddenError();
   }
   if (
+    errorChainIncludes(
+      error,
+      "WEILU_REMOTE_SERVICE_CURRENT_ENGINEER_REQUIRED",
+    ) ||
+    errorChainIncludes(error, "WEILU_REMOTE_PRODUCT_SKILL_REQUIRED") ||
+    errorChainIncludes(error, "WEILU_REMOTE_CONFIRMATION_CUSTOMER_REQUIRED")
+  ) {
+    throw new ServiceRequestAccessForbiddenError();
+  }
+  if (
     errorChainIncludes(error, "WEILU_SERVICE_REQUEST_FIRST_RESPONSE_EXISTS")
   ) {
     throw new ServiceRequestFirstResponseExistsError();
@@ -284,12 +301,20 @@ function translateDatabaseError(error: unknown): never {
     throw new ServiceRequestRejectionReasonInvalidError();
   }
   if (
-    errorChainIncludes(error, "WEILU_SERVICE_REQUEST_FULFILLMENT_PATH_INVALID")
+    errorChainIncludes(
+      error,
+      "WEILU_SERVICE_REQUEST_FULFILLMENT_PATH_INVALID",
+    ) ||
+    errorChainIncludes(error, "WEILU_REMOTE_SERVICE_PATH_INVALID") ||
+    errorChainIncludes(error, "WEILU_REMOTE_ONSITE_TEST_REQUIRED")
   ) {
     throw new ServiceRequestFulfillmentPathInvalidError();
   }
   if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_VERSION_MISMATCH")) {
     throw new ServiceRequestVersionMismatchError();
+  }
+  if (errorChainIncludes(error, "WEILU_REMOTE_SERVICE_RECORD_STALE")) {
+    throw new RemoteServiceRecordStaleError();
   }
   if (errorChainIncludes(error, "WEILU_SANDBOX_NOT_FOUND")) {
     throw new SandboxNotFoundError();
@@ -713,6 +738,46 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return dispatchServiceRequestCommandFromResult(
           await execute(decideDispatchServiceRequestTriageStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async submitEngineerRemoteServiceRecord(input) {
+      try {
+        return engineerRemoteServiceCommandFromResult(
+          await execute(submitEngineerRemoteServiceRecordStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listEngineerRemoteServiceRequests(input) {
+      try {
+        return engineerRemoteServiceWorkspaceFromResult(
+          await execute(listEngineerRemoteServiceRequestsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async confirmCustomerRemoteResolution(input) {
+      try {
+        return serviceRequestCommandFromResult(
+          await execute(confirmCustomerRemoteResolutionStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async moveRemoteServiceRequestOnsite(input) {
+      try {
+        return dispatchServiceRequestCommandFromResult(
+          await execute(moveRemoteServiceRequestOnsiteStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

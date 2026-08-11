@@ -10,6 +10,7 @@ import {
   Clock,
   FileText,
   Gauge,
+  Headset,
   House,
   MagnifyingGlass,
   ShieldCheck,
@@ -27,9 +28,11 @@ import { DemoJourneyPanel } from "@/components/demo/demo-journey-panel";
 import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { InstallationAcceptanceWorkspace } from "@/components/customer/installation-acceptance-workspace";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
+import { CustomerRemoteResolutionWorkspace } from "@/components/customer/remote-resolution-workspace";
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
 import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
 import { DispatchTriageWorkspace } from "@/components/dispatch/dispatch-triage-workspace";
+import { EngineerRemoteServiceWorkspace } from "@/components/engineer/remote-service-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -114,6 +117,7 @@ const customerAdminNavigation = [
   ["站点与设备", Gauge, "WL-CUS02"],
   ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ["服务请求详情", Wrench, "WL-CUS05"],
+  ["恢复确认", Headset, "WL-CUS08"],
   ["安装合同确认", FileText, "WL-CUS11"],
   ["安装变更", ArrowsClockwise, "WL-CUS16"],
   ["安装验收", CheckCircle, "WL-CUS12"],
@@ -138,6 +142,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["勘察", FileText, "WL-ENG03"],
     ["安装", Wrench, "WL-ENG05"],
     ["服务", ShieldCheck, "WL-ENG07"],
+    ["远程服务", Headset, "WL-ENG13"],
     ["我的备件", Gauge, "WL-ENG12"],
   ],
   warehouse: [
@@ -161,6 +166,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["客户概览", House, "WL-CUS01"],
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
+    ["恢复确认", Headset, "WL-CUS08"],
     ["安装合同确认", FileText, "WL-CUS11"],
     ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ],
@@ -976,6 +982,7 @@ export function SandboxShell({
         "WL-CUS04",
         "WL-CUS05",
         "WL-CUS06",
+        "WL-CUS08",
         "WL-CUS11",
         "WL-CUS12",
         "WL-CUS13",
@@ -989,9 +996,14 @@ export function SandboxShell({
         selectedScreen ?? "",
       )) ||
     (identity.identityKey === "engineer" &&
-      ["WL-ENG03", "WL-ENG04", "WL-ENG05", "WL-ENG06", "WL-G10"].includes(
-        selectedScreen ?? "",
-      ));
+      [
+        "WL-ENG03",
+        "WL-ENG04",
+        "WL-ENG05",
+        "WL-ENG06",
+        "WL-ENG13",
+        "WL-G10",
+      ].includes(selectedScreen ?? ""));
   const activeScreen =
     selectedScreen === "WL-G03" ||
     selectedScreen === "WL-G05" ||
@@ -1565,6 +1577,9 @@ export function SandboxShell({
               screenId={activeScreen as "WL-ENG03" | "WL-ENG04" | "WL-G10"}
               onNavigate={navigateScreen}
             />
+          ) : activeScreen === "WL-ENG13" &&
+            identity.identityKey === "engineer" ? (
+            <EngineerRemoteServiceWorkspace sandbox={sandbox} />
           ) : activeScreen === "WL-SAL11" &&
             identity.identityKey === "sales" ? (
             <MembershipWorkspace
@@ -1640,6 +1655,10 @@ export function SandboxShell({
               screenId="WL-CUS11"
               onNavigate={navigateScreen}
             />
+          ) : ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) && activeScreen === "WL-CUS08" ? (
+            <CustomerRemoteResolutionWorkspace sandbox={sandbox} />
           ) : identity.identityKey === "sales" &&
             [
               "WL-SAL01",

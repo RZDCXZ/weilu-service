@@ -67,7 +67,12 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
 
   async function switchIdentity(
     session: SandboxSession,
-    identityKey: "customer_admin" | "customer_operator" | "dispatch",
+    identityKey:
+      | "customer_admin"
+      | "customer_operator"
+      | "dispatch"
+      | "engineer"
+      | "supervisor",
   ) {
     const response = await fetch(`${apiServer.baseUrl}/api/identities/switch`, {
       method: "POST",
@@ -113,6 +118,86 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
       headers: { cookie: session.cookie },
     });
     expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  async function createRemoteServiceRequest(session: SandboxSession) {
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[1].id,
+        symptoms: ["intermittent_charging"],
+        description: "设备充电过程偶发中断，当前没有观察到安全危险症状。",
+        attachments: [],
+      },
+    );
+    expect(acceptedResponse.status).toBe(201);
+    const accepted = await acceptedResponse.json();
+
+    await switchIdentity(session, "dispatch");
+    const firstResponse = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        channel: "portal_follow_up",
+        summary: "已通过门户回访客户，确认当前没有焦味、冒烟或触电风险。",
+      },
+    );
+    expect(firstResponse.status).toBe(200);
+    const responded = await firstResponse.json();
+    const triageResponse = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: responded.request.severity,
+        priority: responded.request.priority,
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "remote" },
+      },
+    );
+    expect(triageResponse.status).toBe(200);
+    return triageResponse.json();
+  }
+
+  async function submitRemoteServiceRecord(
+    session: SandboxSession,
+    triaged: { request: { id: string; stateVersion: number } },
+  ) {
+    await switchIdentity(session, "engineer");
+    const response = await jsonCommand(
+      session,
+      `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: triaged.request.stateVersion,
+        customerSymptoms:
+          "客户反馈充电约十分钟后偶发中断，重新插枪可短暂恢复。",
+        guidanceSteps: [
+          {
+            instruction: "在设备待机状态下重新插紧充电枪，并观察指示灯一分钟。",
+            visibility: "customer_visible",
+          },
+          {
+            instruction: "核对 MC-AC7 远程指导清单，未发现需要现场测试的征兆。",
+            visibility: "internal",
+          },
+        ],
+        customerFeedback: "客户按步骤操作后连续试充十五分钟，暂未再次中断。",
+        durationMinutes: 18,
+        correctionOfRecordId: null,
+        correctionReason: null,
+      },
+    );
+    expect(response.status).toBe(201);
     return response.json();
   }
 
@@ -3353,5 +3438,636 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
         ],
       }),
     ).toThrow(SandboxNotFoundError);
+  });
+
+  it("当前被分配且具备产品技能的工程师在线提交不可变远程服务记录", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    await switchIdentity(session, "engineer");
+
+    const assignedResponse = await fetch(
+      `${apiServer.baseUrl}/api/engineer/remote-service-requests`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(assignedResponse.status).toBe(200);
+    await expect(assignedResponse.json()).resolves.toMatchObject({
+      identity: { identityKey: "engineer", displayName: "陈川" },
+      items: [
+        {
+          request: { id: triaged.request.id, status: "in_progress" },
+          remoteAssignment: {
+            engineerKey: "chen-chuan",
+            requiredSkill: "ac-7kw",
+          },
+          remoteServiceRecords: [],
+        },
+      ],
+    });
+
+    const response = await jsonCommand(
+      session,
+      `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: triaged.request.stateVersion,
+        customerSymptoms:
+          "客户反馈充电约十分钟后偶发中断，重新插枪可短暂恢复。",
+        guidanceSteps: [
+          {
+            instruction: "在设备待机状态下重新插紧充电枪，并观察指示灯一分钟。",
+            visibility: "customer_visible",
+          },
+          {
+            instruction: "核对 MC-AC7 远程指导清单，未发现需要现场测试的征兆。",
+            visibility: "internal",
+          },
+        ],
+        customerFeedback: "客户按步骤操作后连续试充十五分钟，暂未再次中断。",
+        durationMinutes: 18,
+        correctionOfRecordId: null,
+        correctionReason: null,
+      },
+    );
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      replayed: false,
+      request: {
+        id: triaged.request.id,
+        status: "in_progress",
+        stateVersion: triaged.request.stateVersion + 1,
+      },
+      remoteAssignment: {
+        engineerKey: "chen-chuan",
+        engineer: { identityKey: "engineer", displayName: "陈川" },
+        requiredSkill: "ac-7kw",
+      },
+      remoteServiceRecords: [
+        {
+          version: 1,
+          customerSymptoms:
+            "客户反馈充电约十分钟后偶发中断，重新插枪可短暂恢复。",
+          guidanceSteps: [
+            {
+              instruction:
+                "在设备待机状态下重新插紧充电枪，并观察指示灯一分钟。",
+              visibility: "customer_visible",
+            },
+            {
+              instruction:
+                "核对 MC-AC7 远程指导清单，未发现需要现场测试的征兆。",
+              visibility: "internal",
+            },
+          ],
+          customerFeedback: "客户按步骤操作后连续试充十五分钟，暂未再次中断。",
+          durationMinutes: 18,
+          submittedBy: { identityKey: "engineer", displayName: "陈川" },
+          immutable: true,
+        },
+      ],
+      fulfillmentResult: null,
+      customerConfirmation: null,
+      workOrder: null,
+    });
+  });
+
+  it("非当前工程师不能提交远程服务记录", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    await fixture.adminPool.query(
+      `update app.survey_engineers
+       set identity_key = null
+       where sandbox_id = $1 and engineer_key = 'chen-chuan'`,
+      [session.sandboxId],
+    );
+    await switchIdentity(session, "engineer");
+
+    const response = await jsonCommand(
+      session,
+      `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: triaged.request.stateVersion,
+        customerSymptoms: "客户反馈设备仍会偶发中断。",
+        guidanceSteps: [
+          {
+            instruction: "请重新插紧充电枪并观察指示灯一分钟。",
+            visibility: "customer_visible",
+          },
+        ],
+        customerFeedback: "客户完成步骤后暂时恢复充电。",
+        durationMinutes: 12,
+        correctionOfRecordId: null,
+        correctionReason: null,
+      },
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "action_forbidden",
+    });
+  });
+
+  it("当前工程师缺少对应产品技能时不能提交远程服务记录", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    await fixture.adminPool.query(
+      `delete from app.survey_engineer_skills
+       where sandbox_id = $1
+         and engineer_key = 'chen-chuan'
+         and skill_key = 'ac-7kw'`,
+      [session.sandboxId],
+    );
+    await switchIdentity(session, "engineer");
+
+    const response = await jsonCommand(
+      session,
+      `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: triaged.request.stateVersion,
+        customerSymptoms: "客户反馈设备仍会偶发中断。",
+        guidanceSteps: [
+          {
+            instruction: "请重新插紧充电枪并观察指示灯一分钟。",
+            visibility: "customer_visible",
+          },
+        ],
+        customerFeedback: "客户完成步骤后暂时恢复充电。",
+        durationMinutes: 12,
+        correctionOfRecordId: null,
+        correctionReason: null,
+      },
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "action_forbidden",
+    });
+  });
+
+  it("客户操作员确认功能恢复后原子形成远程解决结果并停止恢复时限", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    const recorded = await submitRemoteServiceRecord(session, triaged);
+    const record = recorded.remoteServiceRecords[0];
+    await switchIdentity(session, "customer_operator");
+    const idempotencyKey = randomUUID();
+    const confirmationBody = {
+      idempotencyKey,
+      expectedVersion: recorded.request.stateVersion,
+      remoteRecordId: record.id,
+      expectedRecordVersion: record.version,
+    };
+
+    const response = await jsonCommand(
+      session,
+      `/api/service-requests/${triaged.request.id}/remote-resolution-confirmation`,
+      confirmationBody,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      replayed: false,
+      request: {
+        id: triaged.request.id,
+        status: "resolved",
+        stateVersion: recorded.request.stateVersion + 1,
+      },
+      remoteServiceRecords: [
+        {
+          id: record.id,
+          version: 1,
+          guidanceSteps: [
+            {
+              instruction:
+                "在设备待机状态下重新插紧充电枪，并观察指示灯一分钟。",
+              visibility: "customer_visible",
+            },
+          ],
+          immutable: true,
+        },
+      ],
+      fulfillmentResult: {
+        type: "remote_resolution",
+        final: true,
+        remoteRecordId: record.id,
+        recordedAt: clock.toISOString(),
+      },
+      customerConfirmation: {
+        result: "accepted",
+        remoteRecordId: record.id,
+        confirmedBy: {
+          identityKey: "customer_operator",
+          displayName: "唐唯",
+        },
+        confirmedAt: clock.toISOString(),
+      },
+      sla: {
+        restorationStoppedAt: clock.toISOString(),
+        restorationResult: "met",
+      },
+      workOrder: null,
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          eventKey: "remote-service-record-submitted",
+        }),
+        expect.objectContaining({ eventKey: "remote-resolution-confirmed" }),
+      ]),
+    });
+
+    const replay = await jsonCommand(
+      session,
+      `/api/service-requests/${triaged.request.id}/remote-resolution-confirmation`,
+      confirmationBody,
+    );
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      request: { status: "resolved" },
+      fulfillmentResult: { type: "remote_resolution" },
+      customerConfirmation: { result: "accepted" },
+    });
+  });
+
+  it("服务商角色、主管和工程师都不能代替客户确认远程恢复", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    const recorded = await submitRemoteServiceRecord(session, triaged);
+    const record = recorded.remoteServiceRecords[0];
+
+    for (const identityKey of ["dispatch", "supervisor", "engineer"] as const) {
+      await switchIdentity(session, identityKey);
+      const response = await jsonCommand(
+        session,
+        `/api/service-requests/${triaged.request.id}/remote-resolution-confirmation`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: recorded.request.stateVersion,
+          remoteRecordId: record.id,
+          expectedRecordVersion: record.version,
+        },
+      );
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "action_forbidden",
+      });
+    }
+  });
+
+  it("远程服务错误以更正版本保留原记录，客户不能确认陈旧版本", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    const recorded = await submitRemoteServiceRecord(session, triaged);
+    const original = recorded.remoteServiceRecords[0];
+
+    const correctionResponse = await jsonCommand(
+      session,
+      `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: recorded.request.stateVersion,
+        customerSymptoms:
+          "客户更正反馈：中断发生在充电约十二分钟后，重新插枪可短暂恢复。",
+        guidanceSteps: [
+          {
+            instruction: "在设备待机状态下重新插紧充电枪，并观察指示灯两分钟。",
+            visibility: "customer_visible",
+          },
+          {
+            instruction: "内部复核远程清单，无需现场带电或保护测试。",
+            visibility: "internal",
+          },
+        ],
+        customerFeedback: "客户按更正步骤连续试充二十分钟，暂未再次中断。",
+        durationMinutes: 22,
+        correctionOfRecordId: original.id,
+        correctionReason: "客户补充了准确的中断时点，并更正了观察时长。",
+      },
+    );
+    expect(correctionResponse.status).toBe(201);
+    const corrected = await correctionResponse.json();
+    expect(corrected.remoteServiceRecords).toMatchObject([
+      { id: original.id, version: 1, immutable: true },
+      {
+        version: 2,
+        correctionOfRecordId: original.id,
+        correctionReason: "客户补充了准确的中断时点，并更正了观察时长。",
+        immutable: true,
+      },
+    ]);
+
+    await expect(
+      fixture.adminPool.query(
+        `update app.service_request_remote_records
+         set customer_feedback = '试图静默覆盖'
+         where sandbox_id = $1 and id = $2`,
+        [session.sandboxId, original.id],
+      ),
+    ).rejects.toThrow("WEILU_REMOTE_SERVICE_RECORD_IMMUTABLE");
+
+    await switchIdentity(session, "customer_admin");
+    const detailResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests/${triaged.request.id}`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(detailResponse.status).toBe(200);
+    const detail = await detailResponse.json();
+    expect(detail.remoteServiceRecords).toMatchObject([
+      {
+        version: 1,
+        guidanceSteps: [
+          expect.objectContaining({ visibility: "customer_visible" }),
+        ],
+      },
+      {
+        version: 2,
+        guidanceSteps: [
+          expect.objectContaining({ visibility: "customer_visible" }),
+        ],
+      },
+    ]);
+    expect(
+      detail.remoteServiceRecords.flatMap(
+        (record: { guidanceSteps: Array<{ visibility: string }> }) =>
+          record.guidanceSteps,
+      ),
+    ).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ visibility: "internal" }),
+      ]),
+    );
+
+    const stale = await jsonCommand(
+      session,
+      `/api/service-requests/${triaged.request.id}/remote-resolution-confirmation`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: corrected.request.stateVersion,
+        remoteRecordId: original.id,
+        expectedRecordVersion: original.version,
+      },
+    );
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      error: "remote_service_record_changed",
+    });
+  });
+
+  it("客户未确认恢复时调度沿原服务请求转现场且不复制权益快照", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    const recorded = await submitRemoteServiceRecord(session, triaged);
+    await switchIdentity(session, "dispatch");
+
+    const response = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${triaged.request.id}/onsite-fallback`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: recorded.request.stateVersion,
+        reason: "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject({
+      replayed: false,
+      request: {
+        id: triaged.request.id,
+        status: "in_progress",
+        stateVersion: recorded.request.stateVersion + 1,
+      },
+      entitlementSnapshot: {
+        id: triaged.entitlementSnapshot.id,
+        serviceRequestObjectId:
+          triaged.entitlementSnapshot.serviceRequestObjectId,
+      },
+      triageDecision: { decision: "remote", workOrderId: null },
+      remoteOnsiteFallback: {
+        reason: "客户尚未确认功能恢复，需要安排现场检查并完成必要测试。",
+        transitionedBy: { identityKey: "dispatch", displayName: "罗宁" },
+        immutable: true,
+      },
+      remoteServiceRecords: [{ version: 1, immutable: true }],
+      workOrder: {
+        status: "pending_dispatch",
+        emergency: false,
+      },
+      fulfillmentResult: null,
+      customerConfirmation: null,
+      sla: {
+        restorationStoppedAt: null,
+        restorationResult: null,
+      },
+      timeline: expect.arrayContaining([
+        expect.objectContaining({ eventKey: "remote-path-moved-onsite" }),
+      ]),
+    });
+
+    const counts = await fixture.adminPool.query<{
+      requests: string;
+      entitlement_snapshots: string;
+      work_orders: string;
+    }>(
+      `select
+        (select count(*) from app.service_requests
+         where sandbox_id = $1 and id = $2) as requests,
+        (select count(*) from app.service_entitlement_snapshots
+         where sandbox_id = $1 and service_request_object_id = $3) as entitlement_snapshots,
+        (select count(*) from app.service_work_orders
+         where sandbox_id = $1 and request_id = $2) as work_orders`,
+      [
+        session.sandboxId,
+        triaged.request.id,
+        triaged.entitlementSnapshot.serviceRequestObjectId,
+      ],
+    );
+    expect(counts.rows[0]).toEqual({
+      requests: "1",
+      entitlement_snapshots: "1",
+      work_orders: "1",
+    });
+  });
+
+  it("需要现场检查或测试的请求不能选择远程履约路径", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[0].id,
+        symptoms: ["visible_damage", "connector_problem"],
+        description: "连接器外壳出现裂纹，需要现场完成结构检查与功能测试。",
+        attachments: [],
+      },
+    );
+    expect(acceptedResponse.status).toBe(201);
+    const accepted = await acceptedResponse.json();
+    await switchIdentity(session, "dispatch");
+    const firstResponse = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        channel: "portal_follow_up",
+        summary: "已核对连接器外壳裂纹位置，确认需要现场检查与功能测试。",
+      },
+    );
+    const responded = await firstResponse.json();
+
+    const remote = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: responded.request.severity,
+        priority: responded.request.priority,
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "remote" },
+      },
+    );
+    expect(remote.status).toBe(422);
+    await expect(remote.json()).resolves.toMatchObject({
+      error: "invalid_fulfillment_path",
+    });
+  });
+
+  it("远程处理中升级为安全危险后不能再提交记录或以远程确认解除停用待检", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    await switchIdentity(session, "customer_admin");
+    const escalationResponse = await jsonCommand(
+      session,
+      `/api/service-requests/${triaged.request.id}/supplements`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: triaged.request.stateVersion,
+        symptoms: ["burning_smell"],
+        description: "再次尝试时闻到明显焦味，已立即停止使用并让人员远离。",
+        attachments: [],
+      },
+    );
+    expect(escalationResponse.status).toBe(200);
+    const escalated = await escalationResponse.json();
+    expect(escalated).toMatchObject({
+      request: { severity: "safety_hazard" },
+      device: { status: "inactive_pending_inspection" },
+      workOrder: { emergency: true },
+    });
+    await switchIdentity(session, "engineer");
+
+    const record = await jsonCommand(
+      session,
+      `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: escalated.request.stateVersion,
+        customerSymptoms: "客户补充报告焦味，设备已经停用。",
+        guidanceSteps: [
+          {
+            instruction: "继续保持设备停用并等待工程师现场检查。",
+            visibility: "customer_visible",
+          },
+        ],
+        customerFeedback: "客户确认不会继续使用或尝试复位设备。",
+        durationMinutes: 8,
+        correctionOfRecordId: null,
+        correctionReason: null,
+      },
+    );
+    expect(record.status).toBe(422);
+    await expect(record.json()).resolves.toMatchObject({
+      error: "invalid_fulfillment_path",
+    });
+  });
+
+  it("远程记录的业务事实、时间线、审计和幂等结果原子提交", async () => {
+    const session = await createSession();
+    const triaged = await createRemoteServiceRequest(session);
+    await switchIdentity(session, "engineer");
+    await fixture.adminPool.query(`
+      create function app.test_reject_remote_record_audit()
+      returns trigger
+      language plpgsql
+      as $test$
+      begin
+        if new.action_key = 'remote-record' then
+          raise exception 'TEST_REMOTE_RECORD_AUDIT_FAILURE';
+        end if;
+        return new;
+      end
+      $test$;
+      create trigger test_reject_remote_record_audit
+      before insert on app.service_request_audit_events
+      for each row execute function app.test_reject_remote_record_audit();
+    `);
+    const idempotencyKey = randomUUID();
+    try {
+      const response = await jsonCommand(
+        session,
+        `/api/engineer/service-requests/${triaged.request.id}/remote-records`,
+        {
+          idempotencyKey,
+          expectedVersion: triaged.request.stateVersion,
+          customerSymptoms: "客户反馈设备仍会偶发中断。",
+          guidanceSteps: [
+            {
+              instruction: "请重新插紧充电枪并观察指示灯一分钟。",
+              visibility: "customer_visible",
+            },
+          ],
+          customerFeedback: "客户完成步骤后暂时恢复充电。",
+          durationMinutes: 12,
+          correctionOfRecordId: null,
+          correctionReason: null,
+        },
+      );
+      expect(response.status).toBe(503);
+    } finally {
+      await fixture.adminPool.query(`
+        drop trigger test_reject_remote_record_audit
+          on app.service_request_audit_events;
+        drop function app.test_reject_remote_record_audit();
+      `);
+    }
+
+    const facts = await fixture.adminPool.query<{
+      state_version: number;
+      records: string;
+      timelines: string;
+      audits: string;
+      commands: string;
+    }>(
+      `select request.state_version,
+        (select count(*) from app.service_request_remote_records record
+         where record.sandbox_id = $1 and record.request_id = $2) as records,
+        (select count(*) from app.service_request_timeline_events event
+         where event.sandbox_id = $1 and event.request_id = $2
+           and event.event_key = 'remote-service-record-submitted') as timelines,
+        (select count(*) from app.service_request_audit_events audit
+         where audit.sandbox_id = $1 and audit.request_id = $2
+           and audit.action_key = 'remote-record') as audits,
+        (select count(*) from app.service_request_command_records command
+         where command.sandbox_id = $1
+           and command.idempotency_key = $3) as commands
+       from app.service_requests request
+       where request.sandbox_id = $1 and request.id = $2`,
+      [session.sandboxId, triaged.request.id, idempotencyKey],
+    );
+    expect(facts.rows[0]).toEqual({
+      state_version: triaged.request.stateVersion,
+      records: "0",
+      timelines: "0",
+      audits: "0",
+      commands: "0",
+    });
   });
 });

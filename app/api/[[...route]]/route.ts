@@ -121,6 +121,14 @@ const lazyStore: SandboxStore = {
     databaseStore().recordDispatchServiceRequestFirstResponse(input),
   decideDispatchServiceRequestTriage: (input) =>
     databaseStore().decideDispatchServiceRequestTriage(input),
+  submitEngineerRemoteServiceRecord: (input) =>
+    databaseStore().submitEngineerRemoteServiceRecord(input),
+  listEngineerRemoteServiceRequests: (input) =>
+    databaseStore().listEngineerRemoteServiceRequests(input),
+  confirmCustomerRemoteResolution: (input) =>
+    databaseStore().confirmCustomerRemoteResolution(input),
+  moveRemoteServiceRequestOnsite: (input) =>
+    databaseStore().moveRemoteServiceRequestOnsite(input),
   executeServiceContractCommand: (input) =>
     databaseStore().executeServiceContractCommand(input),
   getInstallationProject: (input) =>

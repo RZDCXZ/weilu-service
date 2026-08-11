@@ -74,6 +74,7 @@ import {
   PortalMembershipNotFoundError,
   PortalMembershipUnavailableError,
   PortalUserAlreadyAssignedError,
+  RemoteServiceRecordStaleError,
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
@@ -626,6 +627,53 @@ const dispatchTriageBody = z
       z.object({ kind: z.literal("remote") }).strict(),
       z.object({ kind: z.literal("onsite") }).strict(),
     ]),
+  })
+  .strict();
+
+const engineerRemoteServiceRecordBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    customerSymptoms: z.string().trim().min(5).max(1200),
+    guidanceSteps: z
+      .array(
+        z
+          .object({
+            instruction: z.string().trim().min(5).max(600),
+            visibility: z.enum(["customer_visible", "internal"]),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(12)
+      .refine(
+        (steps) => steps.some((step) => step.visibility === "customer_visible"),
+        "至少一个指导步骤必须对客户可见",
+      ),
+    customerFeedback: z.string().trim().min(5).max(1200),
+    durationMinutes: z.int().min(1).max(480),
+    correctionOfRecordId: z.uuid().nullable(),
+    correctionReason: z.string().trim().min(5).max(600).nullable(),
+  })
+  .strict();
+
+const customerRemoteResolutionConfirmationBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    remoteRecordId: z.uuid(),
+    expectedRecordVersion: z.int().positive(),
+  })
+  .strict();
+
+const dispatchRemoteOnsiteFallbackBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    reason: z.string().trim().min(5).max(600),
   })
   .strict();
 
@@ -1354,6 +1402,9 @@ function serviceRequestDomainError(
   }
   if (error instanceof ServiceRequestVersionMismatchError) {
     return jsonError(409, "service_request_changed", error.message);
+  }
+  if (error instanceof RemoteServiceRecordStaleError) {
+    return jsonError(409, "remote_service_record_changed", error.message);
   }
   if (error instanceof RetiredDeviceServiceRequestError) {
     return jsonError(409, "retired_device", error.message);
@@ -2315,6 +2366,254 @@ export function createSandboxApi(options: SandboxApiOptions) {
       );
     }
   });
+
+  app.get("/engineer/remote-service-requests", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const workspace =
+        await options.sandboxStore.listEngineerRemoteServiceRequests({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          asOf: (options.now?.() ?? new Date()).toISOString(),
+        });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(workspace);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("engineer_remote_service_list_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "engineer_remote_service_list_failed",
+          message: "暂时无法读取远程服务任务",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/engineer/service-requests/:requestId/remote-records",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源远程服务记录",
+          csrf: "远程服务记录校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = engineerRemoteServiceRecordBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: "invalid_request",
+            message: "远程症状、指导步骤、客户反馈、耗时或更正信息无效",
+          },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.submitEngineerRemoteServiceRecord({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            requestId: requestId.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsed.data,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, 201);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("engineer_remote_service_record_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "engineer_remote_service_record_failed",
+            message: "远程服务记录暂时无法提交，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
+    "/dispatch/service-requests/:requestId/onsite-fallback",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源远程转现场命令",
+          csrf: "远程转现场命令校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = dispatchRemoteOnsiteFallbackBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "转现场原因或版本无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.moveRemoteServiceRequestOnsite({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            requestId: requestId.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsed.data,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("remote_service_onsite_fallback_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "remote_service_onsite_fallback_failed",
+            message: "远程服务暂时无法转入现场路径，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
+    "/service-requests/:requestId/remote-resolution-confirmation",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源客户远程恢复确认",
+          csrf: "客户远程恢复确认校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = customerRemoteResolutionConfirmationBody.safeParse(
+        context.json,
+      );
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "客户确认版本或记录无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.confirmCustomerRemoteResolution({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            requestId: requestId.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsed.data,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("customer_remote_resolution_confirmation_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "customer_remote_resolution_confirmation_failed",
+            message: "客户远程恢复确认暂时无法提交，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
 
   app.post("/journey", async (c) => {
     if (!sameOrigin(c.req.raw)) {

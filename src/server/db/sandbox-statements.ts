@@ -91,6 +91,9 @@ import type {
   DispatchServiceRequestCommandResult,
   DispatchServiceRequestDetail,
   DispatchTriageQueue,
+  EngineerRemoteServiceCommandResult,
+  EngineerRemoteServiceRequestDetail,
+  EngineerRemoteServiceWorkspace,
   InstallationContractDetail,
   InstallationContractCommandResult,
   InstallationContractList,
@@ -397,6 +400,86 @@ export function decideDispatchServiceRequestTriageStatement(
       ${input.decision},
       ${input.rejectionReasonCode},
       ${input.rejectionReasonDetail},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function submitEngineerRemoteServiceRecordStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["submitEngineerRemoteServiceRecord"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.submit_engineer_remote_service_record(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      ${input.customerSymptoms},
+      ${JSON.stringify(input.guidanceSteps)}::jsonb,
+      ${input.customerFeedback},
+      ${input.durationMinutes},
+      ${input.correctionOfRecordId}::uuid,
+      ${input.correctionReason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function listEngineerRemoteServiceRequestsStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["listEngineerRemoteServiceRequests"]
+  >[0],
+) {
+  return sql`
+    select app.list_engineer_remote_service_requests(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function confirmCustomerRemoteResolutionStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["confirmCustomerRemoteResolution"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.confirm_customer_remote_resolution(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      ${input.remoteRecordId}::uuid,
+      ${input.expectedRecordVersion},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function moveRemoteServiceRequestOnsiteStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["moveRemoteServiceRequestOnsite"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.move_remote_service_request_onsite(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      ${input.reason},
       ${input.now}::timestamptz
     )
   `;
@@ -2040,6 +2123,12 @@ function normalizeDispatchServiceRequestDetail(
           supersededAt: iso(detail.triageSupersession.supersededAt),
         }
       : null,
+    remoteOnsiteFallback: detail.remoteOnsiteFallback
+      ? {
+          ...detail.remoteOnsiteFallback,
+          transitionedAt: iso(detail.remoteOnsiteFallback.transitionedAt),
+        }
+      : null,
   };
 }
 
@@ -2089,6 +2178,55 @@ export function dispatchServiceRequestCommandFromResult(
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
   };
+}
+
+export function engineerRemoteServiceCommandFromResult(
+  result: unknown,
+): EngineerRemoteServiceCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: EngineerRemoteServiceRequestDetail | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row || row.result_snapshot === null) {
+    throw new ServiceRequestNotFoundError();
+  }
+  throwServiceRequestError(row.error_code);
+  return {
+    ...normalizeEngineerRemoteServiceRequestDetail(
+      jsonValue<EngineerRemoteServiceRequestDetail>(row.result_snapshot),
+    ),
+    replayed: row.replayed,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function engineerRemoteServiceWorkspaceFromResult(
+  result: unknown,
+): EngineerRemoteServiceWorkspace {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new ServiceRequestNotFoundError();
+  const workspace = jsonValue<EngineerRemoteServiceWorkspace>(
+    row.payload as string | EngineerRemoteServiceWorkspace,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    items: workspace.items.map(normalizeEngineerRemoteServiceRequestDetail),
+  };
+}
+
+function normalizeEngineerRemoteServiceRequestDetail(
+  detail: EngineerRemoteServiceRequestDetail,
+): EngineerRemoteServiceRequestDetail {
+  const normalized = normalizeServiceRequestDetail(detail);
+  if (!normalized.remoteAssignment) throw new ServiceRequestNotFoundError();
+  return { ...normalized, remoteAssignment: normalized.remoteAssignment };
 }
 
 function normalizeServiceRequestDetail(
@@ -2151,12 +2289,29 @@ function normalizeServiceRequestDetail(
           requestedAt: iso(detail.cancellation.requestedAt),
         }
       : null,
+    remoteAssignment: detail.remoteAssignment
+      ? {
+          ...detail.remoteAssignment,
+          assignedAt: iso(detail.remoteAssignment.assignedAt),
+        }
+      : null,
+    remoteServiceRecords: (detail.remoteServiceRecords ?? []).map((record) => ({
+      ...record,
+      submittedAt: iso(record.submittedAt),
+    })),
     fulfillmentResult: detail.fulfillmentResult
       ? {
           ...detail.fulfillmentResult,
           recordedAt: iso(detail.fulfillmentResult.recordedAt),
         }
       : null,
+    customerConfirmation:
+      detail.customerConfirmation?.result === "accepted"
+        ? {
+            ...detail.customerConfirmation,
+            confirmedAt: iso(detail.customerConfirmation.confirmedAt),
+          }
+        : detail.customerConfirmation,
     timeline: detail.timeline.map((event) => ({
       ...event,
       occurredAt: iso(event.occurredAt),

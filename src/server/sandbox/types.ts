@@ -1020,6 +1020,39 @@ export type ServiceRequestDetail = {
     };
     requestedAt: string;
   } | null;
+  remoteAssignment: {
+    id: string;
+    engineerKey: string;
+    engineer: {
+      identityKey: "engineer";
+      displayName: string;
+    };
+    requiredSkill: string;
+    assignedBy: {
+      identityKey: "dispatch";
+      displayName: string;
+      role: string;
+    };
+    assignedAt: string;
+    immutable: true;
+  } | null;
+  remoteServiceRecords: Array<{
+    id: string;
+    version: number;
+    customerSymptoms: string;
+    guidanceSteps: RemoteServiceGuidanceStep[];
+    customerFeedback: string;
+    durationMinutes: number;
+    correctionOfRecordId: string | null;
+    correctionReason: string | null;
+    submittedBy: {
+      identityKey: "engineer";
+      displayName: string;
+      role: string;
+    };
+    submittedAt: string;
+    immutable: true;
+  }>;
   fulfillmentResult:
     | {
         type: "customer_cancelled";
@@ -1036,8 +1069,27 @@ export type ServiceRequestDetail = {
         reasonDetail: string;
         recordedAt: string;
       }
+    | {
+        type: "remote_resolution";
+        final: true;
+        remoteRecordId: string;
+        recordedAt: string;
+      }
     | null;
-  customerConfirmation: { result: "not_applicable" } | null;
+  customerConfirmation:
+    | { result: "not_applicable" }
+    | {
+        result: "accepted";
+        remoteRecordId: string;
+        remoteRecordVersion: number;
+        confirmedBy: {
+          identityKey: "customer_admin" | "customer_operator";
+          displayName: string;
+          role: string;
+        };
+        confirmedAt: string;
+      }
+    | null;
   safetyGuidance: {
     title: string;
     steps: string[];
@@ -1117,10 +1169,47 @@ export type DispatchServiceRequestDetail = ServiceRequestDetail & {
     supersededAt: string;
     immutable: true;
   } | null;
+  remoteOnsiteFallback: {
+    id: string;
+    workOrderId: string;
+    reason: string;
+    transitionedBy: {
+      identityKey: "dispatch";
+      displayName: string;
+      role: string;
+    };
+    transitionedAt: string;
+    immutable: true;
+  } | null;
 };
 
 export type DispatchServiceRequestCommandResult =
   DispatchServiceRequestDetail & {
+    replayed: boolean;
+    completedAt: string;
+  };
+
+export type RemoteServiceGuidanceStep = {
+  instruction: string;
+  visibility: "customer_visible" | "internal";
+};
+
+export type EngineerRemoteServiceRequestDetail = ServiceRequestDetail & {
+  remoteAssignment: NonNullable<ServiceRequestDetail["remoteAssignment"]>;
+};
+
+export type EngineerRemoteServiceWorkspace = {
+  asOf: string;
+  identity: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  items: EngineerRemoteServiceRequestDetail[];
+};
+
+export type EngineerRemoteServiceCommandResult =
+  EngineerRemoteServiceRequestDetail & {
     replayed: boolean;
     completedAt: string;
   };
@@ -1746,6 +1835,47 @@ export interface SandboxStore {
     rejectionReasonDetail: string | null;
     now: string;
   }): Promise<DispatchServiceRequestCommandResult>;
+  submitEngineerRemoteServiceRecord(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    customerSymptoms: string;
+    guidanceSteps: RemoteServiceGuidanceStep[];
+    customerFeedback: string;
+    durationMinutes: number;
+    correctionOfRecordId: string | null;
+    correctionReason: string | null;
+    now: string;
+  }): Promise<EngineerRemoteServiceCommandResult>;
+  listEngineerRemoteServiceRequests(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<EngineerRemoteServiceWorkspace>;
+  confirmCustomerRemoteResolution(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    remoteRecordId: string;
+    expectedRecordVersion: number;
+    now: string;
+  }): Promise<ServiceRequestCommandResult>;
+  moveRemoteServiceRequestOnsite(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    reason: string;
+    now: string;
+  }): Promise<DispatchServiceRequestCommandResult>;
   getServiceRequestAttachment(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2255,6 +2385,13 @@ export class ServiceRequestVersionMismatchError extends Error {
   constructor() {
     super("服务请求已经更新，请刷新后继续");
     this.name = "ServiceRequestVersionMismatchError";
+  }
+}
+
+export class RemoteServiceRecordStaleError extends Error {
+  constructor() {
+    super("远程服务记录已有更正版本，请刷新后确认最新版本");
+    this.name = "RemoteServiceRecordStaleError";
   }
 }
 

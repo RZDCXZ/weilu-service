@@ -1,0 +1,319 @@
+"use client";
+
+import {
+  ArrowRight,
+  Check,
+  CheckCircle,
+  Clock,
+  Headset,
+  Info,
+  SpinnerGap,
+} from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  normalizeApiError,
+  type ApiError,
+  type SandboxResponse,
+} from "@/lib/demo-api";
+import { confirmCustomerRemoteResolution } from "@/lib/remote-service-api";
+import {
+  formatServiceRequestDate,
+  readServiceRequest,
+  readServiceRequestWorkspace,
+  serviceRequestCommandIdempotencyKey,
+} from "@/lib/service-request-api";
+import type { ServiceRequestDetail } from "@/src/server/sandbox/types";
+
+function latestRecord(detail: ServiceRequestDetail) {
+  return detail.remoteServiceRecords.at(-1);
+}
+
+export function CustomerRemoteResolutionWorkspace({
+  sandbox,
+}: {
+  sandbox: SandboxResponse;
+}) {
+  const [detail, setDetail] = useState<ServiceRequestDetail>();
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [error, setError] = useState<ApiError>();
+  const [success, setSuccess] = useState<string>();
+  const commandKeyRef = useRef<string | undefined>(undefined);
+  const commandFingerprintRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    readServiceRequestWorkspace()
+      .then(async (workspace) => {
+        const requestIds = Array.from(
+          new Set(
+            workspace.devices.flatMap((device) =>
+              [device.activeRequest?.id, device.latestRequest?.id].filter(
+                (id): id is string => Boolean(id),
+              ),
+            ),
+          ),
+        );
+        const requests = await Promise.all(
+          requestIds.map((requestId) => readServiceRequest(requestId)),
+        );
+        return (
+          requests.find(
+            (request) =>
+              request.remoteServiceRecords.length > 0 &&
+              !request.customerConfirmation,
+          ) ??
+          requests.find((request) => request.remoteServiceRecords.length > 0)
+        );
+      })
+      .then((result) => active && setDetail(result))
+      .catch(
+        (cause) =>
+          active &&
+          setError(
+            normalizeApiError(
+              cause,
+              "customer_remote_resolution_list_failed",
+              "暂时无法读取恢复确认",
+            ),
+          ),
+      )
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const record = detail ? latestRecord(detail) : undefined;
+  const confirmed = detail?.customerConfirmation?.result === "accepted";
+
+  async function confirmRestored() {
+    if (!detail || !record) return;
+    if (!acknowledged) {
+      setError({
+        error: "confirmation_required",
+        message: "请先确认设备当前功能确实已经恢复。",
+      });
+      return;
+    }
+    const payload = {
+      expectedVersion: detail.request.stateVersion,
+      remoteRecordId: record.id,
+      expectedRecordVersion: record.version,
+    };
+    setSubmitting(true);
+    setError(undefined);
+    setSuccess(undefined);
+    try {
+      const result = await confirmCustomerRemoteResolution(
+        sandbox,
+        detail.request.id,
+        {
+          ...payload,
+          idempotencyKey: serviceRequestCommandIdempotencyKey(
+            commandKeyRef,
+            commandFingerprintRef,
+            payload,
+          ),
+        },
+      );
+      setDetail(result);
+      setSuccess(
+        result.replayed
+          ? "已返回同一次确认结果，没有重复处理。"
+          : "已确认功能恢复，服务请求已按远程解决完成。",
+      );
+    } catch (cause) {
+      setError(
+        normalizeApiError(
+          cause,
+          "customer_remote_resolution_confirmation_failed",
+          "恢复确认暂时无法提交，请安全重试",
+        ),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <section
+        className="remote-customer-workspace remote-loading"
+        aria-live="polite"
+      >
+        <SpinnerGap size={24} className="animate-spin" aria-hidden="true" />
+        正在读取恢复确认…
+      </section>
+    );
+  }
+
+  if (!detail || !record) {
+    return (
+      <section className="remote-customer-workspace">
+        <header className="remote-page-header">
+          <div>
+            <span className="eyebrow">WL-CUS08 · 客户确认</span>
+            <h1>远程解决确认</h1>
+            <p>查看工程师对客户公开的指导，并确认设备是否恢复。</p>
+          </div>
+          <Badge tone="neutral">当前无待确认</Badge>
+        </header>
+        {error ? (
+          <div className="remote-alert is-error" role="alert">
+            {error.message}
+          </div>
+        ) : (
+          <div className="remote-empty-state">
+            <Headset size={32} weight="duotone" aria-hidden="true" />
+            <strong>暂无需要确认的远程服务</strong>
+            <p>工程师提交正式记录后，客户可见步骤会出现在这里。</p>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="remote-customer-workspace">
+      <header className="remote-page-header remote-customer-header">
+        <div>
+          <span className="eyebrow">WL-CUS08 · 客户恢复确认</span>
+          <h1>{confirmed ? "功能已确认恢复" : "请确认设备是否恢复"}</h1>
+          <p>
+            {detail.request.reference} · {detail.device.productModel}
+          </p>
+        </div>
+        <Badge tone={confirmed ? "success" : "accent"}>
+          {confirmed ? "已完成" : "等待你的确认"}
+        </Badge>
+      </header>
+
+      {success ? (
+        <div className="remote-alert is-success" role="status">
+          <CheckCircle size={20} weight="fill" aria-hidden="true" />
+          {success}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="remote-alert is-error" role="alert">
+          {error.message}
+        </div>
+      ) : null}
+
+      <div className="remote-customer-ledger">
+        <div className="remote-customer-summary">
+          <span>
+            <Clock size={18} aria-hidden="true" />
+            工程师用时 {record.durationMinutes} 分钟
+          </span>
+          <span>记录 v{record.version}</span>
+          <span>{formatServiceRequestDate(record.submittedAt)}</span>
+        </div>
+
+        <section className="remote-customer-card">
+          <span className="eyebrow">本次问题</span>
+          <h2>工程师记录的客户症状</h2>
+          <p>{record.customerSymptoms}</p>
+        </section>
+
+        <section className="remote-customer-card">
+          <div className="remote-section-heading">
+            <div>
+              <span className="eyebrow">对客户公开</span>
+              <h2>本次指导步骤</h2>
+            </div>
+            <Badge tone="neutral">{record.guidanceSteps.length} 步</Badge>
+          </div>
+          <ol className="remote-customer-steps">
+            {record.guidanceSteps.map((step, index) => (
+              <li key={index}>
+                <span>{index + 1}</span>
+                <p>{step.instruction}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="remote-customer-feedback">
+            <small>工程师记录的即时反馈</small>
+            <p>{record.customerFeedback}</p>
+          </div>
+        </section>
+
+        <section className="remote-consequence-card">
+          <Info size={22} weight="duotone" aria-hidden="true" />
+          <div>
+            <span className="eyebrow">确认会发生什么</span>
+            <h2>确认后，才完成远程解决</h2>
+            <ul>
+              <li>形成“远程解决”履约结果，不创建现场工单。</li>
+              <li>停止恢复时限计时，并将本服务请求标记为已解决。</li>
+              <li>不会删除或改写工程师已经提交的服务记录。</li>
+            </ul>
+          </div>
+        </section>
+
+        <section
+          className="remote-result-dimensions"
+          aria-label="履约与客户确认状态"
+        >
+          <article>
+            <small>服务履约结果</small>
+            <strong>
+              {detail.fulfillmentResult?.type === "remote_resolution"
+                ? "远程解决"
+                : "等待确认"}
+            </strong>
+          </article>
+          <article>
+            <small>客户恢复确认</small>
+            <strong>{confirmed ? "已确认恢复" : "尚未确认"}</strong>
+          </article>
+        </section>
+
+        {!confirmed ? (
+          <div className="remote-customer-action">
+            <label className="remote-confirm-check">
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(event) => setAcknowledged(event.target.checked)}
+              />
+              <span>
+                <Check size={18} aria-hidden="true" />
+                我已实际检查，设备当前功能已经恢复
+              </span>
+            </label>
+            <Button
+              size="lg"
+              disabled={!acknowledged || submitting}
+              onClick={() => void confirmRestored()}
+            >
+              {submitting ? (
+                <SpinnerGap className="animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle aria-hidden="true" />
+              )}
+              确认功能已恢复
+              <ArrowRight aria-hidden="true" />
+            </Button>
+            <small>
+              如果功能未恢复，请不要确认；调度会在同一请求下转入现场服务。
+            </small>
+          </div>
+        ) : (
+          <div className="remote-confirmed-banner">
+            <CheckCircle size={24} weight="fill" aria-hidden="true" />
+            <div>
+              <strong>确认已记录</strong>
+              <span>恢复 SLA 已停止，服务请求已解决。</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
