@@ -28,6 +28,7 @@ import { SandboxResetDialog } from "@/components/demo/sandbox-reset-dialog";
 import { InstallationAcceptanceWorkspace } from "@/components/customer/installation-acceptance-workspace";
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
+import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
 import {
   ChangeGovernanceWorkspace,
@@ -108,6 +109,7 @@ const salesNavigation = [
 const customerAdminNavigation = [
   ["客户概览", House, "WL-CUS01"],
   ["站点与设备", Gauge, "WL-CUS02"],
+  ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ["服务请求详情", Wrench, "WL-CUS05"],
   ["安装合同确认", FileText, "WL-CUS11"],
   ["安装变更", ArrowsClockwise, "WL-CUS16"],
@@ -156,6 +158,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
     ["安装合同确认", FileText, "WL-CUS11"],
+    ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ],
   reviewer: [
     ["质保争议复核", ShieldCheck, "WL-SUP05"],
@@ -1018,11 +1021,12 @@ export function SandboxShell({
         "WL-SAL07",
         "WL-SAL08",
         "WL-SAL09",
+        "WL-SAL10",
         "WL-SAL11",
         "WL-SAL12",
       ].includes(selectedScreen ?? "")) ||
     (["customer_admin", "customer_operator"].includes(identity.identityKey) &&
-      ["WL-CUS11", "WL-CUS12", "WL-CUS16", "WL-G11"].includes(
+      ["WL-CUS11", "WL-CUS12", "WL-CUS13", "WL-CUS16", "WL-G11"].includes(
         selectedScreen ?? "",
       )) ||
     (identity.identityKey === "customer_operator" &&
@@ -1618,6 +1622,14 @@ export function SandboxShell({
               screenId="WL-CUS14"
               onOpenRoleSwitcher={() => openSwitcher()}
             />
+          ) : activeScreen === "WL-SAL10" &&
+            identity.identityKey === "sales" ? (
+            <ServiceContractWorkspace sandbox={sandbox} screenId="WL-SAL10" />
+          ) : activeScreen === "WL-CUS13" &&
+            ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) ? (
+            <ServiceContractWorkspace sandbox={sandbox} screenId="WL-CUS13" />
           ) : activeScreen === "WL-SUP03" &&
             identity.identityKey === "supervisor" ? (
             <SupervisorApprovalWorkspace

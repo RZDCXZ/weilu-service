@@ -3,6 +3,7 @@
 import {
   ArrowRight,
   ArrowsClockwise,
+  CalendarCheck,
   CheckCircle,
   ClipboardText,
   FileText,
@@ -29,10 +30,16 @@ import {
 } from "@/lib/governance-api";
 import { readInstallationProjects } from "@/lib/installation-project-api";
 import { readSurveyTask, readSurveyTasks } from "@/lib/survey-api";
+import {
+  executeServiceContractCommand,
+  formatServiceContractDate,
+  readServiceContracts,
+} from "@/lib/service-contract-api";
 import type {
   DataCorrection,
   InstallationChange,
   InstallationProject,
+  ServiceContract,
   SurveyVersion,
 } from "@/src/server/sandbox/types";
 
@@ -1174,6 +1181,296 @@ export function InstallationChangePermissionWorkspace({
   );
 }
 
+function ServiceContractTerminationApprovalWorkspace({
+  sandbox,
+}: {
+  sandbox: SandboxResponse;
+}) {
+  const [contracts, setContracts] = useState<ServiceContract[]>([]);
+  const [asOf, setAsOf] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [loadUnavailable, setLoadUnavailable] = useState(false);
+  const [pending, setPending] = useState<string>();
+  const [error, setError] = useState<ApiError>();
+  const [notice, setNotice] = useState<string>();
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const keysRef = useRef(new Map<string, string>());
+
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
+
+  const load = useCallback(async () => {
+    const workspace = await readServiceContracts();
+    setLoadUnavailable(false);
+    setAsOf(workspace.asOf);
+    setContracts(
+      workspace.contracts.filter(
+        (contract) =>
+          contract.status === "active" &&
+          Date.parse(contract.effectiveEndsAt) > Date.parse(workspace.asOf) &&
+          contract.termination?.status === "pending",
+      ),
+    );
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void readServiceContracts()
+      .then((workspace) => {
+        if (cancelled) return;
+        setLoadUnavailable(false);
+        setAsOf(workspace.asOf);
+        setContracts(
+          workspace.contracts.filter(
+            (contract) =>
+              contract.status === "active" &&
+              Date.parse(contract.effectiveEndsAt) >
+                Date.parse(workspace.asOf) &&
+              contract.termination?.status === "pending",
+          ),
+        );
+      })
+      .catch((reason: unknown) => {
+        if (cancelled) return;
+        setLoadUnavailable(true);
+        setError(
+          normalizeApiError(
+            reason,
+            "service_contract_read_failed",
+            "暂时无法读取待审批的服务合同终止申请",
+          ),
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sandbox.sandboxId, sandbox.currentIdentity.identityKey]);
+
+  const retryLoad = async () => {
+    setLoading(true);
+    setError(undefined);
+    try {
+      await load();
+    } catch (reason: unknown) {
+      setLoadUnavailable(true);
+      setError(
+        normalizeApiError(
+          reason,
+          "service_contract_read_failed",
+          "暂时无法读取待审批的服务合同终止申请",
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const approve = async (contract: ServiceContract) => {
+    const scope = `${contract.id}:${contract.stateVersion}:approve-termination`;
+    const idempotencyKey = keysRef.current.get(scope) ?? crypto.randomUUID();
+    keysRef.current.set(scope, idempotencyKey);
+    setPending(scope);
+    setError(undefined);
+    setNotice(undefined);
+    let result;
+    try {
+      result = await executeServiceContractCommand(sandbox, {
+        contractId: contract.id,
+        commandKey: "approve-termination",
+        expectedVersion: contract.stateVersion,
+        idempotencyKey,
+      });
+    } catch (reason: unknown) {
+      const normalized = normalizeApiError(
+        reason,
+        "service_contract_termination_approval_failed",
+        "暂时无法批准服务合同终止申请",
+      );
+      setError(normalized);
+      if (
+        normalized.error === "version_conflict" ||
+        normalized.error === "service_contract_termination_invalid"
+      ) {
+        try {
+          await load();
+        } catch {
+          setLoadUnavailable(true);
+          setError({
+            ...normalized,
+            message: "审批事实已发生变化，但最新队列暂时无法读取，请重新加载。",
+          });
+        }
+      }
+      setPending(undefined);
+      return;
+    }
+
+    keysRef.current.delete(scope);
+    setContracts((current) =>
+      current.filter((item) => item.id !== result.contract.id),
+    );
+    setNotice(
+      `${result.contract.reference} V${result.contract.versionNumber} 的提前终止已批准。`,
+    );
+    try {
+      await load();
+    } catch {
+      setLoadUnavailable(true);
+      setError({
+        error: "service_contract_approval_refresh_failed",
+        message: "批准已记录，但最新审批队列暂时无法刷新，请重新读取。",
+      });
+    } finally {
+      setPending(undefined);
+    }
+  };
+
+  return (
+    <div className="governance-workspace service-contract-approval-workspace">
+      <header className="governance-page-header">
+        <div>
+          <span className="eyebrow">WL-SUP03 · 服务合同终止</span>
+          <h1>提前终止审批</h1>
+          <p>
+            独立核对销售提交的终止原因和生效方式；批准前，设备仍按当前服务合同享有增强权益。
+          </p>
+        </div>
+        <Badge
+          tone={
+            !loading && !loadUnavailable && contracts.length > 0
+              ? "accent"
+              : "neutral"
+          }
+        >
+          {loading
+            ? "正在读取"
+            : loadUnavailable
+              ? "队列待确认"
+              : `${contracts.length} 项待审批`}
+        </Badge>
+      </header>
+
+      <GovernanceError error={error} />
+      {notice ? (
+        <div
+          className="service-contract-notice"
+          ref={noticeRef}
+          role="status"
+          tabIndex={-1}
+        >
+          <CheckCircle size={19} weight="duotone" aria-hidden="true" />
+          {notice}
+        </div>
+      ) : null}
+
+      {loading ? (
+        <section
+          className="surface service-contract-approval-empty"
+          aria-live="polite"
+        >
+          <ArrowsClockwise size={28} weight="duotone" aria-hidden="true" />
+          <strong>正在读取终止审批队列</strong>
+        </section>
+      ) : loadUnavailable ? (
+        <section className="surface service-contract-approval-empty">
+          <Warning size={30} weight="duotone" aria-hidden="true" />
+          <strong>审批队列尚未确认</strong>
+          <span>读取失败不代表当前没有待审批事项。</span>
+          <Button variant="secondary" onClick={() => void retryLoad()}>
+            重新读取
+          </Button>
+        </section>
+      ) : contracts.length === 0 ? (
+        <section className="surface service-contract-approval-empty">
+          <ShieldCheck size={30} weight="duotone" aria-hidden="true" />
+          <strong>暂无待审批的服务合同终止</strong>
+          <span>销售提交新的提前终止申请后，会在此处等待独立批准。</span>
+        </section>
+      ) : (
+        <section
+          className="service-contract-approval-list"
+          aria-label="待审批的服务合同终止"
+        >
+          {contracts.map((contract) => {
+            const termination = contract.termination;
+            if (!termination || termination.status !== "pending") return null;
+            const scope = `${contract.id}:${contract.stateVersion}:approve-termination`;
+            return (
+              <article
+                className="surface service-contract-approval-card"
+                key={contract.id}
+              >
+                <header>
+                  <span>
+                    <small>
+                      {contract.reference} · V{contract.versionNumber}
+                    </small>
+                    <strong>{contract.customer.displayName}</strong>
+                    <em>
+                      {contract.site.name} · {contract.devices.length}{" "}
+                      台覆盖设备
+                    </em>
+                  </span>
+                  <Badge tone="accent">待主管批准</Badge>
+                </header>
+                <dl>
+                  <div>
+                    <dt>生效方式</dt>
+                    <dd>
+                      {termination.effectiveMode === "upon_approval"
+                        ? "主管批准时立即生效"
+                        : termination.effectiveAt &&
+                            asOf &&
+                            Date.parse(termination.effectiveAt) <=
+                              Date.parse(asOf)
+                          ? "预约时点已过；批准时生效"
+                          : `预约 ${formatServiceContractDate(termination.effectiveAt!)}`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>原合同终止日</dt>
+                    <dd>{formatServiceContractDate(contract.endsAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>提交人</dt>
+                    <dd>{termination.proposedBy.displayName}</dd>
+                  </div>
+                </dl>
+                <div className="service-contract-approval-reason">
+                  <CalendarCheck
+                    size={20}
+                    weight="duotone"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <small>终止原因</small>
+                    <strong>{termination.reason}</strong>
+                  </span>
+                </div>
+                <footer>
+                  <span>
+                    批准决定会进入不可变审计时间线，并据所选方式确定实际权益结束时间。
+                  </span>
+                  <Button
+                    disabled={Boolean(pending)}
+                    onClick={() => void approve(contract)}
+                  >
+                    {pending === scope ? "正在批准…" : "批准提前终止"}
+                  </Button>
+                </footer>
+              </article>
+            );
+          })}
+        </section>
+      )}
+    </div>
+  );
+}
+
 export function SupervisorApprovalWorkspace({
   sandbox,
   onOpenRoleSwitcher,
@@ -1181,39 +1478,113 @@ export function SupervisorApprovalWorkspace({
   sandbox: SandboxResponse;
   onOpenRoleSwitcher(): void;
 }) {
-  const [tab, setTab] = useState<"governance" | "membership">("governance");
+  const [tab, setTab] = useState<
+    "governance" | "service-contract" | "membership"
+  >("governance");
+  const tabs = ["governance", "service-contract", "membership"] as const;
+  const selectTab = (next: (typeof tabs)[number]) => {
+    setTab(next);
+    requestAnimationFrame(() =>
+      document.getElementById(`supervisor-tab-${next}`)?.focus(),
+    );
+  };
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const currentIndex = tabs.indexOf(tab);
+    const nextIndex =
+      event.key === "ArrowRight"
+        ? (currentIndex + 1) % tabs.length
+        : event.key === "ArrowLeft"
+          ? (currentIndex - 1 + tabs.length) % tabs.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? tabs.length - 1
+              : -1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    selectTab(tabs[nextIndex]);
+  };
   return (
     <div className="supervisor-approval-workspace">
       <div className="governance-tabs" role="tablist" aria-label="主管审批类别">
         <button
+          id="supervisor-tab-governance"
           className={tab === "governance" ? "is-active" : undefined}
           type="button"
           role="tab"
           aria-selected={tab === "governance"}
-          onClick={() => setTab("governance")}
+          aria-controls="supervisor-panel-governance"
+          tabIndex={tab === "governance" ? 0 : -1}
+          onClick={() => selectTab("governance")}
+          onKeyDown={handleTabKeyDown}
         >
           范围与资料
         </button>
         <button
+          id="supervisor-tab-service-contract"
+          className={tab === "service-contract" ? "is-active" : undefined}
+          type="button"
+          role="tab"
+          aria-selected={tab === "service-contract"}
+          aria-controls="supervisor-panel-service-contract"
+          tabIndex={tab === "service-contract" ? 0 : -1}
+          onClick={() => selectTab("service-contract")}
+          onKeyDown={handleTabKeyDown}
+        >
+          服务合同终止
+        </button>
+        <button
+          id="supervisor-tab-membership"
           className={tab === "membership" ? "is-active" : undefined}
           type="button"
           role="tab"
           aria-selected={tab === "membership"}
-          onClick={() => setTab("membership")}
+          aria-controls="supervisor-panel-membership"
+          tabIndex={tab === "membership" ? 0 : -1}
+          onClick={() => selectTab("membership")}
+          onKeyDown={handleTabKeyDown}
         >
           客户成员邀请
         </button>
       </div>
-      {tab === "governance" ? (
-        <ChangeGovernanceWorkspace sandbox={sandbox} screenId="WL-SUP03" />
-      ) : (
-        <MembershipWorkspace
-          sandbox={sandbox}
-          customerKey="qingcheng-yunqili"
-          screenId="WL-SUP03"
-          onOpenRoleSwitcher={onOpenRoleSwitcher}
-        />
-      )}
+      <div
+        id="supervisor-panel-governance"
+        role="tabpanel"
+        aria-labelledby="supervisor-tab-governance"
+        hidden={tab !== "governance"}
+        tabIndex={0}
+      >
+        {tab === "governance" ? (
+          <ChangeGovernanceWorkspace sandbox={sandbox} screenId="WL-SUP03" />
+        ) : null}
+      </div>
+      <div
+        id="supervisor-panel-service-contract"
+        role="tabpanel"
+        aria-labelledby="supervisor-tab-service-contract"
+        hidden={tab !== "service-contract"}
+        tabIndex={0}
+      >
+        {tab === "service-contract" ? (
+          <ServiceContractTerminationApprovalWorkspace sandbox={sandbox} />
+        ) : null}
+      </div>
+      <div
+        id="supervisor-panel-membership"
+        role="tabpanel"
+        aria-labelledby="supervisor-tab-membership"
+        hidden={tab !== "membership"}
+        tabIndex={0}
+      >
+        {tab === "membership" ? (
+          <MembershipWorkspace
+            sandbox={sandbox}
+            customerKey="qingcheng-yunqili"
+            screenId="WL-SUP03"
+            onOpenRoleSwitcher={onOpenRoleSwitcher}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

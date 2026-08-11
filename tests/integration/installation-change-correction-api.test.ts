@@ -848,16 +848,15 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
       { headers: { cookie: session.cookie } },
     );
     expect(contractResponse.status).toBe(200);
-    await expect(contractResponse.json()).resolves.toMatchObject({
-      contracts: [
-        expect.objectContaining({
-          customer: {
-            key: "qingcheng-yunqili",
-            displayName: "青城云栖里民宿",
-          },
-        }),
-      ],
-    });
+    const contractList = await contractResponse.json();
+    expect(contractList.contracts).toHaveLength(2);
+    expect(
+      contractList.contracts.every(
+        (contract: { customer: { key: string; displayName: string } }) =>
+          contract.customer.key === "qingcheng-yunqili" &&
+          contract.customer.displayName === "青城云栖里民宿",
+      ),
+    ).toBe(true);
 
     const history = await fixture.adminPool.query(
       `select customer.display_name as historical_name,
@@ -891,7 +890,7 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
 
   it("已交付站点地址可受控更正，未交付站点与历史合同地址保持受保护", async () => {
     const session = await createSession();
-    const project = await createActiveProject(session);
+    await createActiveProject(session);
     await switchIdentity(session, "sales");
     const customer = await fetch(
       `${apiServer.baseUrl}/api/customers/qingcheng-yunqili`,
@@ -899,23 +898,26 @@ describe("安装变更与受控资料更正 HTTP 接口", () => {
     ).then((response) => response.json());
     const site = customer.sites[0];
 
+    const undeliveredSiteId = randomUUID();
+    await fixture.adminPool.query(
+      `insert into app.crm_customer_sites (
+         sandbox_id, id, customer_key, name, region, address, created_at
+       ) values ($1, $2, 'qingcheng-yunqili', '尚未交付测试站点',
+         '成都 · 都江堰', '合成地址 · 尚未交付路 1 号', $3)`,
+      [session.sandboxId, undeliveredSiteId, new Date().toISOString()],
+    );
+
     const undelivered = await jsonCommand(session, "/api/data-corrections", {
       targetType: "site_address",
       customerKey: "qingcheng-yunqili",
-      siteId: site.id,
-      expectedProjectionVersion: site.projectionVersion,
+      siteId: undeliveredSiteId,
+      expectedProjectionVersion: 1,
       idempotencyKey: randomUUID(),
       newValue: "四川省成都市都江堰市青城山镇云栖里 23 号附 1 号",
       reason: "站点门牌附号在交付资料中遗漏。",
     });
     expect(undelivered.status).toBe(422);
 
-    await fixture.adminPool.query(
-      `update app.installation_projects
-       set status = 'completed'
-       where sandbox_id = $1 and id = $2`,
-      [session.sandboxId, project.id],
-    );
     const proposal = await jsonCommand(session, "/api/data-corrections", {
       targetType: "site_address",
       customerKey: "qingcheng-yunqili",

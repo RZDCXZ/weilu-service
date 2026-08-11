@@ -714,6 +714,103 @@ export type InstallationWarranty = {
   endsAt: string;
 };
 
+export type ServiceContractStatus =
+  "pending_confirmation" | "active" | "expired" | "terminated";
+
+export type ServiceContract = {
+  id: string;
+  reference: string;
+  status: ServiceContractStatus;
+  stateVersion: number;
+  customer: { key: string; displayName: string };
+  site: { id: string; name: string; address: string };
+  versionNumber: number;
+  renewsContractId: string | null;
+  serviceLevel: "priority";
+  serviceCalendar: {
+    version: "priority-v1";
+    schedule: "每日 08:00–22:00";
+    timezone: "Asia/Shanghai";
+  };
+  slaPolicyVersion: "priority-sla-v1";
+  startsAt: string;
+  endsAt: string;
+  effectiveEndsAt: string;
+  proposedBy: { identityKey: string; displayName: string; role: string };
+  proposedAt: string;
+  confirmedBy: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+  } | null;
+  confirmedAt: string | null;
+  termination: {
+    id: string;
+    status: "pending" | "approved";
+    effectiveMode: "upon_approval" | "scheduled";
+    effectiveAt: string | null;
+    reason: string;
+    proposedBy: { identityKey: string; displayName: string; role: string };
+    proposedAt: string;
+    approvedBy: {
+      identityKey: string;
+      displayName: string;
+      role: string;
+    } | null;
+    approvedAt: string | null;
+  } | null;
+  devices: Array<{
+    id: string;
+    productModel: string;
+    serialNumber: string;
+    location: string;
+    status: InstallationDevice["status"];
+    deviceWarranty: InstallationWarranty | null;
+    installationWarranty: InstallationWarranty | null;
+  }>;
+};
+
+export type ServiceContractCommandResult = {
+  contract: ServiceContract;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type ServiceContractWorkspace = {
+  asOf: string;
+  identity: {
+    identityKey: string;
+    displayName: string;
+    role: string;
+    readOnly: boolean;
+  };
+  contracts: ServiceContract[];
+  proposalOptions: Array<{
+    deviceId: string;
+    customer: { key: string; displayName: string };
+    site: { id: string; name: string; address: string };
+    productModel: string;
+    serialNumber: string;
+    location: string;
+    status: InstallationDevice["status"];
+    installationAcceptedAt: string;
+  }>;
+  currentEntitlements: Array<{
+    deviceId: string;
+    serviceLevel: "standard" | "priority";
+    serviceCalendar: {
+      version: "standard-v1" | "priority-v1";
+      schedule: "周一至周六 09:00–18:00" | "每日 08:00–22:00";
+      timezone: "Asia/Shanghai";
+    };
+    contractId: string | null;
+    contractVersionNumber: number | null;
+    deviceWarranty: InstallationWarranty | null;
+    installationWarranty: InstallationWarranty | null;
+    warrantyDeterminesRepairCost: true;
+  }>;
+};
+
 export type InstallationProjectTestVersion = {
   id: string;
   versionNumber: number;
@@ -1110,6 +1207,36 @@ export interface SandboxStore {
     commandKey: "withdraw" | "create-version" | "send" | "reject" | "confirm";
     now: string;
   }): Promise<InstallationContractCommandResult>;
+  createServiceContractProposal(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    customerKey: string;
+    siteId: string;
+    deviceIds: string[];
+    serviceLevel: "priority";
+    startsAt: string;
+    endsAt: string;
+    renewsContractId: string | null;
+    now: string;
+  }): Promise<ServiceContractCommandResult>;
+  listServiceContracts(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<ServiceContractWorkspace>;
+  executeServiceContractCommand(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    contractId: string;
+    expectedVersion: number;
+    idempotencyKey: string;
+    commandKey: "confirm" | "propose-termination" | "approve-termination";
+    payload: Record<string, unknown>;
+    now: string;
+  }): Promise<ServiceContractCommandResult>;
   getInstallationProject(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -1493,6 +1620,71 @@ export class InstallationContractItemsInvalidError extends Error {
   constructor() {
     super("安装合同条目、数量或人民币金额无效");
     this.name = "InstallationContractItemsInvalidError";
+  }
+}
+
+export class ServiceContractAccessForbiddenError extends Error {
+  constructor(message = "当前身份不能提出或确认服务合同") {
+    super(message);
+    this.name = "ServiceContractAccessForbiddenError";
+  }
+}
+
+export class ServiceContractScopeInvalidError extends Error {
+  constructor(
+    message = "服务合同只能覆盖同客户同站点、已完成安装验收的在用设备",
+  ) {
+    super(message);
+    this.name = "ServiceContractScopeInvalidError";
+  }
+}
+
+export class ServiceContractRenewalInvalidError extends Error {
+  constructor(message = "服务合同续约关系无效") {
+    super(message);
+    this.name = "ServiceContractRenewalInvalidError";
+  }
+}
+
+export class ServiceContractIdempotencyMismatchError extends Error {
+  constructor(message = "服务合同幂等键已用于不同身份或载荷") {
+    super(message);
+    this.name = "ServiceContractIdempotencyMismatchError";
+  }
+}
+
+export class ServiceContractNotFoundError extends Error {
+  constructor(message = "服务合同不存在或不在当前身份范围内") {
+    super(message);
+    this.name = "ServiceContractNotFoundError";
+  }
+}
+
+export class ServiceContractStateInvalidError extends Error {
+  constructor(message = "服务合同当前状态不允许执行该动作") {
+    super(message);
+    this.name = "ServiceContractStateInvalidError";
+  }
+}
+
+export class ServiceContractOverlapError extends Error {
+  constructor(message = "同一设备已有覆盖期重叠的已确认服务合同") {
+    super(message);
+    this.name = "ServiceContractOverlapError";
+  }
+}
+
+export class ServiceContractTerminationInvalidError extends Error {
+  constructor(message = "服务合同提前终止提议或批准状态无效") {
+    super(message);
+    this.name = "ServiceContractTerminationInvalidError";
+  }
+}
+
+export class ServiceContractTerminationBackdatedError extends Error {
+  constructor(message = "服务合同提前终止只能发生在当前或未来，不能回溯") {
+    super(message);
+    this.name = "ServiceContractTerminationBackdatedError";
   }
 }
 

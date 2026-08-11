@@ -342,14 +342,16 @@ describe("安装项目、设备登记与测试版本 HTTP 接口", () => {
       { headers: { cookie: session.cookie } },
     );
     expect(listResponse.status).toBe(200);
-    await expect(listResponse.json()).resolves.toMatchObject({
-      projects: [
-        {
-          id: project.id,
-          status: "pending_schedule",
-          plannedDevices: [{ productModel: "MC-AC7", quantity: 4 }],
-        },
-      ],
+    const projectList = await listResponse.json();
+    expect(projectList.projects).toHaveLength(2);
+    expect(
+      projectList.projects.find(
+        (candidate: { id: string }) => candidate.id === project.id,
+      ),
+    ).toMatchObject({
+      id: project.id,
+      status: "pending_schedule",
+      plannedDevices: [{ productModel: "MC-AC7", quantity: 4 }],
     });
 
     const optionsResponse = await fetch(

@@ -17,6 +17,7 @@ export interface SandboxCleanupStore {
   advanceInstallationContractExpirations(input: {
     asOf: Date;
   }): Promise<number>;
+  advanceServiceContractExpirations(input: { asOf: Date }): Promise<number>;
   enqueueExpired(input: { asOf: Date }): Promise<number>;
   claim(input: {
     asOf: Date;
@@ -147,6 +148,9 @@ export async function runSandboxCleanupBatch(input: {
     asOf: cleanupTimestamp(input),
   });
   await input.store.advanceInstallationContractExpirations({
+    asOf: cleanupTimestamp(input),
+  });
+  await input.store.advanceServiceContractExpirations({
     asOf: cleanupTimestamp(input),
   });
   while (processed < maxJobs) {

@@ -450,3 +450,117 @@ final result: passed
    - 复核：原型生产构建与 Sites 7/7 测试通过，正式实现的已提交锁定语义保持一致。
 
 final result: passed
+
+---
+
+# Ticket 12 · 服务合同与设备权益 Design QA
+
+## 比较目标
+
+- Source visual truth: `/Users/why/code/fullstack-product-portfolio/weilu-service/product-ui/visual-targets/option-1-field-ledger.png`
+- Implementation route: `http://127.0.0.1:3100/sandbox/1de6d4e7-228b-54df-b36b-bf1eb1244c25?screen=WL-CUS13`
+- Implementation state: fresh v12 沙箱；客户管理员周岚；确定性服务合同 `SC-20260314-001` V1 已确认且当前有效；4 台设备为优先服务；设备质保与安装质保分别展示。
+- Theme / timezone: light；`Asia/Shanghai`
+
+## 尺寸与密度
+
+| Artifact                |    CSS viewport | Pixel dimensions | DPR / normalization         |
+| ----------------------- | --------------: | ---------------: | --------------------------- |
+| Source visual truth     | source artboard |      1448 × 1086 | 原图，未缩放保存            |
+| Desktop implementation  |     1440 × 1024 |      1440 × 1024 | DPR 1；CDP viewport capture |
+| Mobile implementation A |       390 × 844 |        390 × 844 | DPR 1；CDP viewport capture |
+| Mobile implementation B |       360 × 800 |        360 × 800 | DPR 1；CDP viewport capture |
+
+Implementation evidence:
+
+- `/Users/why/.codex/visualizations/2026/08/11/019fee68-ed0e-7d12-8cec-33af0b5efdd6/ticket12-desktop-1440x1024.png`
+- `/Users/why/.codex/visualizations/2026/08/11/019fee68-ed0e-7d12-8cec-33af0b5efdd6/ticket12-mobile-390x844.png`
+- `/Users/why/.codex/visualizations/2026/08/11/019fee68-ed0e-7d12-8cec-33af0b5efdd6/ticket12-mobile-360x800.png`
+
+Combined comparison evidence:
+
+- `/Users/why/.codex/visualizations/2026/08/11/019fee68-ed0e-7d12-8cec-33af0b5efdd6/ticket12-comparison-desktop.png`
+- `/Users/why/.codex/visualizations/2026/08/11/019fee68-ed0e-7d12-8cec-33af0b5efdd6/ticket12-comparison-mobile.png`
+
+Desktop comparison normalizes both sides to 1086 px height on one canvas. Mobile focused comparison uses the source artboard's mobile panels and the 390 × 844 implementation on one canvas. The source mobile panels show a different business object, so the focused pass judges the approved visual language, hierarchy, density, navigation and responsive behavior rather than claiming pixel-for-pixel content identity.
+
+## Full-view comparison
+
+- Information architecture: passes. Both source and implementation use a fixed role navigation, compact top context, ledger-like dividers, a clear page responsibility and a dense primary record surface.
+- Layout and spacing: passes. Desktop keeps a narrow version rail and a wide fact record; 18–30 px page rhythm, 1 px dividers and 4–6 px radii match the design system. No decorative card wall, gradient or unnecessary shadow was introduced.
+- Typography: passes. Local Noto Sans SC/PingFang fallback, restrained heading scale, tabular dates, 11–14 px dense labels and clear title hierarchy match the field-ledger direction. No clipped essential text was observed at the three required viewports.
+- Colors/tokens: passes. Canvas, surface, line, clay, warning and success states map to the approved tokens. Safety red was not repurposed as brand decoration.
+- Image quality/assets: passes. No new raster illustration is required for this operational screen. The existing synthetic identity avatar remains sharp; visible icons use Phosphor consistently. No emoji, CSS art, handcrafted SVG or placeholder asset was introduced.
+- Copy/content: passes. Service level, service calendar, SLA policy, contractual/effective period, device warranty and installation warranty are named separately. The cost-responsibility boundary is explicit and does not imply that priority service changes warranty coverage.
+
+## Focused mobile comparison
+
+- At 390 × 844 and 360 × 800 the desktop two-column ledger becomes a single ordered record without hiding status, contract version or the boundary between service and warranties.
+- Bottom navigation remains fixed above the viewport edge, all visible targets meet the 44 px interaction target, and the active `服务合同与权益` item is both icon- and text-identified.
+- The header, fact boundary, version selector and active contract remain readable without horizontal overflow or overlap.
+- Long customer/site labels truncate only in the compact version row; the complete value remains visible in the selected contract detail.
+
+## Interaction and accessibility evidence
+
+- Browser-rendered deterministic baseline: a fresh v12 sandbox immediately exposes the 180-days-ago installation acceptance, 4 active devices and current V1 priority-service contract to sales and customer-admin identities.
+- Browser-rendered sales workflow: selected a same-customer/same-site group containing 4 accepted active devices and submitted a proposal successfully; customer administrator confirmed the exact version and the page recomputed current entitlements.
+- Early-termination form: defaults to “主管批准时立即生效”; submitting a blank reason focuses the reason input and renders the minimum-length error beside the field.
+- Browser-rendered operator boundary: customer operator saw the same contract and device facts with an explicit read-only explanation and no confirmation action.
+- Keyboard/focus: native labels are associated with selects, date-time inputs and checkboxes; `:focus-visible` remains a 3 px blue outline separate from business status colors.
+- Console: no warning or error entries after desktop, 390 × 844 and 360 × 800 captures.
+
+## Comparison history
+
+### Pass 1 — blocked
+
+- [P1] Customer-admin mobile navigation could not reach `WL-CUS13` from ordinary navigation because the shell rendered only the first five customer-admin items and the service-contract item was seventh.
+- Evidence: `/Users/why/.codex/visualizations/2026/08/11/019fee68-ed0e-7d12-8cec-33af0b5efdd6/ticket12-mobile-390x844-pass1.png`
+- Fix: moved `服务合同与权益` into the first three customer-admin navigation items in `components/demo/sandbox-shell.tsx`; desktop and mobile use the same canonical order.
+
+### Pass 2 — passed
+
+- Post-fix evidence: exact-size 390 × 844 and 360 × 800 captures show the active service-contract item in the fixed bottom navigation.
+- The revised combined desktop and focused mobile comparisons contain no actionable P0/P1/P2 typography, spacing, color, imagery, copy, interaction or responsive findings.
+
+### Pass 3 — passed after dual-axis review
+
+- Restored Ticket 03–11 QA history and appended Ticket 12 instead of replacing the repository trace.
+- Raised contract and entitlement status text to 12 px, replaced the nested `main` landmark with a labelled `section`, and verified the reason-field error is inline and focused.
+- Restored the existing `WL-SUP08 · 设备与权益` navigation item without replacing its placeholder behavior, and added a dedicated `服务合同终止` queue to the existing `WL-SUP03 · 审批` workspace so the sales proposal has an executable supervisor decision path.
+- Added “批准时立即生效 / 预约未来时点” termination modes and now displays both the original contractual end and any actual early end.
+- Recreated a fresh PostgreSQL QA database from migrations, captured the three exact viewports again, rebuilt both combined comparisons, and observed zero console warning/error entries.
+
+### Pass 4 — passed after supervisor workflow review
+
+- Made the `WL-SUP03` termination queue distinguish unavailable data from a confirmed empty state and added an explicit retry path.
+- Preserved successful approval locally even if the follow-up refresh fails; version conflicts now return 409 and refresh the latest queue facts.
+- Scheduled termination approval that occurs after the requested instant takes effect at the approval instant, never retroactively; expired contracts are not shown as actionable approvals.
+- Completed the three-tab ARIA relationship, roving tab stop and Arrow/Home/End keyboard behavior, and raised dense approval labels to 11 px.
+- Projected an approved contract whose effective end has arrived as `已提前终止 · 标准服务` immediately, so the ledger status agrees with the date-derived device entitlements before the background status job runs.
+
+## Findings
+
+No actionable P0, P1 or P2 findings remain.
+
+## Open questions
+
+None.
+
+## Implementation checklist
+
+- [x] Desktop 1440 × 1024, customer-admin active-contract state
+- [x] Mobile 390 × 844, same state
+- [x] Mobile 360 × 800, same state
+- [x] Service level / SLA separated from both warranty periods
+- [x] Sales proposal and customer-admin confirmation tested in browser
+- [x] Customer-operator read-only state tested in browser
+- [x] Browser console checked
+- [x] Combined source/implementation comparison inspected after the navigation fix
+- [x] Fresh v12 deterministic service-contract history checked in the browser
+- [x] Immediate-termination field validation and focus checked in the browser
+
+## Follow-up polish
+
+No P3 polish is required for ticket acceptance.
+
+final result: passed

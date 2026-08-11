@@ -95,6 +95,11 @@ const lazyStore: SandboxStore = {
     databaseStore().saveInstallationContractDraft(input),
   executeInstallationContractCommand: (input) =>
     databaseStore().executeInstallationContractCommand(input),
+  createServiceContractProposal: (input) =>
+    databaseStore().createServiceContractProposal(input),
+  listServiceContracts: (input) => databaseStore().listServiceContracts(input),
+  executeServiceContractCommand: (input) =>
+    databaseStore().executeServiceContractCommand(input),
   getInstallationProject: (input) =>
     databaseStore().getInstallationProject(input),
   listInstallationProjects: (input) =>
@@ -137,6 +142,8 @@ const lazyCleanupStore: SandboxCleanupStore = {
     cleanupDatabaseStore().advancePortalInvitationExpirations(input),
   advanceInstallationContractExpirations: (input) =>
     cleanupDatabaseStore().advanceInstallationContractExpirations(input),
+  advanceServiceContractExpirations: (input) =>
+    cleanupDatabaseStore().advanceServiceContractExpirations(input),
   enqueueExpired: (input) => cleanupDatabaseStore().enqueueExpired(input),
   claim: (input) => cleanupDatabaseStore().claim(input),
   fail: (input) => cleanupDatabaseStore().fail(input),

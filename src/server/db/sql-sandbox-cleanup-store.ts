@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 import {
   advanceInstallationContractExpirationsStatement,
   advancePortalInvitationExpirationsStatement,
+  advanceServiceContractExpirationsStatement,
   claimSandboxCleanupStatement,
   completeSandboxCleanupStatement,
   enqueueExpiredSandboxesStatement,
@@ -86,6 +87,18 @@ export function createSqlSandboxCleanupStore(
       const count = Number(row.expired_count);
       if (!Number.isSafeInteger(count) || count < 0) {
         throw new Error("安装合同过期任务返回了无效数量");
+      }
+      return count;
+    },
+
+    async advanceServiceContractExpirations(input) {
+      const row = rowsFromResult<RawExpirationCountRow>(
+        await execute(advanceServiceContractExpirationsStatement(input)),
+      )[0];
+      if (!row) throw new Error("服务合同到期任务没有返回结果");
+      const count = Number(row.expired_count);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error("服务合同到期任务返回了无效数量");
       }
       return count;
     },

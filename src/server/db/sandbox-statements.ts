@@ -52,6 +52,15 @@ import {
   SurveyNotFoundError,
   SurveyRevisionInvalidError,
   SurveyStateInvalidError,
+  ServiceContractAccessForbiddenError,
+  ServiceContractIdempotencyMismatchError,
+  ServiceContractNotFoundError,
+  ServiceContractOverlapError,
+  ServiceContractRenewalInvalidError,
+  ServiceContractScopeInvalidError,
+  ServiceContractStateInvalidError,
+  ServiceContractTerminationBackdatedError,
+  ServiceContractTerminationInvalidError,
 } from "@/src/server/sandbox/types";
 
 import type {
@@ -72,6 +81,9 @@ import type {
   InstallationProjectCommandResult,
   InstallationProjectList,
   InstallationProjectSchedulingOptions,
+  ServiceContractCommandResult,
+  ServiceContract,
+  ServiceContractWorkspace,
   LeadCommandResult,
   LeadConversionResult,
   LeadConversionOptions,
@@ -122,7 +134,7 @@ type RawSandboxRow = {
 export function provisionSandboxStatement(input: ProvisionSandboxInput) {
   return sql`
     select *
-    from app.provision_demo_sandbox_v11(
+    from app.provision_demo_sandbox_v12(
       ${input.sandboxId}::uuid,
       ${input.requestId}::uuid,
       ${input.sessionTokenHash},
@@ -195,6 +207,68 @@ export function executeInstallationContractCommandStatement(
       ${input.idempotencyKey}::uuid,
       ${input.commandKey},
       ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function createServiceContractProposalStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["createServiceContractProposal"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.create_service_contract_proposal(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.customerKey},
+      ${input.siteId}::uuid,
+      array(
+        select jsonb_array_elements_text(${JSON.stringify(input.deviceIds)}::jsonb)::uuid
+      ),
+      ${input.serviceLevel},
+      ${input.startsAt}::timestamptz,
+      ${input.endsAt}::timestamptz,
+      ${input.renewsContractId}::uuid,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function executeServiceContractCommandStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["executeServiceContractCommand"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.execute_service_contract_command(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.contractId}::uuid,
+      ${input.expectedVersion},
+      ${input.idempotencyKey}::uuid,
+      ${input.commandKey},
+      ${JSON.stringify(input.payload)}::jsonb,
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function listServiceContractsStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  asOf: string;
+}) {
+  return sql`
+    select payload
+    from app.list_service_contracts(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
     )
   `;
 }
@@ -1392,6 +1466,115 @@ export function installationContractCommandFromResult(
     ...snapshot,
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at ?? new Date(0)),
+  };
+}
+
+function throwServiceContractError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_SERVICE_CONTRACT_ACCESS_FORBIDDEN") {
+    throw new ServiceContractAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_SCOPE_INVALID") {
+    throw new ServiceContractScopeInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_RENEWAL_INVALID") {
+    throw new ServiceContractRenewalInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_IDEMPOTENCY_MISMATCH") {
+    throw new ServiceContractIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_NOT_FOUND") {
+    throw new ServiceContractNotFoundError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_STATE_INVALID") {
+    throw new ServiceContractStateInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_OVERLAP") {
+    throw new ServiceContractOverlapError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_TERMINATION_INVALID") {
+    throw new ServiceContractTerminationInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_CONTRACT_TERMINATION_BACKDATED") {
+    throw new ServiceContractTerminationBackdatedError();
+  }
+  throw new Error(`未知的服务合同错误：${errorCode}`);
+}
+
+export function serviceContractCommandFromResult(
+  result: unknown,
+): ServiceContractCommandResult {
+  const row = (result as { rows?: RawInstallationContractMutationRow[] })
+    .rows?.[0];
+  if (!row) throw new ServiceContractScopeInvalidError();
+  throwServiceContractError(row.error_code);
+  const contract = jsonValue<ServiceContractCommandResult["contract"]>(
+    row.result_snapshot as string | ServiceContractCommandResult["contract"],
+  );
+  return {
+    contract: normalizeServiceContract(contract),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at ?? new Date(0)),
+  };
+}
+
+function normalizeWarranty<T extends { startsAt: string; endsAt: string }>(
+  warranty: T | null,
+) {
+  return warranty
+    ? {
+        ...warranty,
+        startsAt: iso(warranty.startsAt),
+        endsAt: iso(warranty.endsAt),
+      }
+    : null;
+}
+
+function normalizeServiceContract(contract: ServiceContract): ServiceContract {
+  return {
+    ...contract,
+    startsAt: iso(contract.startsAt),
+    endsAt: iso(contract.endsAt),
+    effectiveEndsAt: iso(contract.effectiveEndsAt),
+    proposedAt: iso(contract.proposedAt),
+    confirmedAt: isoOrNull(contract.confirmedAt),
+    termination: contract.termination
+      ? {
+          ...contract.termination,
+          effectiveAt: isoOrNull(contract.termination.effectiveAt),
+          proposedAt: iso(contract.termination.proposedAt),
+          approvedAt: isoOrNull(contract.termination.approvedAt),
+        }
+      : null,
+    devices: contract.devices.map((device) => ({
+      ...device,
+      deviceWarranty: normalizeWarranty(device.deviceWarranty),
+      installationWarranty: normalizeWarranty(device.installationWarranty),
+    })),
+  };
+}
+
+export function serviceContractWorkspaceFromResult(
+  result: unknown,
+): ServiceContractWorkspace {
+  const row = (result as { rows?: RawJsonPayloadRow[] }).rows?.[0];
+  if (!row) throw new Error("服务合同工作区查询没有返回结果");
+  const workspace = jsonValue<ServiceContractWorkspace>(
+    row.payload as string | ServiceContractWorkspace,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    contracts: workspace.contracts.map(normalizeServiceContract),
+    proposalOptions: workspace.proposalOptions.map((option) => ({
+      ...option,
+      installationAcceptedAt: iso(option.installationAcceptedAt),
+    })),
+    currentEntitlements: workspace.currentEntitlements.map((entitlement) => ({
+      ...entitlement,
+      deviceWarranty: normalizeWarranty(entitlement.deviceWarranty),
+      installationWarranty: normalizeWarranty(entitlement.installationWarranty),
+    })),
   };
 }
 

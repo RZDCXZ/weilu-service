@@ -6,6 +6,7 @@ import {
   consumePortalInvitationPermitStatement,
   consumeWritePermitStatement,
   convertLeadStatement,
+  createServiceContractProposalStatement,
   createDataCorrectionStatement,
   createInstallationChangeStatement,
   createLeadStatement,
@@ -23,6 +24,7 @@ import {
   executeInstallationChangeCommandStatement,
   executeInstallationProjectCommandStatement,
   executeLeadCommandStatement,
+  executeServiceContractCommandStatement,
   getCustomerStatement,
   getCustomerPortalAccessStatement,
   getLeadStatement,
@@ -39,6 +41,7 @@ import {
   leadDetailFromResult,
   leadListFromResult,
   listLeadsStatement,
+  listServiceContractsStatement,
   listCustomersStatement,
   listInstallationContractsStatement,
   listInstallationChangesStatement,
@@ -83,6 +86,8 @@ import {
   surveySubmitFromResult,
   surveyTaskDetailFromResult,
   surveyTaskListFromResult,
+  serviceContractCommandFromResult,
+  serviceContractWorkspaceFromResult,
   submitSurveyVersionStatement,
   uploadSurveyAttachmentStatement,
   switchIdentityStatement,
@@ -485,6 +490,36 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return installationContractCommandFromResult(
           await execute(executeInstallationContractCommandStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async createServiceContractProposal(input) {
+      try {
+        return serviceContractCommandFromResult(
+          await execute(createServiceContractProposalStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listServiceContracts(input) {
+      try {
+        return serviceContractWorkspaceFromResult(
+          await execute(listServiceContractsStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async executeServiceContractCommand(input) {
+      try {
+        return serviceContractCommandFromResult(
+          await execute(executeServiceContractCommandStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

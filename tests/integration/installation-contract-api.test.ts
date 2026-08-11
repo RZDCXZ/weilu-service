@@ -128,8 +128,12 @@ describe("版本化安装合同 HTTP 接口", () => {
     );
     expect(listResponse.status).toBe(200);
     const list = await listResponse.json();
-    expect(list.contracts).toHaveLength(1);
-    expect(list.contracts[0]).toMatchObject({
+    expect(list.contracts).toHaveLength(2);
+    const currentProposal = list.contracts.find(
+      (contract: { reference: string }) =>
+        /^ICV-\d{8}-003$/.test(contract.reference),
+    );
+    expect(currentProposal).toMatchObject({
       reference: expect.stringMatching(/^ICV-\d{8}-003$/),
       customer: { key: "qingcheng-yunqili", displayName: "青城云栖里民宿" },
       site: { name: "青城云栖里民宿停车区" },
@@ -142,7 +146,7 @@ describe("版本化安装合同 HTTP 接口", () => {
     });
 
     const detailResponse = await fetch(
-      `${apiServer.baseUrl}/api/installation-contracts/${list.contracts[0].id}`,
+      `${apiServer.baseUrl}/api/installation-contracts/${currentProposal!.id}`,
       { headers: { cookie: session.cookie } },
     );
     expect(detailResponse.status).toBe(200);

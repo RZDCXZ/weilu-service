@@ -7647,6 +7647,867 @@ small {
   }
 }
 
+.service-contract-workspace {
+  display: grid;
+  width: min(100%, 1280px);
+  gap: 18px;
+  margin: 0 auto;
+  padding: 28px 30px 56px;
+}
+
+.service-contract-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 20px;
+}
+
+.service-contract-header h1 {
+  margin-bottom: 7px;
+  font-size: clamp(30px, 3vw, 38px);
+  line-height: 1.08;
+}
+
+.service-contract-header p {
+  max-width: 760px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.service-contract-header__identity {
+  display: flex;
+  min-width: 180px;
+  align-items: center;
+  gap: 10px;
+  border-left: 1px solid var(--line);
+  padding: 7px 0 7px 18px;
+}
+
+.service-contract-header__identity > span {
+  display: grid;
+  gap: 2px;
+}
+
+.service-contract-header__identity small {
+  color: var(--muted);
+}
+
+.service-contract-boundary,
+.service-contract-readonly,
+.service-contract-notice,
+.service-contract-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--clay);
+  border-radius: 4px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+}
+
+.service-contract-boundary > span,
+.service-contract-readonly > span,
+.service-contract-error > span {
+  display: grid;
+  gap: 4px;
+}
+
+.service-contract-boundary small,
+.service-contract-readonly small,
+.service-contract-error small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.service-contract-readonly {
+  border-left-color: var(--warning);
+  background: #fbf5e8;
+}
+
+.service-contract-notice {
+  align-items: center;
+  border-left-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+  font-weight: 680;
+}
+
+.service-contract-error {
+  border-color: #e9b8ae;
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.service-contract-loading {
+  display: grid;
+  min-height: 460px;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  padding: 30px;
+  text-align: center;
+}
+
+.service-contract-loading span {
+  color: var(--muted);
+}
+
+.service-contract-proposal,
+.service-contract-list,
+.service-contract-detail {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.service-contract-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding: 15px 18px;
+}
+
+.service-contract-section-heading > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.service-contract-section-heading small {
+  color: var(--muted);
+}
+
+.service-contract-proposal__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(360px, 1.1fr);
+  gap: 0;
+}
+
+.service-contract-form-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  border-right: 1px solid var(--line);
+  padding: 18px;
+}
+
+.service-contract-form-fields > label,
+.service-contract-termination-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.service-contract-form-fields > label:first-child {
+  grid-column: 1 / -1;
+}
+
+.service-contract-form-fields select,
+.service-contract-form-fields input,
+.service-contract-termination-form input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 9px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.service-contract-level-fact {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto 1fr;
+  gap: 3px 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.service-contract-level-fact > span {
+  grid-row: 1 / 3;
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.service-contract-level-fact small {
+  color: var(--muted);
+}
+
+.service-contract-device-picker {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 16px 18px 8px;
+}
+
+.service-contract-device-picker legend {
+  padding: 0 0 9px;
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.service-contract-device-picker > label {
+  display: grid;
+  min-height: 54px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.service-contract-device-picker input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--clay);
+}
+
+.service-contract-device-picker label > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.service-contract-device-picker small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-contract-proposal__action {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 13px 18px;
+  background: var(--surface-2);
+}
+
+.service-contract-proposal__action > span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.service-contract-ledger {
+  display: grid;
+  grid-template-columns: minmax(270px, 0.32fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.service-contract-list {
+  position: sticky;
+  top: 84px;
+  overflow: hidden;
+}
+
+.service-contract-list > button {
+  display: grid;
+  width: 100%;
+  min-height: 86px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 13px 15px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.service-contract-list > button:last-child {
+  border-bottom: 0;
+}
+
+.service-contract-list > button:hover,
+.service-contract-list > button.is-current {
+  background: var(--clay-soft);
+}
+
+.service-contract-list > button.is-current {
+  box-shadow: inset 3px 0 var(--clay);
+}
+
+.service-contract-list > button > span:first-child {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.service-contract-list > button small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-contract-status,
+.service-contract-device-level {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding: 4px 7px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 720;
+  white-space: nowrap;
+}
+
+.service-contract-status.is-active {
+  border-color: #91aa8e;
+  color: var(--success);
+}
+
+.service-contract-status.is-pending_confirmation {
+  border-color: #c99b51;
+  color: var(--warning);
+}
+
+.service-contract-field-error {
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.service-contract-detail {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.service-contract-detail__title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 22px;
+}
+
+.service-contract-detail__title h2 {
+  margin-bottom: 4px;
+  font-size: 26px;
+}
+
+.service-contract-detail__title p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.service-contract-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.service-contract-facts > div {
+  display: grid;
+  min-height: 106px;
+  align-content: center;
+  gap: 5px;
+  border-right: 1px solid var(--line);
+  padding: 15px;
+}
+
+.service-contract-facts > div:last-child {
+  border-right: 0;
+}
+
+.service-contract-facts span,
+.service-contract-facts small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.service-contract-facts strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.service-contract-termination-fact,
+.service-contract-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-bottom: 1px solid var(--line);
+  padding: 15px 18px;
+  background: #fbf5e8;
+}
+
+.service-contract-termination-fact > span,
+.service-contract-confirmation > span {
+  display: grid;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.service-contract-termination-fact small,
+.service-contract-confirmation small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.service-contract-confirmation {
+  background: var(--clay-soft);
+}
+
+.service-contract-sales-actions {
+  border-bottom: 1px solid var(--line);
+}
+
+.service-contract-sales-actions > div {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 18px;
+}
+
+.service-contract-sales-actions > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.service-contract-sales-actions > div > span {
+  display: grid;
+  gap: 3px;
+  margin-right: auto;
+}
+
+.service-contract-sales-actions small {
+  color: var(--muted);
+}
+
+.service-contract-termination-form {
+  display: grid !important;
+  grid-template-columns:
+    auto minmax(150px, 0.9fr) minmax(150px, 0.8fr) minmax(220px, 1.3fr)
+    auto;
+}
+
+.service-contract-device-records > article {
+  border-bottom: 1px solid var(--line);
+}
+
+.service-contract-device-records > article:last-child {
+  border-bottom: 0;
+}
+
+.service-contract-device-records__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px 12px;
+}
+
+.service-contract-device-records__title > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.service-contract-device-records__title small {
+  color: var(--muted);
+}
+
+.service-contract-three-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 18px 16px;
+  border: 1px solid var(--line);
+}
+
+.service-contract-three-facts > div {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+  padding: 12px;
+}
+
+.service-contract-three-facts > div:last-child {
+  border-right: 0;
+}
+
+.service-contract-three-facts > div > span,
+.service-contract-warranty-period {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.service-contract-three-facts small,
+.service-contract-warranty-period > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.service-contract-three-facts strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.service-contract-standard-state,
+.service-contract-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-height: 220px;
+  place-content: center;
+  padding: 28px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.service-contract-empty {
+  min-height: 144px;
+}
+
+.service-contract-standard-state strong,
+.service-contract-empty strong {
+  color: var(--ink);
+}
+
+.service-contract-approval-list {
+  display: grid;
+  gap: 14px;
+}
+
+.service-contract-approval-card {
+  overflow: hidden;
+}
+
+.service-contract-approval-card > header,
+.service-contract-approval-card > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 17px 19px;
+}
+
+.service-contract-approval-card > header {
+  border-bottom: 1px solid var(--line);
+}
+
+.service-contract-approval-card > header > span {
+  display: grid;
+  gap: 3px;
+}
+
+.service-contract-approval-card > header small,
+.service-contract-approval-card > header em,
+.service-contract-approval-card > footer > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.service-contract-approval-card > header strong {
+  font-family: var(--font-display), serif;
+  font-size: 21px;
+}
+
+.service-contract-approval-card dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.service-contract-approval-card dl > div {
+  display: grid;
+  gap: 5px;
+  border-right: 1px solid var(--line);
+  padding: 15px 19px;
+}
+
+.service-contract-approval-card dl > div:last-child {
+  border-right: 0;
+}
+
+.service-contract-approval-card dt,
+.service-contract-approval-reason small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.service-contract-approval-card dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.service-contract-approval-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 15px 19px;
+  background: var(--surface-2);
+}
+
+.service-contract-approval-reason > span {
+  display: grid;
+  gap: 4px;
+}
+
+.service-contract-approval-card > footer > span {
+  max-width: 650px;
+  line-height: 1.55;
+}
+
+.service-contract-approval-card > footer > button {
+  flex: none;
+}
+
+.service-contract-approval-empty {
+  display: grid;
+  min-height: 260px;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  padding: 30px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.service-contract-approval-empty strong {
+  color: var(--ink);
+  font-family: var(--font-display), serif;
+  font-size: 22px;
+}
+
+@media (max-width: 1120px) {
+  .service-contract-proposal__grid,
+  .service-contract-ledger {
+    grid-template-columns: 1fr;
+  }
+
+  .service-contract-form-fields {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-contract-list {
+    position: static;
+  }
+
+  .service-contract-list > button {
+    min-height: 72px;
+  }
+
+  .service-contract-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .service-contract-facts > div:nth-child(2) {
+    border-right: 0;
+  }
+
+  .service-contract-facts > div:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-contract-termination-form {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) !important;
+  }
+
+  .service-contract-termination-form > span {
+    margin-right: 0 !important;
+  }
+
+  .service-contract-termination-form > label:nth-last-of-type(1) {
+    grid-column: 2 / -1;
+  }
+
+  .service-contract-termination-form > button {
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 760px) {
+  .service-contract-workspace {
+    gap: 14px;
+    padding: 18px 14px 98px;
+  }
+
+  .service-contract-header {
+    display: grid;
+    gap: 14px;
+  }
+
+  .service-contract-header h1 {
+    font-size: 29px;
+  }
+
+  .service-contract-header__identity {
+    min-width: 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    padding: 12px 0 0;
+  }
+
+  .service-contract-boundary,
+  .service-contract-readonly,
+  .service-contract-notice,
+  .service-contract-error {
+    padding: 13px;
+  }
+
+  .service-contract-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+    padding: 14px;
+  }
+
+  .service-contract-form-fields {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+
+  .service-contract-form-fields > label:first-child,
+  .service-contract-level-fact {
+    grid-column: auto;
+  }
+
+  .service-contract-device-picker {
+    padding: 14px;
+  }
+
+  .service-contract-proposal__action {
+    display: grid;
+    grid-template-columns: 1fr;
+    padding: 12px 14px;
+  }
+
+  .service-contract-proposal__action > span,
+  .service-contract-proposal__action button {
+    width: 100%;
+    margin: 0;
+  }
+
+  .service-contract-detail__title {
+    display: grid;
+    padding: 18px;
+  }
+
+  .service-contract-detail__title .service-contract-status {
+    justify-self: start;
+  }
+
+  .service-contract-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .service-contract-facts > div {
+    min-height: 84px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-contract-facts > div:last-child {
+    border-bottom: 0;
+  }
+
+  .service-contract-termination-fact,
+  .service-contract-confirmation,
+  .service-contract-sales-actions > div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .service-contract-termination-fact button,
+  .service-contract-confirmation button,
+  .service-contract-sales-actions > div > button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .service-contract-termination-form {
+    grid-template-columns: auto minmax(0, 1fr) !important;
+  }
+
+  .service-contract-termination-form label,
+  .service-contract-termination-form > label:nth-last-of-type(1),
+  .service-contract-termination-form > button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .service-contract-device-records__title {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 15px 14px 11px;
+  }
+
+  .service-contract-device-level {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .service-contract-three-facts {
+    grid-template-columns: 1fr;
+    margin: 0 14px 14px;
+  }
+
+  .service-contract-three-facts > div {
+    min-height: 68px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-contract-three-facts > div:last-child {
+    border-bottom: 0;
+  }
+
+  .service-contract-approval-card > header,
+  .service-contract-approval-card > footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .service-contract-approval-card dl {
+    grid-template-columns: 1fr;
+  }
+
+  .service-contract-approval-card dl > div {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-contract-approval-card dl > div:last-child {
+    border-bottom: 0;
+  }
+
+  .service-contract-approval-card > footer > button {
+    width: 100%;
+  }
+}
+
 @media print {
   .sidebar,
   .topbar,

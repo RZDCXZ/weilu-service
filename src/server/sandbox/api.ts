@@ -77,6 +77,15 @@ import {
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
   SandboxRequestRetiredError,
+  ServiceContractAccessForbiddenError,
+  ServiceContractIdempotencyMismatchError,
+  ServiceContractNotFoundError,
+  ServiceContractOverlapError,
+  ServiceContractRenewalInvalidError,
+  ServiceContractScopeInvalidError,
+  ServiceContractStateInvalidError,
+  ServiceContractTerminationBackdatedError,
+  ServiceContractTerminationInvalidError,
   SurveyAccessForbiddenError,
   SurveyAttachmentIdempotencyMismatchError,
   SurveyAttachmentLockedError,
@@ -464,6 +473,52 @@ const installationContractCommandKey = z.enum([
   "reject",
   "confirm",
 ]);
+
+const createServiceContractProposalBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    customerKey: z.string().regex(/^[a-z0-9-]{3,80}$/),
+    siteId: z.uuid(),
+    deviceIds: z.array(z.uuid()).min(1).max(100),
+    serviceLevel: z.literal("priority"),
+    startsAt: z.iso.datetime({ offset: true }),
+    endsAt: z.iso.datetime({ offset: true }),
+    renewsContractId: z.uuid().nullable(),
+  })
+  .strict()
+  .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), {
+    message: "服务合同结束时间必须晚于开始时间",
+    path: ["endsAt"],
+  });
+
+const serviceContractCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+
+const proposeServiceContractTerminationBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    expectedVersion: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    effectiveMode: z.enum(["upon_approval", "scheduled"]).default("scheduled"),
+    effectiveAt: z.iso.datetime({ offset: true }).optional(),
+    reason: z.string().trim().min(4).max(800),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.effectiveMode === "scheduled" && !value.effectiveAt) {
+      context.addIssue({
+        code: "custom",
+        path: ["effectiveAt"],
+        message: "预约终止需要生效时点",
+      });
+    }
+  });
 
 const installationProjectCommandKey = z.enum([
   "schedule",
@@ -1010,6 +1065,54 @@ function installationContractDomainError(error: unknown) {
   return undefined;
 }
 
+function serviceContractDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ObjectVersionMismatchError) {
+    return jsonError(409, "version_conflict", error.message);
+  }
+  if (error instanceof ServiceContractIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof ServiceContractAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof ServiceContractScopeInvalidError) {
+    return jsonError(422, "invalid_service_contract_scope", error.message);
+  }
+  if (error instanceof ServiceContractRenewalInvalidError) {
+    return jsonError(422, "invalid_service_contract_renewal", error.message);
+  }
+  if (error instanceof ServiceContractNotFoundError) {
+    return jsonError(404, "service_contract_not_found", error.message);
+  }
+  if (error instanceof ServiceContractStateInvalidError) {
+    return jsonError(409, "invalid_transition", error.message);
+  }
+  if (error instanceof ServiceContractOverlapError) {
+    return jsonError(409, "service_contract_overlap", error.message);
+  }
+  if (error instanceof ServiceContractTerminationInvalidError) {
+    return jsonError(
+      409,
+      "service_contract_termination_invalid",
+      error.message,
+    );
+  }
+  if (error instanceof ServiceContractTerminationBackdatedError) {
+    return jsonError(
+      422,
+      "service_contract_termination_backdated",
+      error.message,
+    );
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
 function installationProjectDomainError(error: unknown) {
   if (error instanceof IdentityRevisionMismatchError) {
     return jsonError(409, "identity_changed", error.message);
@@ -1162,6 +1265,31 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "installation_contract_expiration_job_failed",
             message: "安装合同过期任务暂时无法执行",
+            correlationId,
+          },
+          503,
+        );
+      }
+    });
+
+    app.post("/jobs/service-contract-expirations", async (c) => {
+      try {
+        const expired =
+          await cleanupOptions.store.advanceServiceContractExpirations({
+            asOf: options.now?.() ?? cleanupOptions.now?.() ?? new Date(),
+          });
+        c.header("Cache-Control", "no-store");
+        return c.json({ expired });
+      } catch (error) {
+        const correlationId = randomUUID();
+        console.error("service_contract_expiration_job_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "service_contract_expiration_job_failed",
+            message: "服务合同到期任务暂时无法执行",
             correlationId,
           },
           503,
@@ -2695,6 +2823,176 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "customer_read_failed",
           message: "暂时无法读取客户事实详情",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/service-contracts", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    if (!sessionToken) {
+      return c.json(
+        { error: "sandbox_session_missing", message: "匿名沙箱会话不存在" },
+        401,
+      );
+    }
+    const sandboxId = readSessionToken(
+      sessionToken,
+      resolveSessionSecret(options.sessionSecret),
+    );
+    if (!sandboxId) {
+      return c.json(
+        { error: "sandbox_session_invalid", message: "匿名沙箱会话无效" },
+        401,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listServiceContracts({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceContractDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_contract_list_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_contract_list_failed",
+          message: "暂时无法读取服务合同与当前权益",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/service-contracts", async (c) => {
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源服务合同提议",
+        csrf: "服务合同提议校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = createServiceContractProposalBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "服务合同范围或期限无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.createServiceContractProposal({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = serviceContractDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_contract_proposal_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "service_contract_proposal_failed",
+          message: "服务合同提议暂时无法提交",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/service-contracts/:contractId/commands/:commandKey", async (c) => {
+    const contractId = z.uuid().safeParse(c.req.param("contractId"));
+    const commandKey = z
+      .enum(["confirm", "propose-termination", "approve-termination"])
+      .safeParse(c.req.param("commandKey"));
+    if (!contractId.success || !commandKey.success) {
+      return c.json(
+        { error: "invalid_request", message: "服务合同或命令标识无效" },
+        422,
+      );
+    }
+    const sessionSecret = resolveSessionSecret(options.sessionSecret);
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      sessionSecret,
+      {
+        crossOrigin: "只接受同源服务合同命令",
+        csrf: "服务合同命令校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = (
+      commandKey.data === "propose-termination"
+        ? proposeServiceContractTerminationBody
+        : serviceContractCommandBody
+    ).safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "服务合同命令载荷无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const { identityRevision, expectedVersion, idempotencyKey, ...payload } =
+        parsed.data;
+      const result = await options.sandboxStore.executeServiceContractCommand({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        contractId: contractId.data,
+        commandKey: commandKey.data,
+        identityRevision,
+        expectedVersion,
+        idempotencyKey,
+        payload,
+        now: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceContractDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_contract_command_failed", {
+        correlationId,
+        commandKey: commandKey.data,
+        error,
+      });
+      return c.json(
+        {
+          error: "service_contract_command_failed",
+          message: "服务合同命令暂时无法提交",
           correlationId,
         },
         503,
