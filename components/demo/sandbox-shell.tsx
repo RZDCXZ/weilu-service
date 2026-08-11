@@ -29,6 +29,7 @@ import { InstallationAcceptanceWorkspace } from "@/components/customer/installat
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
 import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
+import { DispatchTriageWorkspace } from "@/components/dispatch/dispatch-triage-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -125,6 +126,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
   sales: salesNavigation,
   dispatch: [
     ["调度工作台", Gauge, "WL-DSP01"],
+    ["服务请求队列", Siren, "WL-DSP03"],
     ["协助报修", ClipboardText, "WL-DSP10"],
     ["工单", Wrench, "WL-DSP05"],
     ["排期", FileText, "WL-DSP02"],
@@ -982,7 +984,10 @@ export function SandboxShell({
       ].includes(selectedScreen ?? "")) ||
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
-    (identity.identityKey === "dispatch" && selectedScreen === "WL-DSP10") ||
+    (identity.identityKey === "dispatch" &&
+      ["WL-DSP01", "WL-DSP03", "WL-DSP04", "WL-DSP10"].includes(
+        selectedScreen ?? "",
+      )) ||
     (identity.identityKey === "engineer" &&
       ["WL-ENG03", "WL-ENG04", "WL-ENG05", "WL-ENG06", "WL-G10"].includes(
         selectedScreen ?? "",
@@ -1012,17 +1017,19 @@ export function SandboxShell({
   const activeNavigationIndex =
     identity.identityKey === "sales" && activeScreen === "WL-SAL06"
       ? 2
-      : identity.identityKey === "engineer" && activeScreen === "WL-ENG06"
-        ? navigation.findIndex(([, , screenId]) => screenId === "WL-ENG05")
-        : matchingNavigationIndex >= 0
-          ? matchingNavigationIndex
-          : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
-            ? 1
-            : ["WL-CUS03", "WL-CUS04", "WL-CUS06"].includes(activeScreen)
-              ? navigation.findIndex(
-                  ([, , screenId]) => screenId === "WL-CUS02",
-                )
-              : 0;
+      : identity.identityKey === "dispatch" && activeScreen === "WL-DSP04"
+        ? navigation.findIndex(([, , screenId]) => screenId === "WL-DSP03")
+        : identity.identityKey === "engineer" && activeScreen === "WL-ENG06"
+          ? navigation.findIndex(([, , screenId]) => screenId === "WL-ENG05")
+          : matchingNavigationIndex >= 0
+            ? matchingNavigationIndex
+            : ["WL-SAL03", "WL-SAL04"].includes(activeScreen)
+              ? 1
+              : ["WL-CUS03", "WL-CUS04", "WL-CUS06"].includes(activeScreen)
+                ? navigation.findIndex(
+                    ([, , screenId]) => screenId === "WL-CUS02",
+                  )
+                : 0;
 
   const navigateScreen = (
     screen: string,
@@ -1673,6 +1680,13 @@ export function SandboxShell({
                 activeScreen as
                   "WL-CUS02" | "WL-CUS03" | "WL-CUS04" | "WL-CUS05" | "WL-CUS06"
               }
+              onNavigate={navigateScreen}
+            />
+          ) : identity.identityKey === "dispatch" &&
+            ["WL-DSP01", "WL-DSP03", "WL-DSP04"].includes(activeScreen) ? (
+            <DispatchTriageWorkspace
+              sandbox={sandbox}
+              screenId={activeScreen as "WL-DSP01" | "WL-DSP03" | "WL-DSP04"}
               onNavigate={navigateScreen}
             />
           ) : identity.identityKey === "dispatch" &&

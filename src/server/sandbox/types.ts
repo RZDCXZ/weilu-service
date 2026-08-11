@@ -858,6 +858,13 @@ export type ServiceRequestWorkspace = {
       severity: "safety_hazard" | "unavailable" | "degraded" | "consultation";
       acceptedAt: string;
     } | null;
+    latestRequest: {
+      id: string;
+      reference: string;
+      status: string;
+      severity: "safety_hazard" | "unavailable" | "degraded" | "consultation";
+      acceptedAt: string;
+    } | null;
   }>;
 };
 
@@ -1013,11 +1020,23 @@ export type ServiceRequestDetail = {
     };
     requestedAt: string;
   } | null;
-  fulfillmentResult: {
-    type: "customer_cancelled";
-    final: true;
-    recordedAt: string;
-  } | null;
+  fulfillmentResult:
+    | {
+        type: "customer_cancelled";
+        final: true;
+        recordedAt: string;
+      }
+    | {
+        type: "provider_rejected";
+        final: true;
+        reasonCode:
+          | "invalid_customer_device_relationship"
+          | "not_charging_device_after_sales"
+          | "no_meaningful_content";
+        reasonDetail: string;
+        recordedAt: string;
+      }
+    | null;
   customerConfirmation: { result: "not_applicable" } | null;
   safetyGuidance: {
     title: string;
@@ -1044,6 +1063,107 @@ export type SubmitServiceRequestResult = ServiceRequestDetail & {
 export type ServiceRequestCommandResult = ServiceRequestDetail & {
   replayed: boolean;
   completedAt: string;
+};
+
+export type DispatchServiceRequestDetail = ServiceRequestDetail & {
+  customer: { key: string; displayName: string };
+  site: { id: string; name: string; address: string };
+  firstResponse: {
+    id: string;
+    channel: "simulated_phone" | "portal_follow_up" | "in_person";
+    summary: string;
+    respondedBy: {
+      identityKey: "dispatch";
+      displayName: string;
+      role: string;
+    };
+    respondedAt: string;
+    immutable: true;
+  } | null;
+  systemAssessment: {
+    severity: ServiceRequestDetail["request"]["severity"];
+    priority: ServiceRequestDetail["request"]["priority"];
+  };
+  triageDecision: {
+    id: string;
+    systemSeverity: ServiceRequestDetail["request"]["severity"];
+    systemPriority: ServiceRequestDetail["request"]["priority"];
+    finalSeverity: ServiceRequestDetail["request"]["severity"];
+    finalPriority: ServiceRequestDetail["request"]["priority"];
+    severityOverrideReason: string | null;
+    priorityOverrideReason: string | null;
+    decision: "rejected" | "remote" | "onsite";
+    rejectionReasonCode:
+      | "invalid_customer_device_relationship"
+      | "not_charging_device_after_sales"
+      | "no_meaningful_content"
+      | null;
+    rejectionReasonDetail: string | null;
+    workOrderId: string | null;
+    decidedBy: {
+      identityKey: "dispatch";
+      displayName: string;
+      role: string;
+    };
+    decidedAt: string;
+    immutable: true;
+  } | null;
+  triageSupersession: {
+    id: string;
+    triageDecisionId: string;
+    workOrderId: string | null;
+    reason: "safety_escalation";
+    requiredDecision: "onsite";
+    supersededAt: string;
+    immutable: true;
+  } | null;
+};
+
+export type DispatchServiceRequestCommandResult =
+  DispatchServiceRequestDetail & {
+    replayed: boolean;
+    completedAt: string;
+  };
+
+export type DispatchTriageQueue = {
+  asOf: string;
+  filter: "all" | "safety" | "sla_risk" | "business_blocked";
+  identity: {
+    identityKey: "dispatch";
+    displayName: string;
+    role: string;
+  };
+  counts: {
+    all: number;
+    safety: number;
+    slaRisk: number;
+    businessBlocked: number;
+  };
+  items: Array<{
+    request: DispatchServiceRequestDetail["request"];
+    customer: DispatchServiceRequestDetail["customer"];
+    site: DispatchServiceRequestDetail["site"];
+    device: DispatchServiceRequestDetail["device"];
+    entitlementSnapshot: DispatchServiceRequestDetail["entitlementSnapshot"];
+    systemAssessment: DispatchServiceRequestDetail["systemAssessment"];
+    firstResponse: DispatchServiceRequestDetail["firstResponse"];
+    workOrder: DispatchServiceRequestDetail["workOrder"];
+    sla: DispatchServiceRequestDetail["sla"] & {
+      responseRisk: "breached" | "at_risk" | "on_track" | "stopped";
+      restorationRisk:
+        "breached" | "at_risk" | "on_track" | "stopped" | "not_applicable";
+      highestRisk: "breached" | "at_risk" | "on_track";
+    };
+    businessBlockage:
+      | "safety_stop"
+      | "full_service_blocked"
+      | "partial_degradation"
+      | "consultation";
+    allowedActions: {
+      recordFirstResponse: boolean;
+      triage: boolean;
+    };
+  }>;
 };
 
 export type AssistedServiceRequestOptions = {
@@ -1587,6 +1707,45 @@ export interface SandboxStore {
     reason: string;
     now: string;
   }): Promise<ServiceRequestCommandResult>;
+  getDispatchServiceRequest(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    requestId: string;
+    asOf: string;
+  }): Promise<DispatchServiceRequestDetail | null>;
+  listDispatchTriageQueue(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    filter: DispatchTriageQueue["filter"];
+    asOf: string;
+  }): Promise<DispatchTriageQueue>;
+  recordDispatchServiceRequestFirstResponse(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    channel: "simulated_phone" | "portal_follow_up" | "in_person";
+    summary: string;
+    now: string;
+  }): Promise<DispatchServiceRequestCommandResult>;
+  decideDispatchServiceRequestTriage(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    expectedVersion: number;
+    severity: ServiceRequestDetail["request"]["severity"];
+    priority: ServiceRequestDetail["request"]["priority"];
+    severityOverrideReason: string | null;
+    priorityOverrideReason: string | null;
+    decision: "rejected" | "remote" | "onsite";
+    rejectionReasonCode: string | null;
+    rejectionReasonDetail: string | null;
+    now: string;
+  }): Promise<DispatchServiceRequestCommandResult>;
   getServiceRequestAttachment(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2096,6 +2255,55 @@ export class ServiceRequestVersionMismatchError extends Error {
   constructor() {
     super("服务请求已经更新，请刷新后继续");
     this.name = "ServiceRequestVersionMismatchError";
+  }
+}
+
+export class ServiceRequestFirstResponseExistsError extends Error {
+  constructor() {
+    super("服务请求已经记录首次有效响应，不能重复创建第二条事实");
+    this.name = "ServiceRequestFirstResponseExistsError";
+  }
+}
+
+export class ServiceRequestFirstResponseRequiredError extends Error {
+  constructor() {
+    super("完成首次有效响应后才能提交分诊决定");
+    this.name = "ServiceRequestFirstResponseRequiredError";
+  }
+}
+
+export class ServiceRequestTriageStateInvalidError extends Error {
+  constructor() {
+    super("服务请求当前状态不能再次提交分诊决定");
+    this.name = "ServiceRequestTriageStateInvalidError";
+  }
+}
+
+export class ServiceRequestSafetyDowngradeForbiddenError extends Error {
+  constructor() {
+    super("安全危险不能降低严重度或处理优先级");
+    this.name = "ServiceRequestSafetyDowngradeForbiddenError";
+  }
+}
+
+export class ServiceRequestOverrideReasonRequiredError extends Error {
+  constructor() {
+    super("覆盖系统严重度或处理优先级必须填写明确原因");
+    this.name = "ServiceRequestOverrideReasonRequiredError";
+  }
+}
+
+export class ServiceRequestRejectionReasonInvalidError extends Error {
+  constructor() {
+    super("服务请求只能按三个合法理由拒绝并填写明确说明");
+    this.name = "ServiceRequestRejectionReasonInvalidError";
+  }
+}
+
+export class ServiceRequestFulfillmentPathInvalidError extends Error {
+  constructor() {
+    super("安全请求必须沿既有紧急工单继续，不能选择远程或拒绝路径");
+    this.name = "ServiceRequestFulfillmentPathInvalidError";
   }
 }
 

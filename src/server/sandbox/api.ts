@@ -87,9 +87,16 @@ import {
   ServiceContractTerminationBackdatedError,
   ServiceContractTerminationInvalidError,
   ServiceRequestAccessForbiddenError,
+  ServiceRequestFirstResponseExistsError,
+  ServiceRequestFirstResponseRequiredError,
+  ServiceRequestFulfillmentPathInvalidError,
   ServiceRequestIdempotencyMismatchError,
   ServiceRequestInputInvalidError,
   ServiceRequestNotFoundError,
+  ServiceRequestOverrideReasonRequiredError,
+  ServiceRequestRejectionReasonInvalidError,
+  ServiceRequestSafetyDowngradeForbiddenError,
+  ServiceRequestTriageStateInvalidError,
   ServiceRequestVersionMismatchError,
   RetiredDeviceServiceRequestError,
   SurveyAccessForbiddenError,
@@ -581,6 +588,44 @@ const assistedServiceRequestBody = z
     deviceId: z.uuid(),
     reportContactId: z.uuid(),
     sourceChannel: z.enum(["simulated_phone", "simulated_email", "in_person"]),
+  })
+  .strict();
+
+const dispatchFirstResponseBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    channel: z.enum(["simulated_phone", "portal_follow_up", "in_person"]),
+    summary: z.string().trim().min(5).max(600),
+  })
+  .strict();
+
+const dispatchTriageBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    severity: z.enum([
+      "safety_hazard",
+      "unavailable",
+      "degraded",
+      "consultation",
+    ]),
+    priority: z.enum(["emergency", "high", "normal", "low"]),
+    severityOverrideReason: z.string().trim().min(5).max(600).nullable(),
+    priorityOverrideReason: z.string().trim().min(5).max(600).nullable(),
+    decision: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("reject"),
+          reasonCode: z.string().trim().min(1).max(80),
+          reasonDetail: z.string().trim().min(5).max(600),
+        })
+        .strict(),
+      z.object({ kind: z.literal("remote") }).strict(),
+      z.object({ kind: z.literal("onsite") }).strict(),
+    ]),
   })
   .strict();
 
@@ -1266,7 +1311,11 @@ function serviceContractDomainError(error: unknown) {
   return undefined;
 }
 
-function serviceRequestDomainError(error: unknown) {
+function serviceRequestDomainError(
+  error: unknown,
+  notFoundError:
+    "device_not_found" | "service_request_not_found" = "device_not_found",
+) {
   if (error instanceof IdentityRevisionMismatchError) {
     return jsonError(409, "identity_changed", error.message);
   }
@@ -1276,8 +1325,29 @@ function serviceRequestDomainError(error: unknown) {
   if (error instanceof ServiceRequestAccessForbiddenError) {
     return jsonError(403, "action_forbidden", error.message);
   }
+  if (error instanceof ServiceRequestFirstResponseExistsError) {
+    return jsonError(409, "first_response_already_recorded", error.message);
+  }
+  if (error instanceof ServiceRequestFirstResponseRequiredError) {
+    return jsonError(409, "first_response_required", error.message);
+  }
+  if (error instanceof ServiceRequestTriageStateInvalidError) {
+    return jsonError(409, "triage_already_decided", error.message);
+  }
+  if (error instanceof ServiceRequestSafetyDowngradeForbiddenError) {
+    return jsonError(422, "safety_downgrade_forbidden", error.message);
+  }
+  if (error instanceof ServiceRequestOverrideReasonRequiredError) {
+    return jsonError(422, "override_reason_required", error.message);
+  }
+  if (error instanceof ServiceRequestRejectionReasonInvalidError) {
+    return jsonError(422, "invalid_rejection_reason", error.message);
+  }
+  if (error instanceof ServiceRequestFulfillmentPathInvalidError) {
+    return jsonError(422, "invalid_fulfillment_path", error.message);
+  }
   if (error instanceof ServiceRequestNotFoundError) {
-    return jsonError(404, "device_not_found", error.message);
+    return jsonError(404, notFoundError, error.message);
   }
   if (error instanceof ServiceRequestInputInvalidError) {
     return jsonError(422, "invalid_service_request", error.message);
@@ -2099,6 +2169,146 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "service_request_cancellation_failed",
           message: "取消意愿暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/dispatch/service-requests/:requestId/first-response",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源调度首次响应",
+          csrf: "调度首次响应校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = dispatchFirstResponseBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_request", message: "首次响应渠道、摘要或版本无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.recordDispatchServiceRequestFirstResponse({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            requestId: requestId.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsed.data,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("dispatch_first_response_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "dispatch_first_response_failed",
+            message: "首次响应暂时无法记录，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post("/dispatch/service-requests/:requestId/triage", async (c) => {
+    const requestId = z.uuid().safeParse(c.req.param("requestId"));
+    if (!requestId.success) {
+      return c.json(
+        { error: "service_request_not_found", message: "服务请求不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源调度分诊",
+        csrf: "调度分诊校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = dispatchTriageBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_request", message: "分诊决定、原因或版本无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const decision = parsed.data.decision;
+      const result =
+        await options.sandboxStore.decideDispatchServiceRequestTriage({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          requestId: requestId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          identityRevision: parsed.data.identityRevision,
+          idempotencyKey: parsed.data.idempotencyKey,
+          expectedVersion: parsed.data.expectedVersion,
+          severity: parsed.data.severity,
+          priority: parsed.data.priority,
+          severityOverrideReason: parsed.data.severityOverrideReason,
+          priorityOverrideReason: parsed.data.priorityOverrideReason,
+          decision: decision.kind === "reject" ? "rejected" : decision.kind,
+          rejectionReasonCode:
+            decision.kind === "reject" ? decision.reasonCode : null,
+          rejectionReasonDetail:
+            decision.kind === "reject" ? decision.reasonDetail : null,
+        });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(
+        error,
+        "service_request_not_found",
+      );
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_triage_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "dispatch_triage_failed",
+          message: "分诊决定暂时无法提交，请安全重试",
           correlationId,
         },
         503,
@@ -3388,6 +3598,103 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "service_request_list_failed",
           message: "暂时无法读取客户站点、设备与服务请求",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/dispatch/service-requests", async (c) => {
+    const filter = z
+      .enum(["all", "safety", "sla_risk", "business_blocked"])
+      .safeParse(c.req.query("filter") ?? "all");
+    if (!filter.success) {
+      return c.json(
+        { error: "invalid_request", message: "调度队列筛选条件无效" },
+        422,
+      );
+    }
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const queue = await options.sandboxStore.listDispatchTriageQueue({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        filter: filter.data,
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(queue);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_triage_queue_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "dispatch_triage_queue_failed",
+          message: "暂时无法读取调度分诊队列",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/dispatch/service-requests/:requestId", async (c) => {
+    const requestId = z.uuid().safeParse(c.req.param("requestId"));
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!requestId.success || !sessionToken || !sandboxId) {
+      return c.json(
+        { error: "service_request_not_found", message: "服务请求不存在" },
+        404,
+      );
+    }
+    try {
+      const detail = await options.sandboxStore.getDispatchServiceRequest({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        requestId: requestId.data,
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      if (!detail) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      return c.json(detail);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_service_request_detail_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_service_request_detail_failed",
+          message: "暂时无法读取调度分诊详情",
           correlationId,
         },
         503,

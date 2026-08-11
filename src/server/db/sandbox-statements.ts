@@ -63,9 +63,16 @@ import {
   ServiceContractTerminationBackdatedError,
   ServiceContractTerminationInvalidError,
   ServiceRequestAccessForbiddenError,
+  ServiceRequestFirstResponseExistsError,
+  ServiceRequestFirstResponseRequiredError,
+  ServiceRequestFulfillmentPathInvalidError,
   ServiceRequestIdempotencyMismatchError,
   ServiceRequestInputInvalidError,
   ServiceRequestNotFoundError,
+  ServiceRequestOverrideReasonRequiredError,
+  ServiceRequestRejectionReasonInvalidError,
+  ServiceRequestSafetyDowngradeForbiddenError,
+  ServiceRequestTriageStateInvalidError,
   ServiceRequestVersionMismatchError,
   RetiredDeviceServiceRequestError,
   SandboxNotFoundError,
@@ -81,6 +88,9 @@ import type {
   DataCorrectionList,
   DemoCommandResult,
   DemoMode,
+  DispatchServiceRequestCommandResult,
+  DispatchServiceRequestDetail,
+  DispatchTriageQueue,
   InstallationContractDetail,
   InstallationContractCommandResult,
   InstallationContractList,
@@ -203,8 +213,16 @@ export function submitServiceRequestStatement(
   >[0],
 ) {
   return sql`
-    select *
-    from app.submit_customer_service_request(
+    with command_context(command_now) as materialized (
+      select set_config(
+        'app.service_request_command_now',
+        ${input.now}::timestamptz::text,
+        true
+      )
+    )
+    select result.*
+    from command_context
+    cross join lateral app.submit_customer_service_request(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash},
       ${input.identityRevision},
@@ -215,8 +233,8 @@ export function submitServiceRequestStatement(
       ),
       ${input.description},
       ${JSON.stringify(input.attachments)}::jsonb,
-      ${input.now}::timestamptz
-    )
+      command_context.command_now::timestamptz
+    ) result
   `;
 }
 
@@ -226,8 +244,16 @@ export function submitAssistedServiceRequestStatement(
   >[0],
 ) {
   return sql`
-    select *
-    from app.submit_assisted_service_request(
+    with command_context(command_now) as materialized (
+      select set_config(
+        'app.service_request_command_now',
+        ${input.now}::timestamptz::text,
+        true
+      )
+    )
+    select result.*
+    from command_context
+    cross join lateral app.submit_assisted_service_request(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash},
       ${input.identityRevision},
@@ -241,8 +267,8 @@ export function submitAssistedServiceRequestStatement(
       ),
       ${input.description},
       ${JSON.stringify(input.attachments)}::jsonb,
-      ${input.now}::timestamptz
-    )
+      command_context.command_now::timestamptz
+    ) result
   `;
 }
 
@@ -252,8 +278,16 @@ export function addServiceRequestSupplementStatement(
   >[0],
 ) {
   return sql`
-    select *
-    from app.add_customer_service_request_supplement(
+    with command_context(command_now) as materialized (
+      select set_config(
+        'app.service_request_command_now',
+        ${input.now}::timestamptz::text,
+        true
+      )
+    )
+    select result.*
+    from command_context
+    cross join lateral app.add_customer_service_request_supplement(
       ${input.sandboxId}::uuid,
       ${input.sessionTokenHash},
       ${input.identityRevision},
@@ -265,8 +299,8 @@ export function addServiceRequestSupplementStatement(
       ),
       ${input.description},
       ${JSON.stringify(input.attachments)}::jsonb,
-      ${input.now}::timestamptz
-    )
+      command_context.command_now::timestamptz
+    ) result
   `;
 }
 
@@ -285,6 +319,84 @@ export function requestServiceRequestCancellationStatement(
       ${input.requestId}::uuid,
       ${input.expectedVersion},
       ${input.reason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getDispatchServiceRequestStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  requestId: string;
+  asOf: string;
+}) {
+  return sql`
+    select app.get_dispatch_service_request_detail(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.requestId}::uuid,
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function listDispatchTriageQueueStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["listDispatchTriageQueue"]
+  >[0],
+) {
+  return sql`
+    select app.list_dispatch_triage_queue(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.filter},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function recordDispatchServiceRequestFirstResponseStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["recordDispatchServiceRequestFirstResponse"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.record_dispatch_service_request_first_response(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      ${input.channel},
+      ${input.summary},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function decideDispatchServiceRequestTriageStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["decideDispatchServiceRequestTriage"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.decide_dispatch_service_request_triage(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.expectedVersion},
+      ${input.severity},
+      ${input.priority},
+      ${input.severityOverrideReason},
+      ${input.priorityOverrideReason},
+      ${input.decision},
+      ${input.rejectionReasonCode},
+      ${input.rejectionReasonDetail},
       ${input.now}::timestamptz
     )
   `;
@@ -1778,6 +1890,12 @@ export function serviceRequestWorkspaceFromResult(
             acceptedAt: iso(device.activeRequest.acceptedAt),
           }
         : null,
+      latestRequest: device.latestRequest
+        ? {
+            ...device.latestRequest,
+            acceptedAt: iso(device.latestRequest.acceptedAt),
+          }
+        : null,
     })),
   };
 }
@@ -1815,6 +1933,27 @@ function throwServiceRequestError(errorCode: string | null) {
   }
   if (errorCode === "WEILU_SERVICE_REQUEST_VERSION_MISMATCH") {
     throw new ServiceRequestVersionMismatchError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_FIRST_RESPONSE_EXISTS") {
+    throw new ServiceRequestFirstResponseExistsError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_FIRST_RESPONSE_REQUIRED") {
+    throw new ServiceRequestFirstResponseRequiredError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_TRIAGE_STATE_INVALID") {
+    throw new ServiceRequestTriageStateInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_SAFETY_DOWNGRADE_FORBIDDEN") {
+    throw new ServiceRequestSafetyDowngradeForbiddenError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_OVERRIDE_REASON_REQUIRED") {
+    throw new ServiceRequestOverrideReasonRequiredError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_REJECTION_REASON_INVALID") {
+    throw new ServiceRequestRejectionReasonInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_REQUEST_FULFILLMENT_PATH_INVALID") {
+    throw new ServiceRequestFulfillmentPathInvalidError();
   }
   if (errorCode === "WEILU_SERVICE_REQUEST_RETIRED_DEVICE") {
     throw new RetiredDeviceServiceRequestError();
@@ -1868,6 +2007,83 @@ export function serviceRequestCommandFromResult(
     ...normalizeServiceRequestDetail(
       jsonValue<ServiceRequestDetail>(
         row.result_snapshot as ServiceRequestDetail | string,
+      ),
+    ),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+function normalizeDispatchServiceRequestDetail(
+  detail: DispatchServiceRequestDetail,
+): DispatchServiceRequestDetail {
+  return {
+    ...normalizeServiceRequestDetail(detail),
+    customer: detail.customer,
+    site: detail.site,
+    systemAssessment: detail.systemAssessment,
+    firstResponse: detail.firstResponse
+      ? {
+          ...detail.firstResponse,
+          respondedAt: iso(detail.firstResponse.respondedAt),
+        }
+      : null,
+    triageDecision: detail.triageDecision
+      ? {
+          ...detail.triageDecision,
+          decidedAt: iso(detail.triageDecision.decidedAt),
+        }
+      : null,
+    triageSupersession: detail.triageSupersession
+      ? {
+          ...detail.triageSupersession,
+          supersededAt: iso(detail.triageSupersession.supersededAt),
+        }
+      : null,
+  };
+}
+
+export function dispatchServiceRequestDetailFromResult(
+  result: unknown,
+): DispatchServiceRequestDetail | null {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) return null;
+  return normalizeDispatchServiceRequestDetail(
+    jsonValue<DispatchServiceRequestDetail>(
+      row.payload as string | DispatchServiceRequestDetail,
+    ),
+  );
+}
+
+export function dispatchTriageQueueFromResult(
+  result: unknown,
+): DispatchTriageQueue {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new ServiceRequestNotFoundError();
+  return jsonValue<DispatchTriageQueue>(
+    row.payload as string | DispatchTriageQueue,
+  );
+}
+
+export function dispatchServiceRequestCommandFromResult(
+  result: unknown,
+): DispatchServiceRequestCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: DispatchServiceRequestDetail | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceRequestNotFoundError();
+  throwServiceRequestError(row.error_code);
+  return {
+    ...normalizeDispatchServiceRequestDetail(
+      jsonValue<DispatchServiceRequestDetail>(
+        row.result_snapshot as DispatchServiceRequestDetail | string,
       ),
     ),
     replayed: row.replayed ?? false,

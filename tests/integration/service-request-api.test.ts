@@ -22,7 +22,7 @@ type SandboxSession = {
 describe("客户服务请求与安全处置 HTTP 接口", () => {
   let fixture: PostgresFixture;
   let apiServer: ApiServer;
-  const clock = new Date("2026-08-11T02:30:00.000Z");
+  let clock = new Date("2026-08-11T02:30:00.000Z");
   const tinyPngBase64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
@@ -2067,6 +2067,1276 @@ describe("客户服务请求与安全处置 HTTP 接口", () => {
       [session.sandboxId],
     );
     expect(delivered.rows[0]).toEqual({ pending: "0", delivered: "2" });
+  });
+
+  it("调度首次有效响应形成唯一事实并独立停止响应 SLA", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[0].id,
+        symptoms: ["charging_stopped"],
+        description: "设备无法开始充电，客户等待调度确认后续处理路径。",
+        attachments: [],
+      },
+    );
+    expect(acceptedResponse.status).toBe(201);
+    const accepted = await acceptedResponse.json();
+    const acceptedAt = accepted.request.acceptedAt;
+    const responseStartedAt = accepted.sla.responseStartedAt;
+    const restorationStartedAt = accepted.sla.restorationStartedAt;
+
+    await switchIdentity(session, "dispatch");
+    const idempotencyKey = randomUUID();
+    const first = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey,
+        expectedVersion: accepted.request.stateVersion,
+        channel: "simulated_phone",
+        summary: "已联系客户核对设备现象，并确认设备当前保持停止使用。",
+      },
+    );
+    expect(first.status).toBe(200);
+    const firstResult = await first.json();
+    expect(firstResult).toMatchObject({
+      replayed: false,
+      request: {
+        id: accepted.request.id,
+        stateVersion: accepted.request.stateVersion + 1,
+        acceptedAt,
+      },
+      firstResponse: {
+        channel: "simulated_phone",
+        summary: "已联系客户核对设备现象，并确认设备当前保持停止使用。",
+        respondedBy: {
+          identityKey: "dispatch",
+          displayName: "罗宁",
+        },
+        immutable: true,
+      },
+      sla: {
+        responseStartedAt,
+        restorationStartedAt,
+        responseStoppedAt: firstResult.firstResponse.respondedAt,
+        responseResult: "met",
+      },
+    });
+
+    const replay = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey,
+        expectedVersion: accepted.request.stateVersion,
+        channel: "simulated_phone",
+        summary: "已联系客户核对设备现象，并确认设备当前保持停止使用。",
+      },
+    );
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      request: { stateVersion: accepted.request.stateVersion + 1 },
+      firstResponse: { respondedAt: firstResult.firstResponse.respondedAt },
+    });
+
+    const duplicate = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion + 1,
+        channel: "portal_follow_up",
+        summary: "尝试重复记录另一条首次响应事实。",
+      },
+    );
+    expect(duplicate.status).toBe(409);
+    await expect(duplicate.json()).resolves.toMatchObject({
+      error: "first_response_already_recorded",
+    });
+
+    const facts = await fixture.adminPool.query<{
+      first_responses: string;
+      accepted_at: Date;
+      response_started_at: Date;
+      restoration_started_at: Date;
+    }>(
+      `select
+         (select count(*) from app.service_request_first_responses
+          where sandbox_id = $1 and request_id = $2) as first_responses,
+         request.accepted_at,
+         request.response_started_at,
+         request.restoration_started_at
+       from app.service_requests request
+       where request.sandbox_id = $1 and request.id = $2`,
+      [session.sandboxId, accepted.request.id],
+    );
+    expect(facts.rows[0]).toMatchObject({
+      first_responses: "1",
+      accepted_at: new Date(acceptedAt),
+      response_started_at: new Date(responseStartedAt),
+      restoration_started_at: new Date(restorationStartedAt),
+    });
+  });
+
+  it("调度命令统一返回服务请求不存在，恰达截止时刻记为超时", async () => {
+    const originalClock = clock;
+    try {
+      const session = await createSession();
+      await switchIdentity(session, "customer_admin");
+      const workspace = await readWorkspace(session);
+      const acceptedResponse = await jsonCommand(
+        session,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: workspace.devices[0].id,
+          symptoms: ["charging_stopped"],
+          description: "设备无法充电，等待调度在响应时限内完成首次有效联络。",
+          attachments: [],
+        },
+      );
+      const accepted = await acceptedResponse.json();
+      await switchIdentity(session, "dispatch");
+
+      const missing = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${randomUUID()}/first-response`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: 1,
+          channel: "portal_follow_up",
+          summary: "尝试为不存在的服务请求记录首次有效响应。",
+        },
+      );
+      expect(missing.status).toBe(404);
+      await expect(missing.json()).resolves.toMatchObject({
+        error: "service_request_not_found",
+      });
+
+      clock = new Date(accepted.sla.responseDueAt);
+      const exactDue = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: accepted.request.stateVersion,
+          channel: "portal_follow_up",
+          summary:
+            "恰在响应截止时刻完成有效联络，必须保留已达到百分之百的超时事实。",
+        },
+      );
+      expect(exactDue.status).toBe(200);
+      await expect(exactDue.json()).resolves.toMatchObject({
+        sla: { responseResult: "breached" },
+      });
+    } finally {
+      clock = originalClock;
+    }
+  });
+
+  it("调度只允许三个合法拒绝理由并保存明确拒绝事实", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[1].id,
+        symptoms: ["charging_stopped"],
+        description:
+          "客户报告设备无法充电，等待服务商核对是否属于有效售后事项。",
+        attachments: [],
+      },
+    );
+    const accepted = await acceptedResponse.json();
+    await switchIdentity(session, "dispatch");
+    const responseRecord = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        channel: "simulated_phone",
+        summary: "已联系客户并核对原请求内容，下一步进入正式分诊。",
+      },
+    );
+    const responded = await responseRecord.json();
+
+    const illegal = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "unavailable",
+        priority: "high",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: {
+          kind: "reject",
+          reasonCode: "no_contract",
+          reasonDetail: "当前设备没有有效服务合同。",
+        },
+      },
+    );
+    expect(illegal.status).toBe(422);
+    await expect(illegal.json()).resolves.toMatchObject({
+      error: "invalid_rejection_reason",
+    });
+
+    const valid = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "unavailable",
+        priority: "high",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: {
+          kind: "reject",
+          reasonCode: "no_meaningful_content",
+          reasonDetail:
+            "回访后确认原请求只有测试字符，没有可核对的设备售后现象。",
+        },
+      },
+    );
+    expect(valid.status).toBe(200);
+    const result = await valid.json();
+    expect(result).toMatchObject({
+      replayed: false,
+      request: {
+        id: accepted.request.id,
+        stateVersion: accepted.request.stateVersion + 2,
+        status: "rejected",
+        severity: "unavailable",
+        priority: "high",
+        acceptedAt: accepted.request.acceptedAt,
+      },
+      triageDecision: {
+        systemSeverity: "unavailable",
+        systemPriority: "high",
+        finalSeverity: "unavailable",
+        finalPriority: "high",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: "rejected",
+        rejectionReasonCode: "no_meaningful_content",
+        rejectionReasonDetail:
+          "回访后确认原请求只有测试字符，没有可核对的设备售后现象。",
+        decidedBy: { identityKey: "dispatch", displayName: "罗宁" },
+        immutable: true,
+      },
+      fulfillmentResult: {
+        type: "provider_rejected",
+        final: true,
+        reasonCode: "no_meaningful_content",
+      },
+      customerConfirmation: { result: "not_applicable" },
+      sla: {
+        startedAt: accepted.sla.startedAt,
+        responseStartedAt: accepted.sla.responseStartedAt,
+        restorationStartedAt: accepted.sla.restorationStartedAt,
+        restorationResult: "cancelled",
+      },
+    });
+
+    const stored = await fixture.adminPool.query<{
+      decisions: string;
+      reason_code: string;
+      reason_detail: string;
+    }>(
+      `select
+         count(*) over ()::text as decisions,
+         decision.rejection_reason_code as reason_code,
+         decision.rejection_reason_detail as reason_detail
+       from app.service_request_triage_decisions decision
+       where decision.sandbox_id = $1 and decision.request_id = $2`,
+      [session.sandboxId, accepted.request.id],
+    );
+    expect(stored.rows[0]).toEqual({
+      decisions: "1",
+      reason_code: "no_meaningful_content",
+      reason_detail: "回访后确认原请求只有测试字符，没有可核对的设备售后现象。",
+    });
+
+    await switchIdentity(session, "customer_operator");
+    const reloadedWorkspace = await readWorkspace(session);
+    expect(
+      reloadedWorkspace.devices.find(
+        (device: { id: string }) => device.id === workspace.devices[1].id,
+      ),
+    ).toMatchObject({
+      activeRequest: null,
+      latestRequest: {
+        id: accepted.request.id,
+        status: "rejected",
+      },
+    });
+    const customerDetailResponse = await fetch(
+      `${apiServer.baseUrl}/api/service-requests/${accepted.request.id}`,
+      { headers: { cookie: session.cookie } },
+    );
+    expect(customerDetailResponse.status).toBe(200);
+    await expect(customerDetailResponse.json()).resolves.toMatchObject({
+      request: { status: "rejected" },
+      fulfillmentResult: {
+        type: "provider_rejected",
+        final: true,
+        reasonCode: "no_meaningful_content",
+        reasonDetail:
+          "回访后确认原请求只有测试字符，没有可核对的设备售后现象。",
+      },
+      customerConfirmation: { result: "not_applicable" },
+    });
+  });
+
+  it("合法拒绝保留已达恢复截止的超时事实，无恢复目标不造结果", async () => {
+    const originalClock = clock;
+    try {
+      const deadlineSession = await createSession();
+      await switchIdentity(deadlineSession, "customer_admin");
+      const deadlineWorkspace = await readWorkspace(deadlineSession);
+      const deadlineAcceptedResponse = await jsonCommand(
+        deadlineSession,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: deadlineWorkspace.devices[0].id,
+          symptoms: ["charging_stopped"],
+          description: "设备完全无法充电，等待调度核对请求事实与恢复时限。",
+          attachments: [],
+        },
+      );
+      const deadlineAccepted = await deadlineAcceptedResponse.json();
+      await switchIdentity(deadlineSession, "dispatch");
+      const deadlineFirstResponse = await jsonCommand(
+        deadlineSession,
+        `/api/dispatch/service-requests/${deadlineAccepted.request.id}/first-response`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: deadlineAccepted.request.stateVersion,
+          channel: "portal_follow_up",
+          summary: "已联系客户核对请求内容，确认当前没有可验证的售后故障事实。",
+        },
+      );
+      const deadlineResponded = await deadlineFirstResponse.json();
+      clock = new Date(deadlineAccepted.sla.restorationDueAt);
+      const rejectedAtDeadline = await jsonCommand(
+        deadlineSession,
+        `/api/dispatch/service-requests/${deadlineAccepted.request.id}/triage`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: deadlineResponded.request.stateVersion,
+          severity: "unavailable",
+          priority: "high",
+          severityOverrideReason: null,
+          priorityOverrideReason: null,
+          decision: {
+            kind: "reject",
+            reasonCode: "no_meaningful_content",
+            reasonDetail: "回访核对后确认原请求没有可验证的设备售后现象。",
+          },
+        },
+      );
+      expect(rejectedAtDeadline.status).toBe(200);
+      await expect(rejectedAtDeadline.json()).resolves.toMatchObject({
+        sla: {
+          restorationStoppedAt: deadlineAccepted.sla.restorationDueAt,
+          restorationResult: "breached",
+        },
+      });
+    } finally {
+      clock = originalClock;
+    }
+
+    const consultationSession = await createSession();
+    await switchIdentity(consultationSession, "customer_operator");
+    const consultationWorkspace = await readWorkspace(consultationSession);
+    const consultationAcceptedResponse = await jsonCommand(
+      consultationSession,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: consultationWorkspace.devices[0].id,
+        symptoms: ["other"],
+        description: "仅包含无法识别的测试文字，没有可核对的设备售后现象。",
+        attachments: [],
+      },
+    );
+    const consultationAccepted = await consultationAcceptedResponse.json();
+    expect(consultationAccepted.sla).toMatchObject({
+      restorationStartedAt: null,
+      restorationDueAt: null,
+    });
+    await switchIdentity(consultationSession, "dispatch");
+    const consultationFirstResponse = await jsonCommand(
+      consultationSession,
+      `/api/dispatch/service-requests/${consultationAccepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: consultationAccepted.request.stateVersion,
+        channel: "simulated_phone",
+        summary: "已联系报告人核对内容，确认没有可继续处理的售后事实。",
+      },
+    );
+    const consultationResponded = await consultationFirstResponse.json();
+    const consultationRejected = await jsonCommand(
+      consultationSession,
+      `/api/dispatch/service-requests/${consultationAccepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: consultationResponded.request.stateVersion,
+        severity: "consultation",
+        priority: "low",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: {
+          kind: "reject",
+          reasonCode: "no_meaningful_content",
+          reasonDetail: "回访确认请求只有测试文字，没有可核对的设备售后现象。",
+        },
+      },
+    );
+    expect(consultationRejected.status).toBe(200);
+    await expect(consultationRejected.json()).resolves.toMatchObject({
+      sla: {
+        restorationStartedAt: null,
+        restorationDueAt: null,
+        restorationStoppedAt: null,
+        restorationResult: null,
+      },
+    });
+  });
+
+  it("安全危险不可降级或远程，并沿既有唯一紧急工单继续", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[2].id,
+        symptoms: ["burning_smell", "charging_stopped"],
+        description: "设备出现焦味并停止充电，客户已停止使用并远离设备。",
+        attachments: [],
+      },
+    );
+    const accepted = await acceptedResponse.json();
+    const emergencyWorkOrderId = accepted.workOrder.id;
+    await switchIdentity(session, "dispatch");
+    const firstResponse = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        channel: "simulated_phone",
+        summary: "已确认客户保持停止使用并远离设备，安全状态继续有效。",
+      },
+    );
+    const responded = await firstResponse.json();
+
+    const downgrade = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "unavailable",
+        priority: "high",
+        severityOverrideReason: "现场工程师资源不足，尝试降低严重度。",
+        priorityOverrideReason: "当前备件库存不足，尝试降低优先级。",
+        decision: { kind: "onsite" },
+      },
+    );
+    expect(downgrade.status).toBe(422);
+    await expect(downgrade.json()).resolves.toMatchObject({
+      error: "safety_downgrade_forbidden",
+    });
+
+    const remote = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "safety_hazard",
+        priority: "emergency",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "remote" },
+      },
+    );
+    expect(remote.status).toBe(422);
+    await expect(remote.json()).resolves.toMatchObject({
+      error: "invalid_fulfillment_path",
+    });
+
+    const stale = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        severity: "safety_hazard",
+        priority: "emergency",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "onsite" },
+      },
+    );
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      error: "service_request_changed",
+    });
+
+    const onsite = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "safety_hazard",
+        priority: "emergency",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "onsite" },
+      },
+    );
+    expect(onsite.status).toBe(200);
+    const result = await onsite.json();
+    expect(result).toMatchObject({
+      request: {
+        status: "in_progress",
+        severity: "safety_hazard",
+        priority: "emergency",
+        acceptedAt: accepted.request.acceptedAt,
+      },
+      device: { status: "inactive_pending_inspection" },
+      workOrder: {
+        id: emergencyWorkOrderId,
+        emergency: true,
+        status: "pending_dispatch",
+      },
+      triageDecision: {
+        decision: "onsite",
+        workOrderId: emergencyWorkOrderId,
+      },
+      sla: {
+        startedAt: accepted.sla.startedAt,
+        responseStartedAt: accepted.sla.responseStartedAt,
+        restorationStartedAt: accepted.sla.restorationStartedAt,
+        restorationStoppedAt: null,
+      },
+    });
+
+    const count = await fixture.adminPool.query<{ work_orders: string }>(
+      `select count(*) as work_orders
+       from app.service_work_orders
+       where sandbox_id = $1 and request_id = $2`,
+      [session.sandboxId, accepted.request.id],
+    );
+    expect(count.rows[0].work_orders).toBe("1");
+
+    await switchIdentity(session, "customer_admin");
+    const forbidden = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: result.request.stateVersion,
+        severity: "safety_hazard",
+        priority: "emergency",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "onsite" },
+      },
+    );
+    expect(forbidden.status).toBe(403);
+    await expect(forbidden.json()).resolves.toMatchObject({
+      error: "action_forbidden",
+    });
+  });
+
+  it("调度队列按安全与 SLA 风险排序，筛选计数来自同一真实队列", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+
+    const ordinaryResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[0].id,
+        symptoms: ["charging_stopped"],
+        description: "设备无法启动充电，客户经营受到影响并等待调度处理。",
+        attachments: [],
+      },
+    );
+    const ordinary = await ordinaryResponse.json();
+    const safetyResponse = await jsonCommand(session, "/api/service-requests", {
+      idempotencyKey: randomUUID(),
+      deviceId: workspace.devices[1].id,
+      symptoms: ["burning_smell", "charging_stopped"],
+      description: "设备出现明显焦味，客户已经停用设备并远离现场。",
+      attachments: [],
+    });
+    const safety = await safetyResponse.json();
+    const originalClock = clock;
+    try {
+      clock = new Date(Date.parse(ordinary.sla.responseDueAt) + 60_000);
+
+      await switchIdentity(session, "dispatch");
+      const lateFirstResponse = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${ordinary.request.id}/first-response`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: ordinary.request.stateVersion,
+          channel: "portal_follow_up",
+          summary:
+            "已完成迟到回访并确认客户现象，响应超时事实必须继续进入风险队列。",
+        },
+      );
+      expect(lateFirstResponse.status).toBe(200);
+      await expect(lateFirstResponse.json()).resolves.toMatchObject({
+        sla: { responseResult: "breached" },
+      });
+      const allResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests?filter=all`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(allResponse.status).toBe(200);
+      const all = await allResponse.json();
+      expect(all).toMatchObject({
+        filter: "all",
+        identity: { identityKey: "dispatch", displayName: "罗宁" },
+        counts: {
+          all: 2,
+          safety: 1,
+          slaRisk: 2,
+          businessBlocked: 2,
+        },
+      });
+      expect(all.items).toHaveLength(all.counts.all);
+      expect(
+        all.items.map((item: { request: { id: string } }) => item.request.id),
+      ).toEqual([safety.request.id, ordinary.request.id]);
+      expect(all.items[0]).toMatchObject({
+        request: {
+          severity: "safety_hazard",
+          priority: "emergency",
+        },
+        businessBlockage: "safety_stop",
+        allowedActions: {
+          recordFirstResponse: true,
+          triage: false,
+        },
+      });
+      expect(all.items[1]).toMatchObject({
+        sla: { responseRisk: "breached", highestRisk: "breached" },
+        businessBlockage: "full_service_blocked",
+        allowedActions: {
+          recordFirstResponse: false,
+          triage: true,
+        },
+      });
+
+      const riskResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests?filter=sla_risk`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(riskResponse.status).toBe(200);
+      const risk = await riskResponse.json();
+      expect(risk.filter).toBe("sla_risk");
+      expect(risk.items).toHaveLength(risk.counts.slaRisk);
+      expect(risk.items).toHaveLength(2);
+      expect(risk.items[0].request.id).toBe(safety.request.id);
+      expect(risk.items[1].request.id).toBe(ordinary.request.id);
+    } finally {
+      clock = originalClock;
+    }
+    const forbiddenSession = await createSession();
+    await switchIdentity(forbiddenSession, "customer_operator");
+    const forbidden = await fetch(
+      `${apiServer.baseUrl}/api/dispatch/service-requests?filter=all`,
+      { headers: { cookie: forbiddenSession.cookie } },
+    );
+    expect(forbidden.status).toBe(403);
+  });
+
+  it("SLA 75% 风险只按服务日历消耗计算", async () => {
+    const originalClock = clock;
+    clock = new Date("2026-08-11T09:00:00.000Z");
+    try {
+      const session = await createSession();
+      await switchIdentity(session, "customer_operator");
+      const workspace = await readWorkspace(session);
+      const device = workspace.devices[2];
+      await fixture.adminPool.query(
+        `delete from app.service_contract_device_coverages
+         where sandbox_id = $1 and device_id = $2`,
+        [session.sandboxId, device.id],
+      );
+
+      const acceptedResponse = await jsonCommand(
+        session,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: device.id,
+          symptoms: ["charging_stopped"],
+          description:
+            "临近服务时段结束时设备停止充电，等待调度按服务日历处理。",
+          attachments: [],
+        },
+      );
+      expect(acceptedResponse.status).toBe(201);
+      const accepted = await acceptedResponse.json();
+      expect(accepted.entitlementSnapshot.serviceCalendarVersion).toBe(
+        "standard-v1",
+      );
+
+      await switchIdentity(session, "dispatch");
+      clock = new Date("2026-08-12T00:00:00.000Z");
+      const beforeOpeningResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests?filter=all`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(beforeOpeningResponse.status).toBe(200);
+      const beforeOpening = await beforeOpeningResponse.json();
+      expect(beforeOpening.items[0]).toMatchObject({
+        request: { id: accepted.request.id },
+        sla: { responseRisk: "on_track" },
+      });
+
+      clock = new Date("2026-08-12T03:00:00.000Z");
+      const atThresholdResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests?filter=sla_risk`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(atThresholdResponse.status).toBe(200);
+      const atThreshold = await atThresholdResponse.json();
+      expect(atThreshold.items[0]).toMatchObject({
+        request: { id: accepted.request.id },
+        sla: { responseRisk: "at_risk" },
+      });
+    } finally {
+      clock = originalClock;
+    }
+  });
+
+  it("安全响应在精确 75% 秒级边界进入风险队列", async () => {
+    const originalClock = clock;
+    try {
+      const session = await createSession();
+      await switchIdentity(session, "customer_admin");
+      const workspace = await readWorkspace(session);
+      const acceptedResponse = await jsonCommand(
+        session,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: workspace.devices[2].id,
+          symptoms: ["burning_smell", "charging_stopped"],
+          description: "设备出现焦味并停止充电，客户已经停用设备并远离现场。",
+          attachments: [],
+        },
+      );
+      const accepted = await acceptedResponse.json();
+      await switchIdentity(session, "dispatch");
+
+      clock = new Date(Date.parse(accepted.request.acceptedAt) + 674_999);
+      const beforeResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests?filter=all`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(beforeResponse.status).toBe(200);
+      const before = await beforeResponse.json();
+      expect(before.items[0]).toMatchObject({
+        request: { id: accepted.request.id },
+        sla: { responseRisk: "on_track" },
+      });
+
+      clock = new Date(Date.parse(accepted.request.acceptedAt) + 675_000);
+      const exactResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests?filter=sla_risk`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(exactResponse.status).toBe(200);
+      const exact = await exactResponse.json();
+      expect(exact.items[0]).toMatchObject({
+        request: { id: accepted.request.id },
+        sla: { responseRisk: "at_risk" },
+      });
+    } finally {
+      clock = originalClock;
+    }
+  });
+
+  it("无合同请求继续受理，非安全覆盖需写原因并可进入远程路径", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_operator");
+    const workspace = await readWorkspace(session);
+    const device = workspace.devices[2];
+    await fixture.adminPool.query(
+      `delete from app.service_contract_device_coverages
+       where sandbox_id = $1 and device_id = $2`,
+      [session.sandboxId, device.id],
+    );
+
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: device.id,
+        symptoms: ["charging_stopped"],
+        description: "设备暂时不能充电，但客户仍需要服务商完成诊断与处理。",
+        attachments: [],
+      },
+    );
+    expect(acceptedResponse.status).toBe(201);
+    const accepted = await acceptedResponse.json();
+    expect(accepted.entitlementSnapshot).toMatchObject({
+      serviceLevel: "standard",
+      contractId: null,
+      contractVersionNumber: null,
+    });
+
+    await switchIdentity(session, "dispatch");
+    const firstResponse = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        channel: "portal_follow_up",
+        summary: "已通过门户回访客户，确认设备现象和当前可用替代方案。",
+      },
+    );
+    const responded = await firstResponse.json();
+    const missingReasons = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "degraded",
+        priority: "normal",
+        severityOverrideReason: null,
+        priorityOverrideReason: null,
+        decision: { kind: "remote" },
+      },
+    );
+    expect(missingReasons.status).toBe(422);
+    await expect(missingReasons.json()).resolves.toMatchObject({
+      error: "override_reason_required",
+    });
+
+    const unsafeUpgrade = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "safety_hazard",
+        priority: "emergency",
+        severityOverrideReason:
+          "调度人工发现安全风险，但该命令不能绕过安全停用与紧急建单流程。",
+        priorityOverrideReason:
+          "安全危险需要进入专用安全升级流程后才能使用紧急优先级。",
+        decision: { kind: "remote" },
+      },
+    );
+    expect(unsafeUpgrade.status).toBe(422);
+    await expect(unsafeUpgrade.json()).resolves.toMatchObject({
+      error: "invalid_service_request",
+    });
+
+    const remote = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: responded.request.stateVersion,
+        severity: "degraded",
+        priority: "normal",
+        severityOverrideReason:
+          "回访确认设备仍可间歇充电，影响程度由完全不可用调整为降级。",
+        priorityOverrideReason:
+          "客户现场有可用替代设备，处理优先级按实际业务影响调整。",
+        decision: { kind: "remote" },
+      },
+    );
+    expect(remote.status).toBe(200);
+    await expect(remote.json()).resolves.toMatchObject({
+      request: {
+        status: "in_progress",
+        severity: "degraded",
+        priority: "normal",
+        acceptedAt: accepted.request.acceptedAt,
+      },
+      entitlementSnapshot: { serviceLevel: "standard", contractId: null },
+      triageDecision: {
+        systemSeverity: "unavailable",
+        systemPriority: "high",
+        finalSeverity: "degraded",
+        finalPriority: "normal",
+        severityOverrideReason:
+          "回访确认设备仍可间歇充电，影响程度由完全不可用调整为降级。",
+        priorityOverrideReason:
+          "客户现场有可用替代设备，处理优先级按实际业务影响调整。",
+        decision: "remote",
+        workOrderId: null,
+      },
+      workOrder: null,
+      sla: {
+        startedAt: accepted.sla.startedAt,
+        responseStartedAt: accepted.sla.responseStartedAt,
+        restorationStartedAt: accepted.sla.restorationStartedAt,
+      },
+    });
+  });
+
+  it("远程或普通现场分诊后升级安全会取代当前路径并保持唯一紧急工单", async () => {
+    for (const decision of ["remote", "onsite"] as const) {
+      const session = await createSession();
+      await switchIdentity(session, "customer_admin");
+      const workspace = await readWorkspace(session);
+      const acceptedResponse = await jsonCommand(
+        session,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: workspace.devices[1].id,
+          symptoms: ["intermittent_charging"],
+          description: "设备充电过程偶发中断，当前没有观察到安全危险症状。",
+          attachments: [],
+        },
+      );
+      const accepted = await acceptedResponse.json();
+      await switchIdentity(session, "dispatch");
+      const firstResponse = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: accepted.request.stateVersion,
+          channel: "portal_follow_up",
+          summary: "已联系客户核对充电中断现象，当前没有收到安全危险报告。",
+        },
+      );
+      const responded = await firstResponse.json();
+      const triageResponse = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: responded.request.stateVersion,
+          severity: accepted.request.severity,
+          priority: accepted.request.priority,
+          severityOverrideReason: null,
+          priorityOverrideReason: null,
+          decision: { kind: decision },
+        },
+      );
+      expect(triageResponse.status).toBe(200);
+      const triaged = await triageResponse.json();
+      const originalWorkOrderId = triaged.workOrder?.id ?? null;
+
+      await switchIdentity(session, "customer_admin");
+      const escalationResponse = await jsonCommand(
+        session,
+        `/api/service-requests/${accepted.request.id}/supplements`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: triaged.request.stateVersion,
+          symptoms: ["burning_smell"],
+          description: "再次尝试时闻到明显焦味，已立即停用设备并让人员远离。",
+          attachments: [],
+        },
+      );
+      expect(escalationResponse.status).toBe(200);
+      const escalated = await escalationResponse.json();
+      expect(escalated).toMatchObject({
+        request: { severity: "safety_hazard", priority: "emergency" },
+        workOrder: { emergency: true },
+      });
+      if (decision === "onsite") {
+        expect(escalated.workOrder.id).toBe(originalWorkOrderId);
+      }
+
+      await switchIdentity(session, "dispatch");
+      const dispatchDetailResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests/${accepted.request.id}`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(dispatchDetailResponse.status).toBe(200);
+      const dispatchDetail = await dispatchDetailResponse.json();
+      expect(dispatchDetail).toMatchObject({
+        systemAssessment: {
+          severity: "safety_hazard",
+          priority: "emergency",
+        },
+        triageDecision: { decision },
+        triageSupersession: {
+          triageDecisionId: triaged.triageDecision.id,
+          reason: "safety_escalation",
+          requiredDecision: "onsite",
+          immutable: true,
+        },
+        workOrder: { emergency: true },
+      });
+
+      const evidence = await fixture.adminPool.query<{
+        decisions: string;
+        supersessions: string;
+        work_orders: string;
+        work_order_emergency: boolean;
+        event_keys: string[];
+        audit_snapshot: Record<string, unknown>;
+      }>(
+        `select
+           (select count(*) from app.service_request_triage_decisions
+            where sandbox_id = $1 and request_id = $2)::text as decisions,
+           (select count(*) from app.service_request_triage_supersessions
+            where sandbox_id = $1 and request_id = $2)::text as supersessions,
+           (select count(*) from app.service_work_orders
+            where sandbox_id = $1 and request_id = $2)::text as work_orders,
+           (select emergency from app.service_work_orders
+            where sandbox_id = $1 and request_id = $2) as work_order_emergency,
+           (select array_agg(event_key order by occurred_at, id)
+            from app.service_request_timeline_events
+            where sandbox_id = $1 and request_id = $2
+              and event_key in (
+                'triage-superseded-by-safety',
+                'emergency-work-order-created',
+                'work-order-escalated-to-emergency'
+              )) as event_keys,
+           (select after_snapshot from app.service_request_audit_events
+            where sandbox_id = $1 and request_id = $2
+              and action_key = 'supplement'
+            order by occurred_at desc limit 1) as audit_snapshot`,
+        [session.sandboxId, accepted.request.id],
+      );
+      expect(evidence.rows[0]).toMatchObject({
+        decisions: "1",
+        supersessions: "1",
+        work_orders: "1",
+        work_order_emergency: true,
+        audit_snapshot: {
+          supersededTriageDecisionId: triaged.triageDecision.id,
+          requiredDecision: "onsite",
+          workOrderEmergency: true,
+        },
+      });
+      expect(evidence.rows[0].event_keys).toContain(
+        "triage-superseded-by-safety",
+      );
+      expect(evidence.rows[0].event_keys).toContain(
+        decision === "onsite"
+          ? "work-order-escalated-to-emergency"
+          : "emergency-work-order-created",
+      );
+    }
+  });
+
+  it("历史普通补报后通过再次提交升级安全会使用本次命令时间取代分诊", async () => {
+    const originalClock = clock;
+    try {
+      const session = await createSession();
+      await switchIdentity(session, "customer_admin");
+      const workspace = await readWorkspace(session);
+      const device = workspace.devices[1];
+      const acceptedResponse = await jsonCommand(
+        session,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: device.id,
+          symptoms: ["intermittent_charging"],
+          description: "设备充电偶发中断，当前没有安全危险症状。",
+          attachments: [],
+        },
+      );
+      const accepted = await acceptedResponse.json();
+
+      clock = new Date(originalClock.getTime() + 60_000);
+      const ordinarySupplementResponse = await jsonCommand(
+        session,
+        `/api/service-requests/${accepted.request.id}/supplements`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: accepted.request.stateVersion,
+          symptoms: ["other"],
+          description: "补充现场网络正常，充电中断仍会偶发出现。",
+          attachments: [],
+        },
+      );
+      const supplemented = await ordinarySupplementResponse.json();
+
+      clock = new Date(originalClock.getTime() + 120_000);
+      await switchIdentity(session, "dispatch");
+      const firstResponse = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: supplemented.request.stateVersion,
+          channel: "portal_follow_up",
+          summary: "已联系客户核对间歇中断现象，暂未收到安全危险报告。",
+        },
+      );
+      const responded = await firstResponse.json();
+
+      clock = new Date(originalClock.getTime() + 180_000);
+      const triageResponse = await jsonCommand(
+        session,
+        `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+        {
+          idempotencyKey: randomUUID(),
+          expectedVersion: responded.request.stateVersion,
+          severity: responded.request.severity,
+          priority: responded.request.priority,
+          severityOverrideReason: null,
+          priorityOverrideReason: null,
+          decision: { kind: "remote" },
+        },
+      );
+      const triaged = await triageResponse.json();
+
+      clock = new Date(originalClock.getTime() + 240_000);
+      await switchIdentity(session, "customer_admin");
+      const escalationResponse = await jsonCommand(
+        session,
+        "/api/service-requests",
+        {
+          idempotencyKey: randomUUID(),
+          deviceId: device.id,
+          symptoms: ["burning_smell"],
+          description: "刚才再次尝试时闻到明显焦味，已停用设备并远离。",
+          attachments: [],
+        },
+      );
+      expect(escalationResponse.status).toBe(200);
+      const escalated = await escalationResponse.json();
+      expect(escalated).toMatchObject({
+        existingActiveRequest: true,
+        request: { id: accepted.request.id, severity: "safety_hazard" },
+      });
+
+      await switchIdentity(session, "dispatch");
+      const detailResponse = await fetch(
+        `${apiServer.baseUrl}/api/dispatch/service-requests/${accepted.request.id}`,
+        { headers: { cookie: session.cookie } },
+      );
+      expect(detailResponse.status).toBe(200);
+      const detail = await detailResponse.json();
+      expect(detail.triageSupersession.supersededAt).toBe(clock.toISOString());
+      expect(detail.triageSupersession.supersededAt).toBe(
+        escalated.completedAt,
+      );
+      expect(
+        Date.parse(detail.triageSupersession.supersededAt),
+      ).toBeGreaterThan(Date.parse(triaged.triageDecision.decidedAt));
+    } finally {
+      clock = originalClock;
+    }
+  });
+
+  it("普通现场分诊并发时原子创建最多一张工单并支持幂等重放", async () => {
+    const session = await createSession();
+    await switchIdentity(session, "customer_admin");
+    const workspace = await readWorkspace(session);
+    const acceptedResponse = await jsonCommand(
+      session,
+      "/api/service-requests",
+      {
+        idempotencyKey: randomUUID(),
+        deviceId: workspace.devices[3].id,
+        symptoms: ["visible_damage", "charging_stopped"],
+        description: "枪头外壳可见破损且无法充电，需要安排现场检查。",
+        attachments: [],
+      },
+    );
+    const accepted = await acceptedResponse.json();
+    await switchIdentity(session, "dispatch");
+    const firstResponse = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/first-response`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.request.stateVersion,
+        channel: "simulated_phone",
+        summary: "已电话核对破损位置并要求客户在现场检查前停止使用设备。",
+      },
+    );
+    const responded = await firstResponse.json();
+    const keys = [randomUUID(), randomUUID()];
+    const body = {
+      expectedVersion: responded.request.stateVersion,
+      severity: responded.request.severity,
+      priority: responded.request.priority,
+      severityOverrideReason: null,
+      priorityOverrideReason: null,
+      decision: { kind: "onsite" },
+    };
+    const attempts = await Promise.all(
+      keys.map((idempotencyKey) =>
+        jsonCommand(
+          session,
+          `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+          { idempotencyKey, ...body },
+        ),
+      ),
+    );
+    expect(attempts.map((response) => response.status).sort()).toEqual([
+      200, 409,
+    ]);
+    const winningIndex = attempts.findIndex(
+      (response) => response.status === 200,
+    );
+    const winner = await attempts[winningIndex].json();
+    expect(winner).toMatchObject({
+      replayed: false,
+      request: { status: "in_progress" },
+      triageDecision: {
+        decision: "onsite",
+        workOrderId: winner.workOrder.id,
+      },
+      workOrder: { emergency: false, status: "pending_dispatch" },
+    });
+    const replay = await jsonCommand(
+      session,
+      `/api/dispatch/service-requests/${accepted.request.id}/triage`,
+      { idempotencyKey: keys[winningIndex], ...body },
+    );
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({
+      replayed: true,
+      workOrder: { id: winner.workOrder.id },
+    });
+    const count = await fixture.adminPool.query<{ work_orders: string }>(
+      `select count(*) as work_orders
+       from app.service_work_orders
+       where sandbox_id = $1 and request_id = $2`,
+      [session.sandboxId, accepted.request.id],
+    );
+    expect(count.rows[0].work_orders).toBe("1");
   });
 
   it("提交函数返回会话失效码时映射为沙箱不存在而非 503", () => {

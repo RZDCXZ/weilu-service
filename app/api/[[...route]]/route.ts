@@ -113,6 +113,14 @@ const lazyStore: SandboxStore = {
     databaseStore().addServiceRequestSupplement(input),
   requestServiceRequestCancellation: (input) =>
     databaseStore().requestServiceRequestCancellation(input),
+  getDispatchServiceRequest: (input) =>
+    databaseStore().getDispatchServiceRequest(input),
+  listDispatchTriageQueue: (input) =>
+    databaseStore().listDispatchTriageQueue(input),
+  recordDispatchServiceRequestFirstResponse: (input) =>
+    databaseStore().recordDispatchServiceRequestFirstResponse(input),
+  decideDispatchServiceRequestTriage: (input) =>
+    databaseStore().decideDispatchServiceRequestTriage(input),
   executeServiceContractCommand: (input) =>
     databaseStore().executeServiceContractCommand(input),
   getInstallationProject: (input) =>

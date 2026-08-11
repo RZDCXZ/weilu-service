@@ -26,8 +26,10 @@ import {
   formatServiceMinutes,
   formatServiceRequestDate,
   includesSafetySymptom,
+  isManageableServiceRequestStatus,
   readServiceRequest,
   readServiceRequestWorkspace,
+  selectServiceRequestDetailId,
   serviceRequestCommandIdempotencyKey,
   serviceRequestFilesToAttachments,
   serviceRequestSymptomOptions,
@@ -66,8 +68,18 @@ function requestStatusLabel(status: string) {
     waiting_acceptance: "待客户确认",
     cancellation_pending: "取消处理中",
     cancelled: "已取消",
+    rejected: "服务商已拒绝",
   };
   return labels[status] ?? status;
+}
+
+function providerRejectionReasonLabel(code: string | undefined) {
+  const labels: Record<string, string> = {
+    invalid_customer_device_relationship: "客户设备关系无效",
+    not_charging_device_after_sales: "非充电设备售后事项",
+    no_meaningful_content: "明显无有效内容",
+  };
+  return code ? (labels[code] ?? "合法拒绝") : "合法拒绝";
 }
 
 function cancellationBlockerLabel(
@@ -249,18 +261,26 @@ export function ServiceRequestWorkspace({
   const selectedSite = workspace?.sites.find(
     (item) => item.id === selectedDevice?.siteId,
   );
-  const activeRequestId =
-    selectedDevice?.activeRequest?.id ??
-    workspace?.devices.find((item) => item.activeRequest)?.activeRequest?.id;
-  const isDetailLoading = detailLoading && Boolean(activeRequestId);
+  const detailRequestId = selectServiceRequestDetailId({
+    manageOnly: screenId === "WL-CUS06",
+    selectedActiveRequestId: selectedDevice?.activeRequest?.id,
+    selectedLatestRequestId: selectedDevice?.latestRequest?.id,
+    fallbackActiveRequestId: workspace?.devices.find(
+      (item) => item.activeRequest,
+    )?.activeRequest?.id,
+    fallbackLatestRequestId: workspace?.devices.find(
+      (item) => item.latestRequest,
+    )?.latestRequest?.id,
+  });
+  const isDetailLoading = detailLoading && Boolean(detailRequestId);
   const hasSafetySymptom = includesSafetySymptom(symptoms);
 
   useEffect(() => {
     if (!["WL-CUS05", "WL-CUS06"].includes(screenId) || detail || !workspace)
       return;
-    if (!activeRequestId) return;
+    if (!detailRequestId) return;
     let cancelled = false;
-    void readServiceRequest(activeRequestId)
+    void readServiceRequest(detailRequestId)
       .then((nextDetail) => {
         if (!cancelled) setDetail(nextDetail);
       })
@@ -280,7 +300,7 @@ export function ServiceRequestWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [activeRequestId, detail, screenId, workspace]);
+  }, [detail, detailRequestId, screenId, workspace]);
 
   const openDevice = (deviceId: string, target: CustomerServiceScreen) => {
     setSelectedDeviceId(deviceId);
@@ -602,11 +622,13 @@ export function ServiceRequestWorkspace({
                         </dd>
                       </div>
                       <div>
-                        <dt>进行中请求</dt>
+                        <dt>请求记录</dt>
                         <dd>
                           {device.activeRequest
                             ? `${device.activeRequest.reference} · ${requestStatusLabel(device.activeRequest.status)}`
-                            : "无"}
+                            : device.latestRequest
+                              ? `${device.latestRequest.reference} · ${requestStatusLabel(device.latestRequest.status)}`
+                              : "无"}
                         </dd>
                       </div>
                     </dl>
@@ -721,12 +743,16 @@ export function ServiceRequestWorkspace({
             <span>05</span>
             <small>进行中请求</small>
             <strong>
-              {selectedDevice.activeRequest?.reference ?? "当前无进行中请求"}
+              {selectedDevice.activeRequest?.reference ??
+                selectedDevice.latestRequest?.reference ??
+                "当前无请求记录"}
             </strong>
             <p>
               {selectedDevice.activeRequest
                 ? requestStatusLabel(selectedDevice.activeRequest.status)
-                : "可为这台设备提交新请求"}
+                : selectedDevice.latestRequest
+                  ? `最近请求 · ${requestStatusLabel(selectedDevice.latestRequest.status)}`
+                  : "可为这台设备提交新请求"}
             </p>
           </article>
         </section>
@@ -740,20 +766,34 @@ export function ServiceRequestWorkspace({
             </strong>
             <p>严重度与处理优先级由服务端依据事实判定，客户无需选择。</p>
           </div>
-          <Button
-            onClick={() => {
-              if (selectedDevice.activeRequest) {
-                setDetail(undefined);
-                setDetailLoading(true);
-                onNavigate("WL-CUS05");
-              } else {
-                onNavigate("WL-CUS04");
-              }
-            }}
-          >
-            {selectedDevice.activeRequest ? "查看原请求" : "提交服务请求"}
-            <ArrowRight size={18} aria-hidden />
-          </Button>
+          <div className="service-request-action-buttons">
+            {!selectedDevice.activeRequest && selectedDevice.latestRequest ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setDetail(undefined);
+                  setDetailLoading(true);
+                  onNavigate("WL-CUS05");
+                }}
+              >
+                查看最近请求
+              </Button>
+            ) : null}
+            <Button
+              onClick={() => {
+                if (selectedDevice.activeRequest) {
+                  setDetail(undefined);
+                  setDetailLoading(true);
+                  onNavigate("WL-CUS05");
+                } else {
+                  onNavigate("WL-CUS04");
+                }
+              }}
+            >
+              {selectedDevice.activeRequest ? "查看原请求" : "提交服务请求"}
+              <ArrowRight size={18} aria-hidden />
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -947,6 +987,32 @@ export function ServiceRequestWorkspace({
   }
 
   if (screenId === "WL-CUS06") {
+    if (detail && !isManageableServiceRequestStatus(detail.request.status)) {
+      return (
+        <div className="service-request-workspace service-request-workspace--manage">
+          <ScreenHeader
+            screenId="WL-CUS06"
+            eyebrow={`${workspace.identity.displayName} / 请求结果只读`}
+            title="该请求已结束"
+            description="服务商拒绝、取消或完成后的请求只保留事实与结果，不再接受补充或取消命令。"
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => onNavigate("WL-CUS05")}
+              >
+                <ArrowLeft size={17} aria-hidden /> 返回请求详情
+              </Button>
+            }
+          />
+          <section className="service-request-empty">
+            <ShieldCheck size={34} weight="duotone" aria-hidden />
+            <h2>这是只读的历史请求</h2>
+            <p>返回请求详情查看服务结果与客户时间线。</p>
+            <Button onClick={() => onNavigate("WL-CUS05")}>查看请求详情</Button>
+          </section>
+        </div>
+      );
+    }
     return (
       <div className="service-request-workspace service-request-workspace--manage">
         <ScreenHeader
@@ -1451,18 +1517,28 @@ export function ServiceRequestWorkspace({
               <strong>
                 {detail.fulfillmentResult?.type === "customer_cancelled"
                   ? "客户取消 · 最终"
-                  : detail.fulfillmentResult
-                    ? "已记录"
-                    : "待工程师记录"}
+                  : detail.fulfillmentResult?.type === "provider_rejected"
+                    ? `服务商拒绝 · ${providerRejectionReasonLabel(
+                        detail.fulfillmentResult.reasonCode,
+                      )}`
+                    : detail.fulfillmentResult
+                      ? "已记录"
+                      : "待工程师记录"}
               </strong>
-              <p>与工单状态独立</p>
+              <p>
+                {detail.fulfillmentResult?.type === "provider_rejected"
+                  ? detail.fulfillmentResult.reasonDetail
+                  : "与工单状态独立"}
+              </p>
             </article>
             <article>
               <span>05</span>
               <small>客户确认</small>
               <strong>
                 {detail.customerConfirmation?.result === "not_applicable"
-                  ? "取消后不适用"
+                  ? detail.fulfillmentResult?.type === "provider_rejected"
+                    ? "服务拒绝后不适用"
+                    : "取消后不适用"
                   : detail.customerConfirmation
                     ? "已确认"
                     : "尚未确认"}
@@ -1629,7 +1705,8 @@ export function ServiceRequestWorkspace({
             <Button variant="secondary" onClick={() => onNavigate("WL-CUS02")}>
               返回设备列表
             </Button>
-            {!detail.cancellation ? (
+            {!detail.cancellation &&
+            isManageableServiceRequestStatus(detail.request.status) ? (
               <Button
                 variant="secondary"
                 onClick={() => {

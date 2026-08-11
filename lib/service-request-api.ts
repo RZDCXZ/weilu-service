@@ -46,6 +46,35 @@ export function includesSafetySymptom(symptoms: ServiceRequestSymptom[]) {
   return symptoms.some((symptom) => safetySymptoms.has(symptom));
 }
 
+const manageableServiceRequestStatuses = new Set([
+  "submitted",
+  "triage",
+  "in_progress",
+  "waiting_acceptance",
+]);
+
+export function isManageableServiceRequestStatus(status: string) {
+  return manageableServiceRequestStatuses.has(status);
+}
+
+export function selectServiceRequestDetailId(input: {
+  manageOnly: boolean;
+  selectedActiveRequestId?: string;
+  selectedLatestRequestId?: string;
+  fallbackActiveRequestId?: string;
+  fallbackLatestRequestId?: string;
+}) {
+  if (input.manageOnly) {
+    return input.selectedActiveRequestId;
+  }
+  return (
+    input.selectedActiveRequestId ??
+    input.selectedLatestRequestId ??
+    input.fallbackActiveRequestId ??
+    input.fallbackLatestRequestId
+  );
+}
+
 export function serviceRequestCommandIdempotencyKey(
   keyRef: { current: string | undefined },
   fingerprintRef: { current: string | undefined },

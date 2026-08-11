@@ -1,3 +1,56 @@
+# Ticket 15 设计 QA
+
+- QA 日期：2026-08-11
+- 视觉方向：方案 1「现场账本」
+- 批准原型：`http://127.0.0.1:4175/#/app/WL-DSP04?role=dispatch`
+- 生产实现：`http://127.0.0.1:3015/sandbox/d4c4c3af-3834-51cf-b87f-8a544fa09574?screen=WL-DSP04`
+- 浏览器：Codex Desktop 内置浏览器，DPR 1
+- 数据与时间：fresh PostgreSQL、真实同源 API、服务端调度权限、数据库首次响应/分诊/工单唯一约束；客户、设备和联络内容均为沙箱合成资料
+
+## 对照目标与证据
+
+- source visual truth：`product-ui/visual-targets/option-1-field-ledger.png` 与可交互批准原型 WL-DSP01/WL-DSP04
+- 队列 same-input comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/compare-WL-DSP03-after-response-1440x1024.png`
+- 分诊详情同一“首次响应后、分诊前”状态 1440 comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/compare-WL-DSP04-after-response-1440x1024.png`
+- 分诊详情同一状态 1194 comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/compare-WL-DSP04-after-response-1194x834.png`
+- 分诊详情同一状态 962 comparison：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/compare-WL-DSP04-after-response-962x834.png`
+- 队列表格三视口实现证据：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP03-after-response-1440x1024.png`、`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP03-after-response-1194x834.png`、`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP03-after-response-962x834.png`
+- 1194 命令面板与焦点：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP04-command-1194x834.png`
+- 962 命令面板：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP04-command-962x834.png`
+- 1194/962 整页证据：`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP04-1194x834-full.png`、`.scratch/weilu-service-portfolio-rc/qa/ticket-15/impl-WL-DSP04-962x834-full.png`
+
+批准原型提供现场账本的版式、层级与职责基线；真实实现用同一个安全请求状态对照暖白画布、陶土主动作、红色安全边界、细线表格、五维状态、双 SLA 和右侧/下移命令面板。动态编号、真实计数和不可变事实文案以服务端结果为准，不做静态数据的伪像素匹配。
+
+| 状态                                                    |    CSS 视口 | 实现内容宽 | 核验结果                                                                                   |
+| ------------------------------------------------------- | ----------: | ---------: | ------------------------------------------------------------------------------------------ |
+| WL-DSP03 响应后真实队列、同源筛选计数与最高风险下一行动 | 1440 × 1024 |       1440 | 表头、风险、客户对象、系统判断、权益/阻塞和唯一行动同屏；安全行优先且红色只用于真实危险    |
+| WL-DSP03 同一队列窄桌面                                 |  1194 × 834 |       1194 | 队列表格 `clientWidth = scrollWidth = 916`；更新时间、计数与唯一动作完整可见               |
+| WL-DSP03 同一队列横向平板                               |   962 × 834 |        962 | 队列在 744 px 内容宽内转为紧凑账本；没有页面级或表格级横向溢出                             |
+| WL-DSP04 首次响应后、分诊前详情                         | 1440 × 1024 |       1425 | 详情与命令面板并列；客户症状、系统判断、权益和安全动作分区，不混写事实                     |
+| WL-DSP04 同一状态窄桌面                                 |  1194 × 834 |       1179 | 次要侧栏下移并保持两列；命令面板宽 568 px、只显示一个现场履约 radio 和一个主要按钮         |
+| WL-DSP04 同一状态横向平板                               |   962 × 834 |        947 | 五维状态转 2+2+1 账本；命令面板宽 731 px，完整保留安全锁定、路径和主动作；无页面级横向溢出 |
+
+## Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- 队列层级：WL-DSP01 与 WL-DSP03 的数字和行来自同一查询事实集，按安全、SLA 风险、处理优先级、业务阻塞和受理时间稳定排序；真实完成分诊后四个计数同步归零。
+- 详情分离：客户结构化症状和原话、系统推导严重度/优先级、受理时权益快照、响应/恢复 SLA 与已有安全动作各有明确标题，调度不会把客户观察改写成诊断。
+- 安全边界：焦味请求固定显示“停用待检，不代表远程断电”；响应后不渲染严重度或优先级选择，只保留沿既有紧急工单现场履约。
+- 命令层级：首次响应前只有“记录首次有效响应”；响应后只有一个履约主要动作。拒绝下拉仅包含三个合法理由，并持续提示无合同、过保、缺货和内部资源不足不是拒绝理由。
+- 视觉一致性：实现复用既有暖白、墨色、陶土、低圆角和账本分隔；图标全部来自 Phosphor，没有手写 SVG、CSS 图或占位资产。
+
+## 交互、状态与可访问性
+
+- 浏览器真实完成客户焦味报修 → 切换罗宁 → 首次有效响应 → 安全现场分诊；响应 SLA 从“进行中”变为“已达标停止”，恢复 SLA 起点和受理时间不变，分诊沿原紧急工单继续。
+- 首次响应后命令面板的 radio 数量为 1、严重度/优先级 combobox 数量为 0、正式动作数量为 1；1194 视口通过键盘聚焦“确认现场履约”并显示 3 px 蓝色焦点环。
+- WL-DSP04 在 1194 × 834 的 `scrollWidth = 1179 < innerWidth 1194`，962 × 834 的 `scrollWidth = 947 < innerWidth 962`；WL-DSP03 在 1194/962 的文档宽分别等于视口宽，队列表格自身 `scrollWidth = clientWidth`，均无页面级横向溢出。
+- 1440 × 1024、1194 × 834、962 × 834 主路径 console error 0、warning 0；正式命令成功后显示 `role="status"`，失败入口使用 `role="alert"` 并保留受控输入。
+- Prettier、ESLint、TypeScript、服务请求 37/37 集成测试、186/186 全量测试与 Next.js 生产构建通过；规格/意图和标准/合规双轴终审均为 clean。
+
+final result: passed
+
+---
+
 # Ticket 14 设计 QA
 
 - QA 日期：2026-08-11

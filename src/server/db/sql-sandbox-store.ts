@@ -16,6 +16,10 @@ import {
   customerPortalAccessFromResult,
   deactivatePortalMembershipStatement,
   deliverServiceRequestNotificationsStatement,
+  decideDispatchServiceRequestTriageStatement,
+  dispatchServiceRequestCommandFromResult,
+  dispatchServiceRequestDetailFromResult,
+  dispatchTriageQueueFromResult,
   customerDetailFromResult,
   customerListFromResult,
   dataCorrectionCommandFromResult,
@@ -29,6 +33,7 @@ import {
   executeLeadCommandStatement,
   executeServiceContractCommandStatement,
   getCustomerStatement,
+  getDispatchServiceRequestStatement,
   getServiceRequestStatement,
   getServiceRequestAttachmentStatement,
   getCustomerPortalAccessStatement,
@@ -46,6 +51,7 @@ import {
   leadDetailFromResult,
   leadListFromResult,
   listLeadsStatement,
+  listDispatchTriageQueueStatement,
   listServiceContractsStatement,
   listServiceRequestsStatement,
   listAssistedServiceRequestOptionsStatement,
@@ -64,6 +70,7 @@ import {
   portalMembershipCommandFromResult,
   provisionSandboxStatement,
   recordPortalInvitationAcceptanceDenialStatement,
+  recordDispatchServiceRequestFirstResponseStatement,
   requestServiceRequestCancellationStatement,
   resetSandboxStatement,
   recordCommandDenialStatement,
@@ -135,6 +142,13 @@ import {
   SandboxNotFoundError,
   SandboxRequestRetiredError,
   ServiceRequestAccessForbiddenError,
+  ServiceRequestFirstResponseExistsError,
+  ServiceRequestFirstResponseRequiredError,
+  ServiceRequestFulfillmentPathInvalidError,
+  ServiceRequestOverrideReasonRequiredError,
+  ServiceRequestRejectionReasonInvalidError,
+  ServiceRequestSafetyDowngradeForbiddenError,
+  ServiceRequestTriageStateInvalidError,
   ServiceRequestVersionMismatchError,
   SurveyAccessForbiddenError,
   SurveyIdempotencyMismatchError,
@@ -237,6 +251,42 @@ function translateDatabaseError(error: unknown): never {
   }
   if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_ACCESS_FORBIDDEN")) {
     throw new ServiceRequestAccessForbiddenError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_SERVICE_REQUEST_FIRST_RESPONSE_EXISTS")
+  ) {
+    throw new ServiceRequestFirstResponseExistsError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_SERVICE_REQUEST_FIRST_RESPONSE_REQUIRED")
+  ) {
+    throw new ServiceRequestFirstResponseRequiredError();
+  }
+  if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_TRIAGE_STATE_INVALID")) {
+    throw new ServiceRequestTriageStateInvalidError();
+  }
+  if (
+    errorChainIncludes(
+      error,
+      "WEILU_SERVICE_REQUEST_SAFETY_DOWNGRADE_FORBIDDEN",
+    )
+  ) {
+    throw new ServiceRequestSafetyDowngradeForbiddenError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_SERVICE_REQUEST_OVERRIDE_REASON_REQUIRED")
+  ) {
+    throw new ServiceRequestOverrideReasonRequiredError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_SERVICE_REQUEST_REJECTION_REASON_INVALID")
+  ) {
+    throw new ServiceRequestRejectionReasonInvalidError();
+  }
+  if (
+    errorChainIncludes(error, "WEILU_SERVICE_REQUEST_FULFILLMENT_PATH_INVALID")
+  ) {
+    throw new ServiceRequestFulfillmentPathInvalidError();
   }
   if (errorChainIncludes(error, "WEILU_SERVICE_REQUEST_VERSION_MISMATCH")) {
     throw new ServiceRequestVersionMismatchError();
@@ -621,6 +671,48 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return serviceRequestCommandFromResult(
           await execute(requestServiceRequestCancellationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getDispatchServiceRequest(input) {
+      try {
+        return dispatchServiceRequestDetailFromResult(
+          await execute(getDispatchServiceRequestStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async listDispatchTriageQueue(input) {
+      try {
+        return dispatchTriageQueueFromResult(
+          await execute(listDispatchTriageQueueStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async recordDispatchServiceRequestFirstResponse(input) {
+      try {
+        return dispatchServiceRequestCommandFromResult(
+          await execute(
+            recordDispatchServiceRequestFirstResponseStatement(input),
+          ),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async decideDispatchServiceRequestTriage(input) {
+      try {
+        return dispatchServiceRequestCommandFromResult(
+          await execute(decideDispatchServiceRequestTriageStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);
