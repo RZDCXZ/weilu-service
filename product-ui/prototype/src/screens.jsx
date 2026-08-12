@@ -363,18 +363,265 @@ function VisitScreen({ screen, actions }) {
 }
 
 function IsolationScreen({ screen, actions }) {
-  const [steps, setSteps] = useState([true, true, true, true]);
-  const labels = ["确认设备与周边环境安全", "断开上游交流输入电源", "上锁挂牌（LOTO）", "验证隔离并记录现场证据"];
-  const toggle = (index) => setSteps((values) => values.map((value, itemIndex) => itemIndex === index ? !value : value));
+  const [initialDraft] = useState(() => {
+    const complete = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("state") === "complete";
+    const defaults = {
+      steps: [complete, complete, complete, complete],
+      evidence: complete ? ["breaker", "loto"] : [],
+      method: "breaker",
+      methodDetail: "配电柜上游交流断路器已断开、上锁并挂牌。",
+      correcting: false,
+      correctionReason: "",
+      restored: false,
+    };
+    if (complete) return defaults;
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem("weilu-prototype-physical-isolation") ?? "null");
+      if (!saved || !Array.isArray(saved.steps) || saved.steps.length !== 4 || !saved.steps.every((value) => typeof value === "boolean")) return defaults;
+      const steps = saved.steps;
+      const evidence = steps[3] && Array.isArray(saved.evidence)
+        ? saved.evidence.filter((value) => value === "breaker" || value === "loto")
+        : [];
+      return {
+        steps,
+        evidence,
+        method: saved.method === "disconnect" ? "disconnect" : "breaker",
+        methodDetail: typeof saved.methodDetail === "string" && saved.methodDetail.trim() ? saved.methodDetail : defaults.methodDetail,
+        correcting: saved.correcting === true,
+        correctionReason: typeof saved.correctionReason === "string" ? saved.correctionReason : "",
+        restored: true,
+      };
+    } catch {
+      return defaults;
+    }
+  });
+  const [steps, setSteps] = useState(() => initialDraft.steps);
+  const [evidence, setEvidence] = useState(() => initialDraft.evidence);
+  const [online, setOnline] = useState(() => window.navigator.onLine);
+  const [draftNotice, setDraftNotice] = useState(() => initialDraft.restored ? "已恢复当前浏览器会话中的隔离草稿；尚未形成正式记录。" : "");
+  const [method, setMethod] = useState(() => initialDraft.method);
+  const [methodDetail, setMethodDetail] = useState(() => initialDraft.methodDetail);
+  const [submitted, setSubmitted] = useState(false);
+  const [correcting, setCorrecting] = useState(() => initialDraft.correcting);
+  const [correctionReason, setCorrectionReason] = useState(() => initialDraft.correctionReason);
+  const [recordVersion, setRecordVersion] = useState(1);
+  const [recordCorrectionReason, setRecordCorrectionReason] = useState("");
+  const labels = [
+    ["确认设备与周边环境安全", "核对设备、作业区与人员处于可执行隔离的现场条件。"],
+    ["断开上游交流输入电源", "记录现场断开动作，不把它表述为系统远程断电。"],
+    ["上锁挂牌（LOTO）", "锁具与挂牌留在现场，并随本次隔离事实一起记录。"],
+    ["验证隔离", "确认隔离状态后，下一步再选择现场证据。"],
+  ];
+  const evidenceOptions = [
+    ["breaker", "/assets/evidence/upstream-breaker-off.jpg", "合成现场证据：已断开的上游断路器", "上游断路器已断开"],
+    ["loto", "/assets/evidence/loto-lock-tag.jpg", "合成现场证据：上锁挂牌的隔离装置", "上锁挂牌（LOTO）"],
+  ];
+  useEffect(() => {
+    const update = () => setOnline(window.navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  const toggle = (index) => setSteps((values) => {
+    if (index > 0 && !values[index - 1]) return values;
+    if (values[3] && values[index]) setEvidence([]);
+    return values.map((value, itemIndex) => itemIndex > index && value ? false : itemIndex === index ? !value : value);
+  });
+  const toggleEvidence = (key) => {
+    if (!steps[3]) return;
+    setEvidence((items) => items.includes(key) ? items.filter((item) => item !== key) : [...items, key]);
+  };
+  const saveDraft = () => {
+    window.sessionStorage.setItem("weilu-prototype-physical-isolation", JSON.stringify({
+      steps,
+      evidence: steps[3] ? evidence : [],
+      method,
+      methodDetail,
+      correcting,
+      correctionReason,
+      savedAt: new Date().toISOString(),
+    }));
+    setDraftNotice(online ? "草稿已保存在当前浏览器会话；尚未形成正式隔离记录。" : "当前离线：草稿只保存在当前浏览器会话，尚未正式提交。");
+  };
+  const complete = steps.every(Boolean);
+  const evidenceSelectionAvailable = steps[3];
+  const methodLabel = method === "breaker" ? "配电柜上游断路器断开并上锁挂牌" : "现场隔离开关断开并上锁挂牌";
+  const canSubmit = complete && evidence.length > 0 && online && (!correcting || correctionReason.trim().length >= 5);
+  const openSubmitConfirmation = () => {
+    const isCorrection = correcting;
+    const reason = correctionReason.trim();
+    actions.openCommand({
+      title: isCorrection ? "提交物理隔离更正版本" : "提交物理隔离记录",
+      confirmLabel: isCorrection ? "确认提交更正版本" : "确认隔离已完成",
+      danger: true,
+      object: "VIS-20260809-008 · AC-CHG-3-101",
+      effects: ["设备继续保持停用待检", "隔离人、时间、方式与证据形成不可变记录", "不代表设备已远程断电或永久恢复"],
+      onConfirmed: () => {
+        window.sessionStorage.removeItem("weilu-prototype-physical-isolation");
+        if (isCorrection) {
+          setRecordVersion((version) => version + 1);
+          setRecordCorrectionReason(reason);
+        }
+        setSubmitted(true);
+        setCorrecting(false);
+        setCorrectionReason("");
+        setDraftNotice(isCorrection ? "已新增带原因的更正版本；原隔离事实仍然保留。" : "隔离事实已提交并锁定；原请求仍停用待检。");
+      },
+    });
+  };
+  const startCorrection = () => {
+    setCorrecting(true);
+    setSteps([true, true, true, true]);
+    setEvidence(["breaker", "loto"]);
+    setCorrectionReason("");
+    setDraftNotice("原隔离事实已锁定；请填写原因后追加更正版本。");
+  };
+  const cancelCorrection = () => {
+    window.sessionStorage.removeItem("weilu-prototype-physical-isolation");
+    setCorrecting(false);
+    setCorrectionReason("");
+    setDraftNotice("已保留原隔离事实，未创建更正版本。");
+  };
   return (
     <div className="screen-content mobile-focus isolation-screen">
-      <PageHeader screen={screen} eyebrow="步骤 3 / 4 · VIS-20260809-008" status={{ label: "安全危险", tone: "danger" }} />
-      <SafetyBanner>必须完成物理隔离；本系统不提供远程断电或远程控制。</SafetyBanner>
-      <section className="isolation-checklist"><span className="eyebrow">按顺序完成</span><h3>记录物理隔离</h3>{labels.map((label, index) => <button type="button" key={label} className={steps[index] ? "is-done" : ""} onClick={() => toggle(index)}><span>{steps[index] ? <Check size={16} weight="bold" /> : index + 1}</span><div><strong>{label}</strong><small>{steps[index] ? `已完成 · 10:${String(8 + index * 2).padStart(2, "0")}` : "待完成"}</small></div></button>)}</section>
-      <label className="field"><span>隔离方式与位置</span><select defaultValue="breaker"><option value="breaker">配电柜上游断路器断开并上锁挂牌</option><option value="disconnect">现场隔离开关断开并上锁</option></select></label>
-      <EvidenceGallery limit={2} selectable onOpen={actions.openEvidence} />
-      <div className="upload-boundary"><Paperclip size={20} /><span><strong>仅使用合成资料</strong><small>随本次动作提交后不可替换或删除，只能创建更正版本。</small></span></div>
-      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.showToast("草稿已保存在当前沙箱与浏览器会话。")}>保存草稿</Button><Button disabled={!steps.every(Boolean)} icon={ArrowRight} onClick={() => actions.openCommand({ title: "提交物理隔离记录", confirmLabel: "确认隔离已完成", danger: true, object: "VIS-20260809-008 · AC-CHG-3-101", effects: ["设备继续保持停用待检", "隔离人、时间、方式与证据形成不可变记录", "不代表设备已远程断电或永久恢复"], next: "WL-ENG09" })}>记录物理隔离</Button></div>
+      <PageHeader screen={screen} eyebrow="步骤 3 / 4 · VIS-20260809-008" status={{ label: submitted ? "已记录" : "安全危险", tone: submitted ? "success" : "danger" }} />
+      <SafetyBanner>停用待检，不代表远程断电。本页只记录到场后的物理隔离，不表示永久恢复或停止恢复 SLA。</SafetyBanner>
+      {submitted && !correcting ? (
+        <>
+          <section className="isolation-proto-record">
+            <header><span className="eyebrow">不可变现场事实 · V{recordVersion}</span><LockKey size={20} weight="duotone" /></header>
+            <h3>{recordVersion === 1 ? "首次物理隔离已记录" : `物理隔离更正版本 V${recordVersion}`}</h3>
+            <dl><div><dt>隔离人</dt><dd>陈川 · 工程师</dd></div><div><dt>现场确认</dt><dd>2026-08-09 10:12</dd></div><div><dt>方式</dt><dd>{methodLabel}</dd></div><div><dt>访问</dt><dd>VIS-20260809-008</dd></div></dl>
+            <p>{methodDetail}</p>
+            {recordCorrectionReason ? <p className="isolation-proto-record__correction">更正原因：{recordCorrectionReason}</p> : null}
+            <div className="isolation-proto-record__evidence">{evidenceOptions.map(([key, src, alt, label]) => <article key={key}><img src={src} alt={alt} /><span><strong>{label}</strong><small><LockKey size={13} /> 已锁定 · 仅内部</small></span></article>)}</div>
+          </section>
+          {draftNotice ? <p className="isolation-proto-draft" role="status">{draftNotice}</p> : null}
+          <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-ENG07")}>返回当前访问</Button><Button onClick={startCorrection}><ArrowClockwise size={18} />创建更正版本</Button></div>
+        </>
+      ) : (
+        <>
+          {correcting ? <section className="isolation-proto-correction"><div><span className="eyebrow">只追加，不覆盖</span><h3>为 V{recordVersion} 创建更正</h3><p>原隔离人、时间、方式和附件仍会保留；请说明补充或修正原因。</p></div><label className="field"><span>更正原因</span><textarea value={correctionReason} rows={3} onChange={(event) => setCorrectionReason(event.target.value)} placeholder="例如：补充现场隔离开关的位置说明。" /></label></section> : null}
+          <section className="isolation-checklist"><span className="eyebrow">{correcting ? "重新核对后说明" : "按顺序完成"}</span><h3>记录物理隔离</h3>{labels.map(([label, hint], index) => <button type="button" key={label} disabled={index > 0 && !steps[index - 1]} className={steps[index] ? "is-done" : ""} aria-pressed={steps[index]} onClick={() => toggle(index)}><span>{steps[index] ? <Check size={16} weight="bold" /> : index + 1}</span><div><strong>{label}</strong><small>{steps[index] ? "已在本机草稿中完成" : index > 0 && !steps[index - 1] ? "请先完成上一步" : hint}</small></div></button>)}</section>
+          <label className="field"><span>隔离方式与位置</span><select value={method} onChange={(event) => setMethod(event.target.value)}><option value="breaker">配电柜上游断路器断开并上锁挂牌</option><option value="disconnect">现场隔离开关断开并上锁挂牌</option></select><textarea value={methodDetail} rows={3} onChange={(event) => setMethodDetail(event.target.value)} /></label>
+          <section className="isolation-proto-evidence"><div><span className="eyebrow">第 5 步 · 合成现场证据</span><h3>随隔离记录锁定</h3><small>{evidence.length} / 2 已选择</small></div><p>先验证隔离，再选择证据。JPEG、PNG、WebP、PDF 单文件不超过 10 MB；当前沙箱私有证据合计最多 20 份 / 25 MB；图片提交时重新编码并移除元数据。</p><div>{evidenceOptions.map(([key, src, alt, label]) => <button type="button" key={key} disabled={!evidenceSelectionAvailable} className={evidence.includes(key) ? "is-selected" : ""} aria-pressed={evidence.includes(key)} onClick={() => toggleEvidence(key)}><img src={src} alt={alt} /><span><strong>{label}</strong><small>{evidence.includes(key) ? "将随正式记录提交" : evidenceSelectionAvailable ? "未选择" : "请先完成验证隔离"}</small></span><b>{evidence.includes(key) ? <Check size={16} weight="bold" /> : null}</b></button>)}</div></section>
+          <div className="upload-boundary"><Paperclip size={20} /><span><strong>仅使用合成资料</strong><small>随本次动作提交后不可替换或删除，只能创建更正版本。</small></span></div>
+          <div className={`isolation-proto-connectivity ${online ? "is-online" : "is-offline"}`}><span><strong>{online ? "已联网，可正式提交" : "离线：仅保留草稿"}</strong><small>{online ? "重复提交只返回原隔离时间与结果。" : "不会把草稿显示为已完成；恢复联网后才可正式提交。"}</small></span></div>
+          {draftNotice ? <p className="isolation-proto-draft" role="status">{draftNotice}</p> : null}
+          <div className="mobile-sticky-action"><Button variant="secondary" onClick={correcting ? cancelCorrection : saveDraft}>{correcting ? "取消更正" : "保存草稿"}</Button><Button disabled={!canSubmit} icon={ArrowRight} onClick={openSubmitConfirmation}>{online ? correcting ? "提交更正版本" : "记录物理隔离" : "离线：仅保留草稿"}</Button></div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function QualificationHandoffScreen({ screen, role, actions }) {
+  const [reason, setReason] = useState(
+    "当前工程师已到场但安全资格在隔离提交前失效，须由合格继任者在新的现场访问完成首次物理隔离。",
+  );
+  const [recorded, setRecorded] = useState(
+    () =>
+      new URLSearchParams(window.location.hash.split("?")[1] ?? "").get(
+        "state",
+      ) === "recorded",
+  );
+  const isSupervisor = role === "supervisor";
+  const canRecord = isSupervisor && reason.trim().length >= 5 && !recorded;
+  const recordHandoff = () => {
+    actions.openCommand({
+      title: "记录资格到期受控交接",
+      confirmLabel: "确认交接并重新派工",
+      danger: true,
+      object: "WO-20260809-003 · 陈川 · VIS-20260809-008",
+      effects: [
+        "保留原到场、原责任、资格截止、主管和交接原因的不可变事实",
+        "旧责任结束；继任工程师必须在新的现场访问完成 V1 物理隔离",
+        "该例外只能使用一次，不能通过连续转派推迟隔离",
+      ],
+      onConfirmed: () => setRecorded(true),
+    });
+  };
+  return (
+    <div className="screen-content mobile-focus qualification-handoff-screen">
+      <PageHeader
+        screen={screen}
+        eyebrow="WO-20260809-003 · 安全现场例外"
+        status={{
+          label: recorded ? "交接已记录" : "资格到期",
+          tone: recorded ? "success" : "danger",
+        }}
+      />
+      <SafetyBanner>
+        停用待检，不代表远程断电。主管不能豁免安全资格或代替工程师完成物理隔离。
+      </SafetyBanner>
+      {recorded ? (
+        <>
+          <section className="qualification-handoff-record">
+            <header>
+              <span className="eyebrow">不可变受控交接事实 · 仅一次</span>
+              <LockKey size={20} weight="duotone" aria-hidden="true" />
+            </header>
+            <h2>资格到期交接已记录</h2>
+            <dl>
+              <div><dt>原到场访问</dt><dd>VIS-20260809-008 · 10:12</dd></div>
+              <div><dt>原当前责任</dt><dd>陈川 · 工程师</dd></div>
+              <div><dt>安全资格截止</dt><dd>2026-08-09 10:11</dd></div>
+              <div><dt>受控授权人</dt><dd>许峥 · 主管</dd></div>
+            </dl>
+            <p>{reason}</p>
+            <div className="qualification-handoff-boundary">
+              <ShieldWarning size={19} weight="fill" aria-hidden="true" />
+              <span><strong>继任工程师必须在新的现场访问完成 V1</strong><small>在 V1 前不能离场，也不能再次转派；该交接不能串联使用。</small></span>
+            </div>
+          </section>
+          <section className="surface qualification-handoff-next">
+            <span className="eyebrow">后续现场责任</span>
+            <h2>重新派工不会完成隔离</h2>
+            <ul className="check-list">
+              <li><CheckCircle />原到场与资格截止事实已经锁定，不能修改或删除。</li>
+              <li><CheckCircle />仅安全资格有效的继任工程师可记录新的首次物理隔离。</li>
+              <li><CheckCircle />提交 V1 后才恢复普通的主管转派规则。</li>
+            </ul>
+          </section>
+          <div className="mobile-sticky-action">
+            <Button variant="secondary" onClick={() => actions.navigate("WL-DSP07")}>重新派工</Button>
+            <Button icon={ArrowRight} onClick={() => actions.navigate("WL-ENG08")}>继任隔离</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <section className="qualification-handoff-decision">
+            <span className="eyebrow">安全资格不可豁免</span>
+            <h2>当前工程师已到场，但资格已失效</h2>
+            <p>常规情况下，到场而未隔离的安全工单不能转派。此处只允许主管记录一次受控交接，避免让资格失效者继续执行安全程序。</p>
+            <dl>
+              <div><dt>当前访问</dt><dd>VIS-20260809-008 · 已到场 10:12</dd></div>
+              <div><dt>当前工程师</dt><dd>陈川 · 资格截至 10:11</dd></div>
+              <div><dt>隔离状态</dt><dd>V1 未提交 · 设备继续停用待检</dd></div>
+              <div><dt>允许身份</dt><dd>主管 · 仅本次受控交接</dd></div>
+            </dl>
+          </section>
+          <section className="qualification-handoff-reason">
+            <label className="field">
+              <span>交接原因（将写入不可变事实）</span>
+              <textarea value={reason} rows={4} onChange={(event) => setReason(event.target.value)} />
+            </label>
+            <div className="qualification-handoff-boundary">
+              <LockKey size={19} weight="duotone" aria-hidden="true" />
+              <span><strong>不能以交接代替隔离</strong><small>新责任必须安排新的现场访问；若该访问未提交 V1，离场和再次转派仍会被拦截。</small></span>
+            </div>
+          </section>
+          <div className="mobile-sticky-action">
+            <Button variant="secondary" onClick={() => actions.navigate("WL-DSP06")}>返回工单</Button>
+            <Button disabled={!canRecord} icon={UserSwitch} onClick={recordHandoff}>
+              {isSupervisor ? "确认交接转派" : "仅主管可交接"}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -601,6 +848,7 @@ export function ScreenRenderer({ screenId, role, actions }) {
   if (screen.id === "WL-ENG02") return <AssignmentScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-ENG07") return <VisitScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-ENG08") return <IsolationScreen screen={screen} actions={actions} />;
+  if (["WL-DSP09", "WL-SUP06"].includes(screen.id)) return <QualificationHandoffScreen screen={screen} role={role} actions={actions} />;
   if (screen.id === "WL-ENG09") return <DiagnosisScreen screen={screen} actions={actions} />;
   if (["WL-WHS03", "WL-WHS04", "WL-WHS05", "WL-WHS06"].includes(screen.id)) return <InventoryScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP10") return <MetricsScreen screen={screen} actions={actions} />;

@@ -10,6 +10,9 @@ import type {
   DispatchWorkOrderList,
   EngineerDispatchInvitationWorkspace,
   EngineerCurrentServiceVisitWorkspace,
+  PhysicalIsolationCommandResult,
+  PhysicalIsolationChecklist,
+  PhysicalIsolationRecord,
   ServiceVisitCommandResult,
   ServiceRequestDetail,
   ServiceRequestSymptom,
@@ -316,6 +319,44 @@ export function recordServiceVisitDeparture(
   input: { idempotencyKey: string; expectedVersion: number },
 ) {
   return serviceVisitPresenceCommand(sandbox, visitId, "depart", input);
+}
+
+export function submitServiceVisitPhysicalIsolation(
+  sandbox: SandboxResponse,
+  visitId: string,
+  input: {
+    idempotencyKey: string;
+    expectedVersion: number;
+    checklist: PhysicalIsolationChecklist;
+    method: PhysicalIsolationRecord["method"];
+    methodDetail: string;
+    attachments: Array<{
+      name: string;
+      mediaType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+      sizeBytes: number;
+      contentBase64: string;
+    }>;
+    correctionOfRecordId: string | null;
+    correctionReason: string | null;
+  },
+) {
+  return fetch(`/api/engineer/service-visits/${visitId}/physical-isolations`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<PhysicalIsolationCommandResult>(
+      response,
+      "physical_isolation_submit_failed",
+      "物理隔离暂时无法正式记录，请安全重试",
+    ),
+  );
 }
 
 export function requestWorkOrderTransfer(

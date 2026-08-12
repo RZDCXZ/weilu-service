@@ -30,6 +30,7 @@ import {
   type SandboxResponse,
 } from "@/lib/demo-api";
 import { formatShanghaiDateTime } from "@/lib/format-date";
+import { safetyTransferGuardState } from "@/lib/service-visit-safety";
 import { serviceRequestCommandIdempotencyKey } from "@/lib/service-request-api";
 import type {
   DispatchWorkOrderContext,
@@ -174,6 +175,15 @@ function HistoryGroup({ detail }: { detail: DispatchWorkOrderDetail }) {
                   {formatShanghaiDateTime(visit.scheduledWindow.startsAt)}
                 </strong>
                 <small>{visit.purpose}</small>
+                {visit.physicalIsolationQualificationHandoff ? (
+                  <small>
+                    资格到期受控交接 · 主管已于{" "}
+                    {formatShanghaiDateTime(
+                      visit.physicalIsolationQualificationHandoff.recordedAt,
+                    )}
+                    记录；继任者须在新访问完成首次隔离。
+                  </small>
+                ) : null}
               </span>
               <Badge tone={statusTone(visit.status)}>
                 {visit.status === "reassigned"
@@ -365,6 +375,24 @@ export function DispatchServiceVisitsWorkspace({
     [list, selectedId],
   );
   const isSupervisor = sandbox.currentIdentity.identityKey === "supervisor";
+  const safetyQualificationExpiresAt =
+    detail?.workOrder.currentResponsibility?.engineer
+      .safetyQualificationExpiresAt ?? null;
+  const safetyTransferGuard = safetyTransferGuardState({
+    safetyHazard:
+      selectedWorkOrder?.risk.safetyHazard === true &&
+      detail?.workOrder.id === selectedWorkOrder.id,
+    visits: detail?.visits ?? [],
+    isSupervisor,
+    safetyQualificationExpiresAt,
+    asOf: detail?.asOf ?? null,
+  });
+  const safetyArrivalAwaitingFirstIsolation =
+    safetyTransferGuard.awaitingFirstIsolation;
+  const safetyQualificationHandoffAvailable =
+    safetyTransferGuard.qualificationHandoffAvailable;
+  const safetyQualificationHandoffAlreadyRecorded =
+    safetyTransferGuard.qualificationHandoffAlreadyRecorded;
   const listOnly = screenId === "WL-DSP05";
 
   async function selectWorkOrder(workOrderId: string) {
@@ -619,7 +647,11 @@ export function DispatchServiceVisitsWorkspace({
                     </Button>
                     <Button
                       variant="secondary"
-                      disabled={!selectedWorkOrder.currentResponsibility}
+                      disabled={
+                        !selectedWorkOrder.currentResponsibility ||
+                        (safetyArrivalAwaitingFirstIsolation &&
+                          !safetyQualificationHandoffAvailable)
+                      }
                       onClick={() =>
                         isSupervisor
                           ? setTransferOpen(true)
@@ -644,7 +676,11 @@ export function DispatchServiceVisitsWorkspace({
                     <span>
                       <strong>安全边界优先于效率</strong>
                       <small>
-                        停用待检，不代表远程断电。安全场景或现场开始后，只有主管可以转派。
+                        {safetyQualificationHandoffAvailable
+                          ? `当前工程师的安全资格已于 ${formatShanghaiDateTime(
+                              safetyQualificationExpiresAt ?? detail.asOf,
+                            )} 到期。主管可保留未完成访问与到期事实，受控转派给合格工程师；继任者仍须在新的现场访问完成首次隔离。`
+                          : "停用待检，不代表远程断电。安全或现场开始后的常规转派仅主管可做；若已到场但首次物理隔离尚未提交，任何角色都必须先完成隔离，不能结束当前责任。"}
                       </small>
                     </span>
                   </aside>
@@ -793,12 +829,19 @@ export function DispatchServiceVisitsWorkspace({
                       </Button>
                     </header>
                     <p>
-                      {isSupervisor
-                        ? "主管可在安全场景或现场开始后受控转派；系统会结束旧责任并回到邀请流程。"
-                        : selectedWorkOrder.risk.safetyHazard ||
-                            selectedWorkOrder.status === "in_service"
-                          ? "当前边界需要主管身份。调度不能在此场景提交转派。"
-                          : "调度仅能在现场开始前转派；系统会结束旧责任并回到邀请流程。"}
+                      {safetyQualificationHandoffAvailable
+                        ? "当前工程师在本次安全现场的资格已失效。主管可保留到场、资格截止时间和交接原因后受控转派；继任合格工程师必须在新的现场访问完成首次物理隔离。"
+                        : safetyQualificationHandoffAlreadyRecorded &&
+                            safetyArrivalAwaitingFirstIsolation
+                          ? "本工单已经保留过一次不可变的资格到期交接事实。为防止链式转派推迟首次物理隔离，继任工程师必须先在当前现场完成隔离。"
+                          : safetyArrivalAwaitingFirstIsolation
+                            ? "本次安全工单已有到场事实但首次物理隔离尚未提交。为保持首次访问的当前责任、确认人和证据一致，任何角色均不能转派；请先由当前工程师记录物理隔离。"
+                            : isSupervisor
+                              ? "主管可在安全场景或现场开始后受控转派；系统会结束旧责任并回到邀请流程。"
+                              : selectedWorkOrder.risk.safetyHazard ||
+                                  selectedWorkOrder.status === "in_service"
+                                ? "当前边界需要主管身份。调度不能在此场景提交转派。"
+                                : "调度仅能在现场开始前转派；系统会结束旧责任并回到邀请流程。"}
                     </p>
                     <label>
                       转派原因
@@ -813,6 +856,8 @@ export function DispatchServiceVisitsWorkspace({
                       variant="danger"
                       disabled={
                         transferReason.trim().length < 5 ||
+                        (safetyArrivalAwaitingFirstIsolation &&
+                          !safetyQualificationHandoffAvailable) ||
                         (!isSupervisor &&
                           (selectedWorkOrder.risk.safetyHazard ||
                             selectedWorkOrder.status === "in_service"))
@@ -824,7 +869,8 @@ export function DispatchServiceVisitsWorkspace({
                     </Button>
                     {!isSupervisor &&
                     (selectedWorkOrder.risk.safetyHazard ||
-                      selectedWorkOrder.status === "in_service") ? (
+                      selectedWorkOrder.status === "in_service") &&
+                    !safetyArrivalAwaitingFirstIsolation ? (
                       <Button variant="secondary" onClick={onOpenRoleSwitcher}>
                         切换主管身份处理
                       </Button>

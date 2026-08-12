@@ -57,6 +57,7 @@ describe("派工邀请与工程师明确接受 HTTP 接口", () => {
     });
     expect(response.status).toBe(201);
     const payload = await response.json();
+    clock = new Date(payload.createdAt);
     return {
       cookie: response.headers.get("set-cookie")?.split(";", 1)[0] ?? "",
       csrfToken: payload.csrfToken,

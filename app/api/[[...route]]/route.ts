@@ -136,6 +136,10 @@ const lazyStore: SandboxStore = {
     databaseStore().recordServiceVisitArrival(input),
   recordServiceVisitDeparture: (input) =>
     databaseStore().recordServiceVisitDeparture(input),
+  submitServiceVisitPhysicalIsolation: (input) =>
+    databaseStore().submitServiceVisitPhysicalIsolation(input),
+  getServiceVisitPhysicalIsolationAttachment: (input) =>
+    databaseStore().getServiceVisitPhysicalIsolationAttachment(input),
   requestWorkOrderTransfer: (input) =>
     databaseStore().requestWorkOrderTransfer(input),
   transferWorkOrder: (input) => databaseStore().transferWorkOrder(input),

@@ -30,6 +30,8 @@ import {
   scheduleServiceVisitStatement,
   recordServiceVisitArrivalStatement,
   recordServiceVisitDepartureStatement,
+  submitServiceVisitPhysicalIsolationStatement,
+  getServiceVisitPhysicalIsolationAttachmentStatement,
   requestWorkOrderTransferStatement,
   transferWorkOrderStatement,
   dispatchInvitationCommandFromResult,
@@ -39,6 +41,8 @@ import {
   engineerDispatchInvitationWorkspaceFromResult,
   engineerCurrentServiceVisitWorkspaceFromResult,
   serviceVisitCommandFromResult,
+  physicalIsolationCommandFromResult,
+  serviceVisitPhysicalIsolationAttachmentFromResult,
   workOrderTransferRequestCommandFromResult,
   workOrderTransferCommandFromResult,
   dispatchServiceRequestCommandFromResult,
@@ -181,6 +185,7 @@ import {
   PortalIdempotencyMismatchError,
   PortalInvitationInvalidError,
   PortalUserAlreadyAssignedError,
+  PrivateAttachmentQuotaError,
   ResetIdempotencyMismatchError,
   RemoteServiceRecordStaleError,
   SandboxNotFoundError,
@@ -216,6 +221,9 @@ function errorChainIncludes(error: unknown, message: string) {
 }
 
 function translateDatabaseError(error: unknown): never {
+  if (errorChainIncludes(error, "WEILU_PRIVATE_ATTACHMENT_QUOTA")) {
+    throw new PrivateAttachmentQuotaError();
+  }
   if (errorChainIncludes(error, "WEILU_IDEMPOTENCY_PAYLOAD_MISMATCH")) {
     throw new IdempotencyPayloadMismatchError();
   }
@@ -965,6 +973,28 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return serviceVisitCommandFromResult(
           await execute(recordServiceVisitDepartureStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async submitServiceVisitPhysicalIsolation(input) {
+      try {
+        return physicalIsolationCommandFromResult(
+          await execute(submitServiceVisitPhysicalIsolationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getServiceVisitPhysicalIsolationAttachment(input) {
+      try {
+        return serviceVisitPhysicalIsolationAttachmentFromResult(
+          await execute(
+            getServiceVisitPhysicalIsolationAttachmentStatement(input),
+          ),
         );
       } catch (error) {
         translateDatabaseError(error);

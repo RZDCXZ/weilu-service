@@ -2494,6 +2494,11 @@ small {
   text-align: left;
 }
 
+.isolation-checklist > button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .isolation-checklist > button > span {
   width: 27px;
   height: 27px;
@@ -2522,6 +2527,410 @@ small {
 .isolation-checklist small {
   color: var(--muted);
   font-size: 9px;
+}
+
+.isolation-proto-evidence {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.isolation-proto-evidence > div:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px 12px;
+}
+
+.isolation-proto-evidence h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.isolation-proto-evidence > div:first-child > .eyebrow {
+  grid-column: 1 / -1;
+}
+
+.isolation-proto-evidence > div:first-child > small,
+.isolation-proto-evidence > p {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.isolation-proto-evidence > p {
+  margin: 0;
+}
+
+.isolation-proto-evidence > div:last-child {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.isolation-proto-evidence button {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+
+.isolation-proto-evidence button.is-selected {
+  border-color: var(--clay);
+  box-shadow: inset 0 0 0 1px var(--clay);
+}
+
+.isolation-proto-evidence button:disabled {
+  opacity: 0.58;
+}
+
+.isolation-proto-evidence img {
+  display: block;
+  width: 100%;
+  height: 108px;
+  object-fit: cover;
+}
+
+.isolation-proto-evidence button > span {
+  display: grid;
+  gap: 2px;
+  padding: 8px 32px 8px 9px;
+}
+
+.isolation-proto-evidence button strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.isolation-proto-evidence button small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.isolation-proto-evidence button b {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+}
+
+.isolation-proto-correction,
+.isolation-proto-record {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--clay);
+  padding: 16px;
+  background: var(--surface);
+}
+
+.isolation-proto-correction {
+  background: #fff9f1;
+}
+
+.isolation-proto-correction h3,
+.isolation-proto-record h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.isolation-proto-correction p,
+.isolation-proto-record > p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.isolation-proto-correction .field {
+  margin: 0;
+}
+
+.isolation-proto-record > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--clay-dark);
+}
+
+.isolation-proto-record > header .eyebrow {
+  margin: 0;
+}
+
+.isolation-proto-record dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+}
+
+.isolation-proto-record dl > div {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.isolation-proto-record dl > div:nth-child(odd) {
+  border-right: 1px solid var(--line);
+}
+
+.isolation-proto-record dl > div:nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+
+.isolation-proto-record dt {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.isolation-proto-record dd {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 680;
+  line-height: 1.4;
+}
+
+.isolation-proto-record__correction {
+  border-left: 3px solid var(--clay);
+  padding-left: 9px;
+  color: var(--ink-2) !important;
+}
+
+.isolation-proto-record__evidence {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.isolation-proto-record__evidence article {
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.isolation-proto-record__evidence img {
+  width: 100%;
+  height: 94px;
+  object-fit: cover;
+}
+
+.isolation-proto-record__evidence span {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+}
+
+.isolation-proto-record__evidence strong {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.isolation-proto-record__evidence small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--success);
+  font-size: 9px;
+}
+
+.isolation-proto-connectivity,
+.isolation-proto-draft {
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 10px 12px;
+}
+
+.isolation-proto-connectivity span {
+  display: grid;
+  gap: 2px;
+}
+
+.isolation-proto-connectivity strong {
+  font-size: 12px;
+}
+
+.isolation-proto-connectivity small,
+.isolation-proto-draft {
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.isolation-proto-connectivity.is-online {
+  border-color: #a9c3a9;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.isolation-proto-connectivity.is-offline {
+  border-color: #df9490;
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.isolation-proto-draft {
+  border-color: #a9c3a9;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.qualification-handoff-decision,
+.qualification-handoff-reason,
+.qualification-handoff-record,
+.qualification-handoff-next {
+  margin-bottom: 16px;
+}
+
+.qualification-handoff-decision,
+.qualification-handoff-reason,
+.qualification-handoff-record {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+
+.qualification-handoff-decision,
+.qualification-handoff-record {
+  border-left: 4px solid var(--danger);
+  padding: 16px;
+}
+
+.qualification-handoff-record {
+  border-left-color: var(--success);
+}
+
+.qualification-handoff-decision h2,
+.qualification-handoff-record h2,
+.qualification-handoff-next h2 {
+  margin-bottom: 8px;
+  font-size: 19px;
+}
+
+.qualification-handoff-decision > p,
+.qualification-handoff-record > p {
+  margin-bottom: 14px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.qualification-handoff-decision dl,
+.qualification-handoff-record dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+  border: 1px solid var(--line);
+}
+
+.qualification-handoff-decision dl > div,
+.qualification-handoff-record dl > div {
+  display: grid;
+  gap: 3px;
+  min-height: 64px;
+  padding: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.qualification-handoff-decision dl > div:nth-child(odd),
+.qualification-handoff-record dl > div:nth-child(odd) {
+  border-right: 1px solid var(--line);
+}
+
+.qualification-handoff-decision dl > div:nth-last-child(-n + 2),
+.qualification-handoff-record dl > div:nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+
+.qualification-handoff-decision dt,
+.qualification-handoff-record dt {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.qualification-handoff-decision dd,
+.qualification-handoff-record dd {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 680;
+  line-height: 1.42;
+}
+
+.qualification-handoff-reason {
+  padding: 16px;
+  background: #fff9f1;
+}
+
+.qualification-handoff-reason .field {
+  margin: 0;
+}
+
+.qualification-handoff-record > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: var(--success);
+}
+
+.qualification-handoff-record > header .eyebrow {
+  margin: 0;
+  color: var(--success);
+}
+
+.qualification-handoff-boundary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: flex-start;
+  gap: 9px;
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, white);
+  padding: 10px;
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.qualification-handoff-record .qualification-handoff-boundary {
+  border-color: color-mix(in srgb, var(--success) 42%, white);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.qualification-handoff-boundary > span {
+  display: grid;
+  gap: 3px;
+}
+
+.qualification-handoff-boundary strong {
+  font-size: 11px;
+}
+
+.qualification-handoff-boundary small {
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.qualification-handoff-next {
+  padding: 16px;
+}
+
+.qualification-handoff-next .check-list {
+  gap: 10px;
 }
 
 .diagnosis-fields fieldset {

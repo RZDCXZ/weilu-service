@@ -23,7 +23,13 @@ export type PostgresFixture = {
   stop(): Promise<void>;
 };
 
-export async function startPostgresFixture(): Promise<PostgresFixture> {
+export type PostgresFixtureOptions = {
+  throughMigration?: string;
+};
+
+export async function startPostgresFixture(
+  options: PostgresFixtureOptions = {},
+): Promise<PostgresFixture> {
   const container: StartedTestContainer = await new GenericContainer(
     "postgres:17-alpine",
   )
@@ -49,6 +55,11 @@ export async function startPostgresFixture(): Promise<PostgresFixture> {
   const migrationsDirectory = new URL("../../db/migrations/", import.meta.url);
   const migrationFiles = (await readdir(migrationsDirectory))
     .filter((file) => file.endsWith(".sql"))
+    .filter(
+      (file) =>
+        !options.throughMigration ||
+        file.localeCompare(options.throughMigration) <= 0,
+    )
     .sort((left, right) => left.localeCompare(right));
   for (const migrationFile of migrationFiles) {
     const migration = await readFile(

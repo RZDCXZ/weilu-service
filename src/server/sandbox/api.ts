@@ -83,6 +83,7 @@ import {
   PortalMembershipNotFoundError,
   PortalMembershipUnavailableError,
   PortalUserAlreadyAssignedError,
+  PrivateAttachmentQuotaError,
   RemoteServiceRecordStaleError,
   ResetIdempotencyMismatchError,
   SandboxNotFoundError,
@@ -123,7 +124,6 @@ import {
   SurveyAttachmentIdempotencyMismatchError,
   SurveyAttachmentLockedError,
   SurveyAttachmentNotFoundError,
-  SurveyAttachmentQuotaError,
   SurveyEngineerIneligibleError,
   SurveyIdempotencyMismatchError,
   SurveyIncompleteError,
@@ -691,6 +691,44 @@ const serviceVisitCommandBody = z
   })
   .strict();
 
+const physicalIsolationAttachmentBody = z
+  .object({
+    name: z.string().trim().min(1).max(180),
+    mediaType: z.enum([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "application/pdf",
+    ]),
+    sizeBytes: z
+      .int()
+      .positive()
+      .max(10 * 1024 * 1024),
+    contentBase64: z
+      .string()
+      .min(4)
+      .max(15 * 1024 * 1024),
+  })
+  .strict();
+
+const physicalIsolationBody = serviceVisitCommandBody
+  .extend({
+    checklist: z
+      .object({
+        siteSafetyConfirmed: z.literal(true),
+        inputPowerDisconnected: z.literal(true),
+        lockedAndTagged: z.literal(true),
+        isolationVerified: z.literal(true),
+      })
+      .strict(),
+    method: z.enum(["upstream_breaker_loto", "local_isolator_loto"]),
+    methodDetail: z.string().trim().min(5).max(600),
+    attachments: z.array(physicalIsolationAttachmentBody).min(1).max(5),
+    correctionOfRecordId: z.uuid().nullable(),
+    correctionReason: z.string().trim().min(5).max(600).nullable(),
+  })
+  .strict();
+
 const serviceVisitTransferRequestBody = serviceVisitCommandBody.extend({
   reason: z.string().trim().min(5).max(600),
 });
@@ -985,6 +1023,8 @@ const recordInstallationDeviceDispositionBody = z
 const SURVEY_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const SURVEY_ATTACHMENT_QUOTA_BYTES = 25 * 1024 * 1024;
 const SURVEY_ATTACHMENT_QUOTA_FILES = 20;
+const PRIVATE_EVIDENCE_QUOTA_BYTES = 25 * 1024 * 1024;
+const PRIVATE_EVIDENCE_QUOTA_FILES = 20;
 
 type SurveyAttachmentKind = {
   contentType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
@@ -1113,6 +1153,75 @@ async function processServiceRequestAttachments(
       mediaType: attachment.mediaType,
       sizeBytes: processed.bytes.byteLength,
       contentBase64: processed.bytes.toString("base64"),
+      sha256: createHash("sha256").update(processed.bytes).digest("hex"),
+      sanitized: processed.sanitized,
+      metadataRemoved: processed.metadataRemoved,
+    });
+  }
+  return { ok: true, attachments: processedAttachments };
+}
+
+async function processPhysicalIsolationAttachments(
+  attachments: z.infer<typeof physicalIsolationBody>["attachments"],
+): Promise<
+  | {
+      ok: true;
+      attachments: Parameters<
+        SandboxStore["submitServiceVisitPhysicalIsolation"]
+      >[0]["attachments"];
+    }
+  | {
+      ok: false;
+      status: 413 | 422;
+      error: "attachment_signature_mismatch" | "attachment_too_large";
+      message: string;
+    }
+> {
+  const processedAttachments: Parameters<
+    SandboxStore["submitServiceVisitPhysicalIsolation"]
+  >[0]["attachments"] = [];
+  for (const attachment of attachments) {
+    const originalBytes = Buffer.from(attachment.contentBase64, "base64");
+    const kind = detectSurveyAttachment(originalBytes);
+    const extension = attachment.name.split(".").at(-1)?.toLowerCase();
+    if (
+      originalBytes.byteLength !== attachment.sizeBytes ||
+      !kind ||
+      kind.contentType !== attachment.mediaType ||
+      !extension ||
+      !kind.extensions.includes(extension)
+    ) {
+      return {
+        ok: false,
+        status: 422,
+        error: "attachment_signature_mismatch",
+        message: "隔离证据的扩展名、声明类型与真实内容签名必须一致",
+      };
+    }
+    let processed: Awaited<ReturnType<typeof sanitizeSurveyAttachment>>;
+    try {
+      processed = await sanitizeSurveyAttachment(originalBytes, kind);
+    } catch {
+      return {
+        ok: false,
+        status: 422,
+        error: "attachment_signature_mismatch",
+        message: "隔离证据图片无法安全解码与重新编码",
+      };
+    }
+    if (processed.bytes.byteLength > 10 * 1024 * 1024) {
+      return {
+        ok: false,
+        status: 413,
+        error: "attachment_too_large",
+        message: "单个隔离证据不能超过 10 MB",
+      };
+    }
+    processedAttachments.push({
+      fileName: attachment.name,
+      contentType: attachment.mediaType,
+      sizeBytes: processed.bytes.byteLength,
+      fileBase64: processed.bytes.toString("base64"),
       sha256: createHash("sha256").update(processed.bytes).digest("hex"),
       sanitized: processed.sanitized,
       metadataRemoved: processed.metadataRemoved,
@@ -1343,7 +1452,7 @@ function surveyDomainError(error: unknown) {
   if (error instanceof SurveyRevisionInvalidError) {
     return jsonError(422, "invalid_revision", error.message);
   }
-  if (error instanceof SurveyAttachmentQuotaError) {
+  if (error instanceof PrivateAttachmentQuotaError) {
     return jsonError(413, "attachment_quota_exceeded", error.message, {
       quota: {
         files: SURVEY_ATTACHMENT_QUOTA_FILES,
@@ -1459,6 +1568,14 @@ function serviceRequestDomainError(
   notFoundError:
     "device_not_found" | "service_request_not_found" = "device_not_found",
 ) {
+  if (error instanceof PrivateAttachmentQuotaError) {
+    return jsonError(413, "attachment_quota_exceeded", error.message, {
+      quota: {
+        files: PRIVATE_EVIDENCE_QUOTA_FILES,
+        bytes: PRIVATE_EVIDENCE_QUOTA_BYTES,
+      },
+    });
+  }
   if (error instanceof IdentityRevisionMismatchError) {
     return jsonError(409, "identity_changed", error.message);
   }
@@ -1571,6 +1688,14 @@ function serviceVisitDomainError(error: unknown) {
   }
   if (error instanceof ServiceVisitInputInvalidError) {
     return jsonError(422, "invalid_service_visit", error.message);
+  }
+  if (error instanceof PrivateAttachmentQuotaError) {
+    return jsonError(413, "attachment_quota_exceeded", error.message, {
+      quota: {
+        files: PRIVATE_EVIDENCE_QUOTA_FILES,
+        bytes: PRIVATE_EVIDENCE_QUOTA_BYTES,
+      },
+    });
   }
   if (error instanceof ServiceVisitVersionMismatchError) {
     return jsonError(409, "service_visit_changed", error.message);
@@ -3301,6 +3426,157 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "service_visit_departure_failed",
           message: "离场记录暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/engineer/service-visits/:visitId/physical-isolations",
+    async (c) => {
+      const visitId = z.uuid().safeParse(c.req.param("visitId"));
+      if (!visitId.success) {
+        return c.json(
+          { error: "service_visit_not_found", message: "服务访问不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源物理隔离记录",
+          csrf: "物理隔离记录校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = physicalIsolationBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: "invalid_service_visit",
+            message: "物理隔离步骤、方法、版本或修正说明无效",
+          },
+          422,
+        );
+      }
+      const processedAttachments = await processPhysicalIsolationAttachments(
+        parsed.data.attachments,
+      );
+      if (!processedAttachments.ok) {
+        return c.json(
+          {
+            error: processedAttachments.error,
+            message: processedAttachments.message,
+          },
+          processedAttachments.status,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.submitServiceVisitPhysicalIsolation({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            visitId: visitId.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsed.data,
+            attachments: processedAttachments.attachments,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceVisitDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        // 隔离附件的字节会作为受控 SQL 命令参数传递；数据库驱动异常可能
+        // 将参数附在 error 上。日志只留稳定分类与关联号，绝不序列化异常
+        // 对象、请求体或任何私有证据内容。
+        console.error("physical_isolation_submit_failed", {
+          correlationId,
+          errorCategory: "unmapped_store_error",
+        });
+        return c.json(
+          {
+            error: "physical_isolation_submit_failed",
+            message: "物理隔离暂时无法正式记录，请使用相同幂等键安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.get("/physical-isolation-attachments/:attachmentId", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    const attachmentId = z.uuid().safeParse(c.req.param("attachmentId"));
+    if (!sessionToken || !sandboxId || !attachmentId.success) {
+      return c.json(
+        {
+          error: "attachment_not_found",
+          message: "隔离证据不存在或不在当前身份可见范围内",
+        },
+        404,
+      );
+    }
+    try {
+      const file =
+        await options.sandboxStore.getServiceVisitPhysicalIsolationAttachment({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          attachmentId: attachmentId.data,
+          asOf: (options.now?.() ?? new Date()).toISOString(),
+        });
+      if (!file) {
+        return c.json(
+          {
+            error: "attachment_not_found",
+            message: "隔离证据不存在或不在当前身份可见范围内",
+          },
+          404,
+        );
+      }
+      c.header("Cache-Control", "private, no-store");
+      c.header("Content-Type", file.attachment.contentType);
+      c.header("Content-Length", String(file.bytes.byteLength));
+      if (file.attachment.contentType === "application/pdf") {
+        c.header(
+          "Content-Disposition",
+          `attachment; filename*=UTF-8''${encodeURIComponent(file.attachment.fileName)}`,
+        );
+      }
+      const body = file.bytes.buffer.slice(
+        file.bytes.byteOffset,
+        file.bytes.byteOffset + file.bytes.byteLength,
+      ) as ArrayBuffer;
+      return c.body(body);
+    } catch {
+      const correlationId = randomUUID();
+      // 读取路径的数据库驱动异常同样可能携带 file_base64 或查询参数；
+      // 不能因为下载失败把私有证据扩散到应用日志。
+      console.error("physical_isolation_attachment_read_failed", {
+        correlationId,
+        errorCategory: "unmapped_attachment_read_error",
+      });
+      return c.json(
+        {
+          error: "attachment_read_failed",
+          message: "隔离证据暂时无法读取",
           correlationId,
         },
         503,

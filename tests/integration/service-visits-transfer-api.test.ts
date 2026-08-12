@@ -17,6 +17,9 @@ type SandboxSession = {
   sandboxId: string;
 };
 
+const tinyPngBase64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
 describe("服务访问排期与转派 HTTP 接口", () => {
   let fixture: PostgresFixture;
   let apiServer: ApiServer;
@@ -106,6 +109,31 @@ describe("服务访问排期与转派 HTTP 接口", () => {
         ...body,
       }),
     });
+  }
+
+  function physicalIsolationPayload(expectedVersion: number) {
+    return {
+      idempotencyKey: randomUUID(),
+      expectedVersion,
+      checklist: {
+        siteSafetyConfirmed: true,
+        inputPowerDisconnected: true,
+        lockedAndTagged: true,
+        isolationVerified: true,
+      },
+      method: "upstream_breaker_loto",
+      methodDetail: "配电柜上游交流断路器已断开、上锁并挂牌。",
+      attachments: [
+        {
+          name: "upstream-breaker-off.png",
+          mediaType: "image/png",
+          sizeBytes: Buffer.from(tinyPngBase64, "base64").byteLength,
+          contentBase64: tinyPngBase64,
+        },
+      ],
+      correctionOfRecordId: null,
+      correctionReason: null,
+    };
   }
 
   async function createAcceptedSafetyWorkOrder(session: SandboxSession) {
@@ -557,13 +585,21 @@ describe("服务访问排期与转派 HTTP 接口", () => {
       workOrder: { id: accepted.workOrder.id, status: "in_service" },
     });
 
+    const isolationResponse = await jsonCommand(
+      session,
+      `/api/engineer/service-visits/${scheduled.visit.id}/physical-isolations`,
+      physicalIsolationPayload(arrived.visit.stateVersion),
+    );
+    expect(isolationResponse.status).toBe(201);
+    const isolation = await isolationResponse.json();
+
     clock = new Date("2026-08-11T03:15:00.000Z");
     const departureResponse = await jsonCommand(
       session,
       `/api/engineer/service-visits/${scheduled.visit.id}/depart`,
       {
         idempotencyKey: randomUUID(),
-        expectedVersion: arrived.visit.stateVersion,
+        expectedVersion: isolation.visit.stateVersion,
       },
     );
     expect(departureResponse.status).toBe(200);
@@ -995,13 +1031,20 @@ describe("服务访问排期与转派 HTTP 接口", () => {
     );
     expect(arrivedResponse.status).toBe(200);
     const arrived = await arrivedResponse.json();
+    const isolationResponse = await jsonCommand(
+      session,
+      `/api/engineer/service-visits/${first.visit.id}/physical-isolations`,
+      physicalIsolationPayload(arrived.visit.stateVersion),
+    );
+    expect(isolationResponse.status).toBe(201);
+    const isolation = await isolationResponse.json();
     clock = new Date("2026-08-12T03:00:00.000Z");
     const departedResponse = await jsonCommand(
       session,
       `/api/engineer/service-visits/${first.visit.id}/depart`,
       {
         idempotencyKey: randomUUID(),
-        expectedVersion: arrived.visit.stateVersion,
+        expectedVersion: isolation.visit.stateVersion,
       },
     );
     expect(departedResponse.status).toBe(200);

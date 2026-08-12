@@ -163,6 +163,7 @@ export function App() {
   const confirmCommand = (currentCommand) => {
     setCommand(null);
     setToast(`${currentCommand.title} · 2026-08-09 10:15 · 此前重试将返回同一结果`);
+    currentCommand.onConfirmed?.();
     if (currentCommand.nextRole) setRole(currentCommand.nextRole);
     if (currentCommand.next) {
       window.setTimeout(() => navigateScreen(currentCommand.next, currentCommand.nextRole), 180);

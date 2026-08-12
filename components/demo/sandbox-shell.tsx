@@ -36,6 +36,7 @@ import { DispatchServiceVisitsWorkspace } from "@/components/dispatch/service-vi
 import { DispatchTriageWorkspace } from "@/components/dispatch/dispatch-triage-workspace";
 import { EngineerDispatchInvitationWorkspace } from "@/components/engineer/dispatch-invitation-workspace";
 import { EngineerRemoteServiceWorkspace } from "@/components/engineer/remote-service-workspace";
+import { EngineerPhysicalIsolationWorkspace } from "@/components/engineer/physical-isolation-workspace";
 import { EngineerServiceVisitWorkspace } from "@/components/engineer/service-visit-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
@@ -1024,6 +1025,8 @@ export function SandboxShell({
         "WL-ENG04",
         "WL-ENG05",
         "WL-ENG06",
+        "WL-ENG07",
+        "WL-ENG08",
         "WL-ENG13",
         "WL-G10",
       ].includes(selectedScreen ?? ""));
@@ -1655,7 +1658,16 @@ export function SandboxShell({
             <EngineerRemoteServiceWorkspace sandbox={sandbox} />
           ) : activeScreen === "WL-ENG07" &&
             identity.identityKey === "engineer" ? (
-            <EngineerServiceVisitWorkspace sandbox={sandbox} />
+            <EngineerServiceVisitWorkspace
+              sandbox={sandbox}
+              onNavigate={navigateScreen}
+            />
+          ) : activeScreen === "WL-ENG08" &&
+            identity.identityKey === "engineer" ? (
+            <EngineerPhysicalIsolationWorkspace
+              sandbox={sandbox}
+              onNavigate={navigateScreen}
+            />
           ) : activeScreen === "WL-SAL11" &&
             identity.identityKey === "sales" ? (
             <MembershipWorkspace

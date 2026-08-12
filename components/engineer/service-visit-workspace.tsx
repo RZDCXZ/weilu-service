@@ -11,6 +11,7 @@ import {
   Timer,
   UserSwitch,
   Warning,
+  WifiSlash,
   Wrench,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -30,6 +31,7 @@ import {
   type SandboxResponse,
 } from "@/lib/demo-api";
 import { formatShanghaiDateTime } from "@/lib/format-date";
+import { onlineOnlyFormalActionState } from "@/lib/formal-action-connectivity";
 import { serviceRequestCommandIdempotencyKey } from "@/lib/service-request-api";
 import type {
   EngineerCurrentServiceVisitWorkspace,
@@ -53,8 +55,10 @@ function visitTone(visit: ServiceVisit) {
 
 export function EngineerServiceVisitWorkspace({
   sandbox,
+  onNavigate,
 }: {
   sandbox: SandboxResponse;
+  onNavigate?(screen: string): void;
 }) {
   const [workspace, setWorkspace] =
     useState<EngineerCurrentServiceVisitWorkspace>();
@@ -71,6 +75,7 @@ export function EngineerServiceVisitWorkspace({
   const [transferReason, setTransferReason] = useState(
     "当前现场条件需要调度协调，由其他合格工程师继续后续访问。",
   );
+  const [online, setOnline] = useState(true);
   const arrivalKeyRef = useRef<string | undefined>(undefined);
   const arrivalFingerprintRef = useRef<string | undefined>(undefined);
   const departureKeyRef = useRef<string | undefined>(undefined);
@@ -108,10 +113,40 @@ export function EngineerServiceVisitWorkspace({
     };
   }, [reloadKey, sandbox.identityRevision, sandbox.sandboxId]);
 
+  useEffect(() => {
+    const syncOnlineStatus = () => setOnline(window.navigator.onLine);
+    syncOnlineStatus();
+    window.addEventListener("online", syncOnlineStatus);
+    window.addEventListener("offline", syncOnlineStatus);
+    return () => {
+      window.removeEventListener("online", syncOnlineStatus);
+      window.removeEventListener("offline", syncOnlineStatus);
+    };
+  }, []);
+
   const visit = workspace?.currentVisit;
+  const previousVisitIsolation = visit
+    ? workspace?.existingVisits.find(
+        (existingVisit) =>
+          existingVisit.workOrder.id === visit.workOrder.id &&
+          existingVisit.physicalIsolation,
+      )?.physicalIsolation
+    : null;
+  const physicalIsolationCompleted = Boolean(
+    visit?.physicalIsolation ?? previousVisitIsolation,
+  );
+  const arrivalAction = onlineOnlyFormalActionState("arrival", online);
 
   async function submitArrival() {
     if (!visit) return;
+    if (!arrivalAction.canSubmit) {
+      setConfirmation(undefined);
+      setError({
+        error: "service_visit_offline",
+        message: arrivalAction.incompleteMessage,
+      });
+      return;
+    }
     const payload = { expectedVersion: visit.stateVersion };
     setSubmitting("arrive");
     setError(undefined);
@@ -131,6 +166,9 @@ export function EngineerServiceVisitWorkspace({
       );
       setConfirmation(undefined);
       setReloadKey((key) => key + 1);
+      if (result.visit.workOrder.risk.safetyHazard) {
+        onNavigate?.("WL-ENG08");
+      }
     } catch (cause) {
       setError(
         normalizeApiError(
@@ -354,15 +392,36 @@ export function EngineerServiceVisitWorkspace({
             aria-label="当前服务访问操作"
           >
             {visit.status === "scheduled" ? (
-              <Button onClick={() => setConfirmation("arrive")}>
+              <Button
+                disabled={!arrivalAction.canSubmit}
+                onClick={() => setConfirmation("arrive")}
+              >
                 <Clock size={18} aria-hidden="true" />
-                记录到场
+                {arrivalAction.buttonLabel}
               </Button>
             ) : null}
-            {visit.status === "in_service" ? (
+            {visit.status === "in_service" &&
+            visit.workOrder.risk.safetyHazard &&
+            !physicalIsolationCompleted ? (
+              <Button onClick={() => onNavigate?.("WL-ENG08")}>
+                <ShieldWarning size={18} aria-hidden="true" />
+                完成物理隔离
+              </Button>
+            ) : visit.status === "in_service" ? (
               <Button onClick={() => setConfirmation("depart")}>
                 <CheckCircle size={18} aria-hidden="true" />
                 记录离场
+              </Button>
+            ) : null}
+            {visit.status === "in_service" &&
+            visit.workOrder.risk.safetyHazard &&
+            physicalIsolationCompleted ? (
+              <Button
+                variant="secondary"
+                onClick={() => onNavigate?.("WL-ENG08")}
+              >
+                <ShieldWarning size={18} aria-hidden="true" />
+                查看或更正首次隔离
               </Button>
             ) : null}
             <Button
@@ -373,6 +432,20 @@ export function EngineerServiceVisitWorkspace({
               申请转派
             </Button>
           </section>
+          {visit.status === "scheduled" && !online ? (
+            <aside
+              className="engineer-service-visit-message is-error"
+              role="alert"
+            >
+              <WifiSlash size={18} weight="duotone" aria-hidden="true" />
+              <span>
+                <strong>离线：仅能查看当前访问</strong>
+                <small>
+                  恢复联网后再记录到场；当前不会生成或补填到场时间。
+                </small>
+              </span>
+            </aside>
+          ) : null}
 
           <section className="engineer-service-visit-transfer">
             <header>

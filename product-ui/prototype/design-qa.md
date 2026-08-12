@@ -132,6 +132,61 @@ final result: passed
 
 ---
 
+## Ticket 20 · 第一次访问完成物理隔离
+
+- QA 日期：2026-08-12
+- 视觉方向：方案 1「现场账本」
+- source visual truth：`../visual-targets/option-1-field-ledger.png`
+- 原型：`http://127.0.0.1:4174/#/app/WL-ENG08?role=engineer`
+- 真实实现：`http://127.0.0.1:3120/sandbox/{sandboxId}?screen=WL-ENG08`
+- 核验环境：Codex Desktop 内置浏览器 + 本地 PostgreSQL；截图不含浏览器外框。
+
+### 并排与视口证据
+
+| 状态 | CSS 视口 | 实现原始像素 | 最终证据 |
+| --- | ---: | ---: | --- |
+| 原型 `WL-ENG08` 未完成；仅第一项可点，正式动作禁用 | 390 × 844 | 375 × 812 | `qa/ticket20-prototype-physical-isolation-incomplete-390x844.png` |
+| 原型 `WL-ENG08` 完成；4 项完成、两份合成证据已选、正式动作可用 | 390 × 844 | 375 × 812 | `qa/ticket20-comparison-field-ledger-left-prototype-complete-right-390x844.png` |
+| 真实 `WL-ENG08` 未完成；陈川已到场、清单 0 / 4、正式动作禁用 | 390 × 844 | 375 × 812 | `qa/ticket20-actual-physical-isolation-incomplete-390x844.png` |
+| 真实 `WL-ENG08` 已提交；不可变的隔离人、时间、方式与两份锁定附件 | 390 × 844 | 375 × 812 | `qa/ticket20-comparison-field-ledger-left-actual-complete-right-390x844.png` |
+| 原型未完成与完成；固定操作区从禁用切换为可提交 | 360 × 800 | 345 × 767 | `qa/ticket20-prototype-physical-isolation-incomplete-360x800.png`、`qa/ticket20-prototype-physical-isolation-complete-360x800.png` |
+| 真实 `WL-ENG08` 未完成；陈川已到场、清单 0 / 4、证据 0 / 2 且证据按钮和正式动作禁用 | 360 × 800 | 345 × 767 | `qa/ticket20-comparison-field-ledger-left-actual-incomplete-right-360x800.png`、`qa/ticket20-actual-physical-isolation-incomplete-360x800.png` |
+| 真实 `WL-ENG08` 已提交；不可变事实首屏与返回当前访问动作 | 360 × 800 | 345 × 767 | `qa/ticket20-actual-physical-isolation-complete-360x800.png` |
+
+已把批准设计板的移动工程师区域与原型完成态、真实完成态以及真实 360px 未完成态分别放入同一张并排图复核。暖白画布、矿物灰正文、陶土色主动作、安全红边界、细线账本分组、固定行动层与现场证据密度均延续「现场账本」；来源设计板是三联业务画布，而真实 `WL-ENG08` 保留完整的安全事实，因此信息内容不同并不构成视觉偏差。
+
+### 交互、边界与响应式
+
+- 真实浏览器已走通：周岚提交安全报修 → 罗宁首次响应与现场履约 → 只邀请陈川 → 陈川明确接受 → 罗宁安排第一次服务访问 → 陈川记录到场 → `WL-ENG08`。正式提交后显示不可变的隔离人、确认时间、方式、附件数量和重新编码/移除元数据说明。
+- 未完成状态严格按顺序解锁：起始为清单 `0 / 4`、证据 `0 / 2`，后续三项均先显示“请先完成上一步”；第 5 步的两份合成证据在验证隔离前不可点，验证后仍须由工程师明确选择，正式动作才可用。确认面板再次复述对象、预期版本、证据与“仍停用待检、不代表远程断电或永久恢复”的业务后果。
+- 断开、LOTO 和验证均使用真实合成光栅证据，不以 CSS 图形或占位符替代；提交成功后证据成为锁定附件。离线时页面只保留会话草稿，正式动作不可用且不会把草稿表述为已完成。
+- 390 × 844 下原型与真实实现均为 375 × 812 的内置浏览器内容区；360 × 800 下为 345 × 767。360px 回归的 `scrollWidth/clientWidth` 为 `345/345`，没有页面级横向溢出；固定动作条不覆盖底部导航。真实移动操作按钮实测 46px，高于 44px 目标；隔离方式选择器由 `min-height: 44px` 约束。键盘焦点使用现有全局 `:focus-visible` 轮廓，不因暖白表面或禁用态消失；两张证据使用 `object-fit: cover`，在 360px 图中仍完整裁切、不拉伸。
+
+### Findings
+
+- 没有剩余可执行的 P0、P1 或 P2 差异。
+- [P3] 内置浏览器会裁去约 15px 右侧内容边界，因此以 CSS 视口与实际光栅尺寸共同记录，并在并排图中按等比关系判断。
+
+### 跨角色受控资格交接 · `WL-SUP06` / `WL-DSP09`
+
+资格到期交接是 Ticket 20 首次隔离边界的唯一受控转派例外，因此同步核验了主管和调度可达的移动页面；它不把交接显示为隔离或远程断电。
+
+| 状态 | CSS 视口 | 实现原始像素 | 证据 |
+| --- | ---: | ---: | --- |
+| `WL-SUP06`；当前工程师到场后资格到期，主管可填写原因并进入确认面板 | 390 × 844 | 375 × 812 | `qa/ticket20-prototype-qualification-handoff-available-390x844.png` |
+| `WL-SUP06`；一次不可变交接事实已记录，继任者仍须在新访问完成 V1 | 390 × 844 | 375 × 812 | `qa/ticket20-prototype-qualification-handoff-recorded-390x844.png` |
+| `WL-SUP06`；可记录交接 | 360 × 800 | 345 × 767 | `qa/ticket20-prototype-qualification-handoff-available-360x800.png` |
+| `WL-SUP06`；不可变交接已记录 | 360 × 800 | 345 × 767 | `qa/ticket20-prototype-qualification-handoff-recorded-360x800.png` |
+| `WL-DSP09`；同一资格到期现场，调度可见交接边界但“仅主管可交接”固定禁用 | 390 × 844 | 375 × 812 | `qa/ticket20-prototype-qualification-handoff-dispatch-blocked-390x844.png` |
+| `WL-DSP09`；同一资格到期现场，调度不可越过主管授权进入确认 | 360 × 800 | 345 × 767 | `qa/ticket20-prototype-qualification-handoff-dispatch-blocked-360x800.png` |
+
+- 已实际操作：主管打开“确认交接转派”→确认面板复述对象、不可变事实、继任新访问 V1 与不可链式交接后→“确认交接并重新派工”→进入已记录状态。`WL-DSP09?role=dispatch` 在两个移动视口均显示“仅主管可交接”且按钮禁用。
+- 在 360 × 800 下主管可交接、已记录和调度禁用三种状态均为 `scrollWidth/clientWidth = 345/345`；390 × 844 下均为 `375/375`。固定动作的两个按钮均为 46px，不会换行、遮挡底部导航或压住主输入。可聚焦动作沿用全局 `:focus-visible` 轮廓；警示、不可变锁定事实、一次性边界和 V1 后果按危险→事实→下一步的阅读顺序呈现。
+
+final result: passed
+
+---
+
 ## Ticket 18 · 工程师候选、邀请与明确接受
 
 - QA 日期：2026-08-12

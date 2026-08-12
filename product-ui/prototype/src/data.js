@@ -126,7 +126,7 @@ export const screenGroups = [
       define("dispatch", "WL-DSP06", "P0", "工单详情", "请求、SLA、派工历史、访问、备件、三维结果与时间线", "继续派工", "workorder"),
       define("dispatch", "WL-DSP07", "P0", "工程师候选与邀请", "技能、安全资格、工作时段、冲突与演示距离", "邀请陈川", "candidates"),
       define("dispatch", "WL-DSP08", "P0", "服务访问排期", "工程师、客户时间窗口、站点、访问目的与冲突", "创建访问", "schedule"),
-      define("dispatch", "WL-DSP09", "P1", "转派流程", "当前责任、是否已开始、安全场景与历史", "提交转派", "command"),
+      define("dispatch", "WL-DSP09", "P1", "转派流程", "当前责任、首次隔离边界与资格到期的单次受控交接", "提交转派", "command"),
       define("dispatch", "WL-DSP10", "P1", "协助报修", "客户设备、报告联系人、来源渠道与代录身份", "提交服务请求", "form"),
     ],
   },
@@ -174,7 +174,7 @@ export const screenGroups = [
       define("supervisor", "WL-SUP03", "P0", "审批队列", "安装变更、质保、库存改配、报损、盘点差异与资料更正", "打开审批", "list"),
       define("supervisor", "WL-SUP04", "P0", "质保判定", "权益快照、有效期、诊断、原因与证据", "判定设备质保", "approval"),
       define("supervisor", "WL-SUP05", "P1", "质保争议独立复核", "原判定、客户理由、新证据与身份分离", "形成复核记录", "approval"),
-      define("supervisor", "WL-SUP06", "P1", "工单监督与例外", "转派、取消安全处置、行政关闭与未核对备件", "执行受控动作", "command"),
+      define("supervisor", "WL-SUP06", "P1", "工单监督与例外", "首次隔离边界、资格到期单次交接与受控转派", "执行受控动作", "command"),
       define("supervisor", "WL-SUP07", "P1", "库存例外审批", "原子改配、报损、差异、人工调整与提议人", "批准或拒绝", "approval"),
       define("supervisor", "WL-SUP08", "P1", "设备与站点治理", "设备责任、退役前置、资料更正与站点停用", "提交治理命令", "detail"),
       define("supervisor", "WL-SUP09", "P1", "工程师能力与时段", "产品技能、安全资格有效期、工作时段与不可用例外", "维护能力记录", "list"),
@@ -262,8 +262,8 @@ export const stateDimensions = [
 ];
 
 export const evidenceAssets = [
-  { src: "/assets/evidence/upstream-breaker-off.jpg", title: "上游断路器已断开", meta: "陈川 · 10:08 · 内部与客户可见" },
-  { src: "/assets/evidence/loto-lock-tag.jpg", title: "已上锁挂牌（LOTO）", meta: "陈川 · 10:12 · 内部与客户可见" },
+  { src: "/assets/evidence/upstream-breaker-off.jpg", title: "上游断路器已断开", meta: "合成演示源 · 提交副本仅内部" },
+  { src: "/assets/evidence/loto-lock-tag.jpg", title: "已上锁挂牌（LOTO）", meta: "合成演示源 · 提交副本仅内部" },
   { src: "/assets/evidence/contactor-defect.jpg", title: "接触器端子异常", meta: "陈川 · 13:44 · 仅内部" },
   { src: "/assets/evidence/safety-meter-test.jpg", title: "更换后安全测试", meta: "陈川 · 次日 14:18 · 客户可见" },
   { src: "/assets/evidence/quarantined-contactor.jpg", title: "拆下件已转隔离", meta: "何平 · 次日 15:02 · 仅内部" },

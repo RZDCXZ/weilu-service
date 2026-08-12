@@ -54,7 +54,7 @@ import {
   SurveyAttachmentIdempotencyMismatchError,
   SurveyAttachmentLockedError,
   SurveyAttachmentNotFoundError,
-  SurveyAttachmentQuotaError,
+  PrivateAttachmentQuotaError,
   SurveyEngineerIneligibleError,
   SurveyIdempotencyMismatchError,
   SurveyIncompleteError,
@@ -137,6 +137,8 @@ import type {
   ServiceRequestCommandResult,
   ServiceVisit,
   ServiceVisitCommandResult,
+  PhysicalIsolationCommandResult,
+  PhysicalIsolationRecord,
   WorkOrderTransfer,
   WorkOrderTransferCommandResult,
   WorkOrderTransferRequest,
@@ -567,6 +569,48 @@ export function recordServiceVisitDepartureStatement(
   >[0],
 ) {
   return serviceVisitPresenceStatement("record_service_visit_departure", input);
+}
+
+export function submitServiceVisitPhysicalIsolationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["submitServiceVisitPhysicalIsolation"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.submit_service_visit_physical_isolation(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.visitId}::uuid,
+      ${input.expectedVersion},
+      ${JSON.stringify(input.checklist)}::jsonb,
+      ${input.method},
+      ${input.methodDetail},
+      ${JSON.stringify(input.attachments)}::jsonb,
+      ${input.correctionOfRecordId}::uuid,
+      ${input.correctionReason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getServiceVisitPhysicalIsolationAttachmentStatement(input: {
+  sandboxId: string;
+  sessionTokenHash: string;
+  attachmentId: string;
+  asOf: string;
+}) {
+  return sql`
+    select *
+    from app.get_service_visit_physical_isolation_attachment(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.attachmentId}::uuid,
+      ${input.asOf}::timestamptz
+    )
+  `;
 }
 
 export function requestWorkOrderTransferStatement(
@@ -2671,6 +2715,9 @@ function throwServiceVisitError(errorCode: string | null) {
   if (errorCode === "WEILU_SERVICE_VISIT_INPUT_INVALID") {
     throw new ServiceVisitInputInvalidError();
   }
+  if (errorCode === "WEILU_PRIVATE_ATTACHMENT_QUOTA") {
+    throw new PrivateAttachmentQuotaError();
+  }
   throw new Error(`未知的服务访问错误：${errorCode}`);
 }
 
@@ -2695,6 +2742,13 @@ function normalizeDispatchWorkOrderContext(
     currentResponsibility: workOrder.currentResponsibility
       ? {
           ...workOrder.currentResponsibility,
+          engineer: {
+            ...workOrder.currentResponsibility.engineer,
+            safetyQualificationExpiresAt: isoOrNull(
+              workOrder.currentResponsibility.engineer
+                .safetyQualificationExpiresAt,
+            ),
+          },
           acceptedAt: iso(workOrder.currentResponsibility.acceptedAt),
         }
       : null,
@@ -2737,6 +2791,36 @@ function normalizeServiceVisit(visit: ServiceVisit): ServiceVisit {
     arrivedAt: isoOrNull(visit.arrivedAt),
     departedAt: isoOrNull(visit.departedAt),
     reassignedAt: isoOrNull(visit.reassignedAt),
+    physicalIsolation: visit.physicalIsolation
+      ? normalizePhysicalIsolationRecord(visit.physicalIsolation)
+      : null,
+    physicalIsolationQualificationHandoff:
+      visit.physicalIsolationQualificationHandoff
+        ? {
+            ...visit.physicalIsolationQualificationHandoff,
+            qualificationExpiresAt: iso(
+              visit.physicalIsolationQualificationHandoff
+                .qualificationExpiresAt,
+            ),
+            recordedAt: iso(
+              visit.physicalIsolationQualificationHandoff.recordedAt,
+            ),
+          }
+        : null,
+  };
+}
+
+function normalizePhysicalIsolationRecord(
+  record: PhysicalIsolationRecord,
+): PhysicalIsolationRecord {
+  return {
+    ...record,
+    confirmedAt: iso(record.confirmedAt),
+    submittedAt: iso(record.submittedAt),
+    attachments: record.attachments.map((attachment) => ({
+      ...attachment,
+      submittedAt: iso(attachment.submittedAt),
+    })),
   };
 }
 
@@ -2942,6 +3026,82 @@ export function serviceVisitCommandFromResult(
     workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
+  };
+}
+
+export function physicalIsolationCommandFromResult(
+  result: unknown,
+): PhysicalIsolationCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: PhysicalIsolationCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceVisitNotFoundError();
+  throwServiceVisitError(row.error_code);
+  if (row.result_snapshot === null) throw new ServiceVisitNotFoundError();
+  const snapshot = jsonValue<PhysicalIsolationCommandResult>(
+    row.result_snapshot as string | PhysicalIsolationCommandResult,
+  );
+  return {
+    ...snapshot,
+    visit: normalizeServiceVisit(snapshot.visit),
+    workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
+    isolation: normalizePhysicalIsolationRecord(snapshot.isolation),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function serviceVisitPhysicalIsolationAttachmentFromResult(
+  result: unknown,
+): {
+  attachment: {
+    fileName: string;
+    contentType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+    sizeBytes: number;
+  };
+  bytes: Buffer;
+} | null {
+  const row = (
+    result as {
+      rows?: Array<{ payload: unknown; file_base64: string }>;
+    }
+  ).rows?.[0];
+  if (!row) return null;
+  const payload = jsonValue<{
+    fileName: string;
+    contentType: string;
+    sizeBytes: number;
+  }>(
+    row.payload as
+      | string
+      | {
+          fileName: string;
+          contentType: string;
+          sizeBytes: number;
+        },
+  );
+  if (
+    !["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(
+      payload.contentType,
+    )
+  ) {
+    throw new Error("物理隔离附件媒体类型无效");
+  }
+  return {
+    attachment: {
+      fileName: payload.fileName,
+      contentType: payload.contentType as
+        "image/jpeg" | "image/png" | "image/webp" | "application/pdf",
+      sizeBytes: payload.sizeBytes,
+    },
+    bytes: Buffer.from(row.file_base64, "base64"),
   };
 }
 
@@ -3531,8 +3691,11 @@ function surveyAttachmentMutationFromResult(result: unknown): {
 } {
   const row = (result as { rows?: RawSurveyAttachmentMutationRow[] }).rows?.[0];
   if (!row) throw new SurveyAttachmentNotFoundError();
-  if (row.error_code === "WEILU_SURVEY_ATTACHMENT_QUOTA") {
-    throw new SurveyAttachmentQuotaError();
+  if (
+    row.error_code === "WEILU_SURVEY_ATTACHMENT_QUOTA" ||
+    row.error_code === "WEILU_PRIVATE_ATTACHMENT_QUOTA"
+  ) {
+    throw new PrivateAttachmentQuotaError();
   }
   if (row.error_code === "WEILU_SURVEY_ATTACHMENT_IDEMPOTENCY_MISMATCH") {
     throw new SurveyAttachmentIdempotencyMismatchError();

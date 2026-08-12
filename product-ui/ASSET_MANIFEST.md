@@ -13,8 +13,8 @@
 
 | 文件 | 可见性示例 |
 | --- | --- |
-| `evidence/upstream-breaker-off.jpg` | 上游断路器断开；内部与客户可见。 |
-| `evidence/loto-lock-tag.jpg` | 上锁挂牌（LOTO）；内部与客户可见。 |
+| `evidence/upstream-breaker-off.jpg` | 上游断路器断开；公开的合成演示源图。页面提交后会生成仅当前负责工程师、调度与主管可见的私有隔离附件副本。 |
+| `evidence/loto-lock-tag.jpg` | 上锁挂牌（LOTO）；公开的合成演示源图。页面提交后会生成仅当前负责工程师、调度与主管可见的私有隔离附件副本。 |
 | `evidence/contactor-defect.jpg` | 接触器制造缺陷；仅内部诊断证据。 |
 | `evidence/safety-meter-test.jpg` | 更换后安全测试；客户可见恢复证据。 |
 | `evidence/quarantined-contactor.jpg` | 拆下件隔离；仅内部库存责任证据。 |

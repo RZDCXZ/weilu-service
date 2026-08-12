@@ -1297,7 +1297,10 @@ export type DispatchWorkOrderContext = {
   currentResponsibility: {
     id: string;
     workOrderId: string;
-    engineer: { displayName: string };
+    engineer: {
+      displayName: string;
+      safetyQualificationExpiresAt: string | null;
+    };
     acceptedAt: string;
   } | null;
 };
@@ -1392,6 +1395,48 @@ export type DispatchInvitationCommandResult = {
 export type ServiceVisitStatus =
   "scheduled" | "in_service" | "completed" | "reassigned";
 
+export type PhysicalIsolationChecklist = {
+  siteSafetyConfirmed: boolean;
+  inputPowerDisconnected: boolean;
+  lockedAndTagged: boolean;
+  isolationVerified: boolean;
+};
+
+export type PhysicalIsolationAttachment = {
+  id: string;
+  fileName: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+  sizeBytes: number;
+  sha256: string;
+  state: "submitted";
+  sanitized: boolean;
+  metadataRemoved: boolean;
+  submittedAt: string;
+};
+
+export type PhysicalIsolationRecord = {
+  id: string;
+  version: number;
+  visitId: string;
+  workOrderId: string;
+  requestId: string;
+  deviceId: string;
+  correctsRecordId: string | null;
+  correctionReason: string | null;
+  checklist: PhysicalIsolationChecklist;
+  method: "upstream_breaker_loto" | "local_isolator_loto";
+  methodDetail: string;
+  confirmedBy: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  confirmedAt: string;
+  submittedAt: string;
+  immutable: true;
+  attachments: PhysicalIsolationAttachment[];
+};
+
 export type ServiceVisit = {
   id: string;
   stateVersion: number;
@@ -1425,6 +1470,15 @@ export type ServiceVisit = {
   actualServiceMinutes: number | null;
   reassignedAt: string | null;
   canCurrentEngineerOperate: boolean;
+  physicalIsolation: PhysicalIsolationRecord | null;
+  physicalIsolationQualificationHandoff: {
+    qualificationExpiresAt: string;
+    authorizedByIdentityKey: "supervisor";
+    reason: string;
+    recordedAt: string;
+    immutable: true;
+  } | null;
+  physicalIsolationRequired: boolean;
 };
 
 export type ServiceVisitCommandResult = {
@@ -1432,6 +1486,10 @@ export type ServiceVisitCommandResult = {
   workOrder: DispatchWorkOrderContext;
   replayed: boolean;
   completedAt: string;
+};
+
+export type PhysicalIsolationCommandResult = ServiceVisitCommandResult & {
+  isolation: PhysicalIsolationRecord;
 };
 
 export type EngineerCurrentServiceVisitWorkspace = {
@@ -2271,6 +2329,41 @@ export interface SandboxStore {
     expectedVersion: number;
     now: string;
   }): Promise<ServiceVisitCommandResult>;
+  submitServiceVisitPhysicalIsolation(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    visitId: string;
+    expectedVersion: number;
+    checklist: PhysicalIsolationChecklist;
+    method: PhysicalIsolationRecord["method"];
+    methodDetail: string;
+    attachments: Array<{
+      fileName: string;
+      contentType: PhysicalIsolationAttachment["contentType"];
+      sizeBytes: number;
+      sha256: string;
+      fileBase64: string;
+      sanitized: boolean;
+      metadataRemoved: boolean;
+    }>;
+    correctionOfRecordId: string | null;
+    correctionReason: string | null;
+    now: string;
+  }): Promise<PhysicalIsolationCommandResult>;
+  getServiceVisitPhysicalIsolationAttachment(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    attachmentId: string;
+    asOf: string;
+  }): Promise<{
+    attachment: Pick<
+      PhysicalIsolationAttachment,
+      "fileName" | "contentType" | "sizeBytes"
+    >;
+    bytes: Buffer;
+  } | null>;
   requestWorkOrderTransfer(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2738,10 +2831,10 @@ export class SurveyRevisionInvalidError extends Error {
   }
 }
 
-export class SurveyAttachmentQuotaError extends Error {
+export class PrivateAttachmentQuotaError extends Error {
   constructor() {
     super("当前沙箱的附件文件数或总大小已达到上限");
-    this.name = "SurveyAttachmentQuotaError";
+    this.name = "PrivateAttachmentQuotaError";
   }
 }
 
