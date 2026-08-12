@@ -1005,9 +1005,17 @@ export function SandboxShell({
     (identity.identityKey === "customer_operator" &&
       selectedScreen === "WL-CUS14") ||
     (identity.identityKey === "dispatch" &&
-      ["WL-DSP01", "WL-DSP03", "WL-DSP04", "WL-DSP07", "WL-DSP10"].includes(
-        selectedScreen ?? "",
-      )) ||
+      [
+        "WL-DSP01",
+        "WL-DSP03",
+        "WL-DSP04",
+        "WL-DSP05",
+        "WL-DSP06",
+        "WL-DSP07",
+        "WL-DSP08",
+        "WL-DSP09",
+        "WL-DSP10",
+      ].includes(selectedScreen ?? "")) ||
     (identity.identityKey === "engineer" &&
       [
         "WL-ENG01",
