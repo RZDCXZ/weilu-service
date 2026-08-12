@@ -526,7 +526,11 @@ export function DispatchServiceVisitsWorkspace({
                       disabled={
                         !selectedWorkOrder.currentResponsibility || isSupervisor
                       }
-                      onClick={() => setScheduleOpen(true)}
+                      onClick={() =>
+                        onNavigate("WL-DSP08", {
+                          workOrderId: selectedWorkOrder.id,
+                        })
+                      }
                     >
                       <CalendarDots size={17} aria-hidden="true" />
                       安排访问
@@ -534,7 +538,13 @@ export function DispatchServiceVisitsWorkspace({
                     <Button
                       variant="secondary"
                       disabled={!selectedWorkOrder.currentResponsibility}
-                      onClick={() => setTransferOpen(true)}
+                      onClick={() =>
+                        isSupervisor
+                          ? setTransferOpen(true)
+                          : onNavigate("WL-DSP09", {
+                              workOrderId: selectedWorkOrder.id,
+                            })
+                      }
                     >
                       <UserSwitch size={17} aria-hidden="true" />
                       转派
