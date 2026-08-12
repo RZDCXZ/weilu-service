@@ -37,6 +37,8 @@ import {
   decideWarrantyClassificationStatement,
   raiseWarrantyClassificationDisputeStatement,
   reviewWarrantyClassificationStatement,
+  publishPaidRepairPlanStatement,
+  decidePaidRepairPlanStatement,
   proposeTemporaryRestorationStatement,
   getServiceVisitPhysicalIsolationAttachmentStatement,
   requestWorkOrderTransferStatement,
@@ -51,6 +53,7 @@ import {
   physicalIsolationCommandFromResult,
   serviceVisitDiagnosisCommandFromResult,
   warrantyClassificationWorkspaceFromResult,
+  paidRepairPlanCommandFromResult,
   temporaryRestorationCommandFromResult,
   serviceVisitPhysicalIsolationAttachmentFromResult,
   workOrderTransferRequestCommandFromResult,
@@ -1043,6 +1046,26 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return serviceRequestCommandFromResult(
           await execute(reviewWarrantyClassificationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async publishPaidRepairPlan(input) {
+      try {
+        return paidRepairPlanCommandFromResult(
+          await execute(publishPaidRepairPlanStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async decidePaidRepairPlan(input) {
+      try {
+        return paidRepairPlanCommandFromResult(
+          await execute(decidePaidRepairPlanStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

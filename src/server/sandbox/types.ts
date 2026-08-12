@@ -893,7 +893,7 @@ export type ServiceSlaPause = {
   reasonCode: ServiceSlaPauseReason;
   evidence: string;
   requestedBy: {
-    identityKey: "dispatch";
+    identityKey: "dispatch" | "supervisor";
     displayName: string;
     role: string;
   };
@@ -907,7 +907,7 @@ export type ServiceSlaPause = {
   reviewedAt: string | null;
   rejectionReason: string | null;
   endedBy: {
-    identityKey: "dispatch" | "supervisor";
+    identityKey: "customer_admin" | "dispatch" | "supervisor";
     displayName: string;
     role: string;
   } | null;
@@ -1180,6 +1180,7 @@ export type ServiceRequestDetail = {
   temporaryRestoration: TemporaryRestorationState;
   diagnosis?: ServiceVisitDiagnosis | null;
   warrantyClassification?: WarrantyClassificationState;
+  paidRepair?: PaidRepairPlanState;
   fulfillmentResult:
     | {
         type: "customer_cancelled";
@@ -1210,6 +1211,15 @@ export type ServiceRequestDetail = {
         availableDeviceIds: string[];
         excludedDeviceId: string;
         recordedAt: string;
+      }
+    | {
+        type: "customer_unauthorized_repair";
+        final: true;
+        reason: "declined" | "expired";
+        planId: string;
+        planVersion: number;
+        recordedAt: string;
+        deviceRestored: false;
       }
     | null;
   customerConfirmation:
@@ -1632,6 +1642,81 @@ export type WarrantyClassificationState = {
   dispute: WarrantyClassificationDispute | null;
   reviews: WarrantyClassificationReview[];
   effectiveClassification: WarrantyClassification | null;
+};
+
+export type PaidRepairPlanStatus =
+  | "awaiting_customer_decision"
+  | "authorized"
+  | "declined"
+  | "expired"
+  | "superseded"
+  | "warranty_review_pending"
+  | "warranty_review_changed_responsibility";
+
+export type PaidRepairPart = {
+  sku: string;
+  name: string;
+  quantity: number;
+  unitPriceCnyFen: number;
+};
+
+export type PaidRepairPlan = {
+  id: string;
+  requestId: string;
+  version: number;
+  stateVersion: 1;
+  originalDecisionId: string;
+  originalDecisionVersion: number;
+  diagnosisId: string;
+  diagnosisVersion: number;
+  repairScope: string;
+  parts: PaidRepairPart[];
+  serviceLaborMinutes: number;
+  quotedPrice: { currency: "CNY"; amountFen: number };
+  publishedBy: {
+    identityKey: "supervisor";
+    displayName: string;
+    role: string;
+  };
+  publishedAt: string;
+  expiresAt: string;
+  status: PaidRepairPlanStatus;
+  decision: {
+    id: string;
+    decision: "authorize" | "decline";
+    decidedBy: {
+      identityKey: "customer_admin";
+      displayName: string;
+      role: string;
+    };
+    decidedAt: string;
+    immutable: true;
+  } | null;
+  expiration: {
+    id: string;
+    expiredAt: string;
+    detectedAt: string;
+    immutable: true;
+  } | null;
+  slaPause: {
+    id: string;
+    status: "approved" | "ended";
+    startsAt: string;
+    endedAt: string | null;
+    reasonCode: "awaiting_paid_repair_decision";
+  } | null;
+  immutable: true;
+};
+
+export type PaidRepairPlanState = {
+  versions: PaidRepairPlan[];
+  currentPlan: PaidRepairPlan | null;
+  currentFeeResponsibility: WarrantyClassification | null;
+  authorizationAllowed: boolean;
+};
+
+export type PaidRepairPlanCommandResult = ServiceRequestCommandResult & {
+  paidRepairPlan: PaidRepairPlan;
 };
 
 export type ServiceVisit = {
@@ -2614,6 +2699,31 @@ export interface SandboxStore {
     rationale: string;
     now: string;
   }): Promise<ServiceRequestCommandResult>;
+  publishPaidRepairPlan(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    originalDecisionId: string;
+    expectedOriginalDecisionVersion: number;
+    repairScope: string;
+    parts: PaidRepairPart[];
+    serviceLaborMinutes: number;
+    quotedPriceCnyFen: number;
+    now: string;
+  }): Promise<PaidRepairPlanCommandResult>;
+  decidePaidRepairPlan(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    planId: string;
+    expectedPlanVersion: number;
+    decision: "authorize" | "decline";
+    now: string;
+  }): Promise<PaidRepairPlanCommandResult>;
   proposeTemporaryRestoration(input: {
     sandboxId: string;
     sessionTokenHash: string;

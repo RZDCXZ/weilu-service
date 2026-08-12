@@ -148,6 +148,9 @@ const lazyStore: SandboxStore = {
     databaseStore().raiseWarrantyClassificationDispute(input),
   reviewWarrantyClassification: (input) =>
     databaseStore().reviewWarrantyClassification(input),
+  publishPaidRepairPlan: (input) =>
+    databaseStore().publishPaidRepairPlan(input),
+  decidePaidRepairPlan: (input) => databaseStore().decidePaidRepairPlan(input),
   proposeTemporaryRestoration: (input) =>
     databaseStore().proposeTemporaryRestoration(input),
   getServiceVisitPhysicalIsolationAttachment: (input) =>
@@ -229,6 +232,8 @@ const lazyCleanupStore: SandboxCleanupStore = {
     cleanupDatabaseStore().advanceInstallationContractExpirations(input),
   advanceServiceContractExpirations: (input) =>
     cleanupDatabaseStore().advanceServiceContractExpirations(input),
+  advancePaidRepairPlanExpirations: (input) =>
+    cleanupDatabaseStore().advancePaidRepairPlanExpirations!(input),
   enqueueExpired: (input) => cleanupDatabaseStore().enqueueExpired(input),
   claim: (input) => cleanupDatabaseStore().claim(input),
   fail: (input) => cleanupDatabaseStore().fail(input),

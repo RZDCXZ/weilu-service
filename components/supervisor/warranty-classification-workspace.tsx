@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { SlaCommandConfirmation } from "@/components/sla/sla-command-confirmation";
+import { PaidRepairPlanPublisher } from "@/components/supervisor/paid-repair-plan-publisher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -268,7 +269,7 @@ export function WarrantyClassificationWorkspace({
           <h1>{isReviewer ? "质保争议独立复核" : "质保费用归类"}</h1>
           <p>
             {isReviewer
-              ? "只在客户管理员已提出争议后复核；新记录会引用原判定，并作为当前费用效力，绝不修改工程诊断或原判定。"
+              ? "只在客户管理员已提出争议后复核；新记录会引用原判定并更新当前费用效力，绝不修改工程诊断或原判定。复核等待不暂停 SLA。"
               : "仅依据不可变诊断、故障原因与受理时冻结的设备 / 安装质保期归类；服务等级只影响 SLA。"}
           </p>
         </div>
@@ -593,6 +594,13 @@ export function WarrantyClassificationWorkspace({
                     {isReviewer ? "提交独立复核" : "记录质保归类"}
                   </Button>
                 </div>
+                {!isReviewer && decision?.classification === "customer_paid" ? (
+                  <PaidRepairPlanPublisher
+                    sandbox={sandbox}
+                    requestId={selected.request.id}
+                    decision={decision}
+                  />
+                ) : null}
               </section>
             </>
           ) : null}

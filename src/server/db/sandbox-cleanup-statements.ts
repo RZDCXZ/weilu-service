@@ -15,6 +15,9 @@ type AdvanceInstallationContractExpirationsInput = Parameters<
 type AdvanceServiceContractExpirationsInput = Parameters<
   SandboxCleanupStore["advanceServiceContractExpirations"]
 >[0];
+type AdvancePaidRepairPlanExpirationsInput = Parameters<
+  NonNullable<SandboxCleanupStore["advancePaidRepairPlanExpirations"]>
+>[0];
 type ClaimInput = Parameters<SandboxCleanupStore["claim"]>[0];
 type FailInput = Parameters<SandboxCleanupStore["fail"]>[0];
 type CompleteInput = Parameters<SandboxCleanupStore["complete"]>[0];
@@ -92,6 +95,17 @@ export function advanceServiceContractExpirationsStatement(
   return sql`
     select app.advance_due_service_contracts(
       ${input.asOf}::timestamptz
+    ) as expired_count
+  `;
+}
+
+export function advancePaidRepairPlanExpirationsStatement(
+  input: AdvancePaidRepairPlanExpirationsInput,
+) {
+  return sql`
+    select app.advance_due_paid_repair_plans(
+      ${input.asOf}::timestamptz,
+      ${input.limit}::integer
     ) as expired_count
   `;
 }

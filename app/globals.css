@@ -16228,6 +16228,506 @@ small {
   font-weight: 720;
 }
 
+/* WL-CUS09 · paid repair authorization */
+.paid-repair-workspace {
+  width: min(100%, 1320px);
+  margin: 0 auto;
+  padding: 28px clamp(18px, 3vw, 36px) 48px;
+}
+
+.paid-repair-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 20px;
+}
+
+.paid-repair-header h1 {
+  margin-bottom: 8px;
+  font-size: clamp(30px, 4vw, 42px);
+  line-height: 1.08;
+}
+
+.paid-repair-header p {
+  max-width: 720px;
+  margin-bottom: 0;
+}
+
+.paid-repair-message,
+.paid-repair-boundary,
+.paid-repair-permission {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 14px 16px;
+}
+
+.paid-repair-message {
+  margin: 16px 0 0;
+}
+
+.paid-repair-message.is-success {
+  border-color: color-mix(in srgb, var(--success), white 60%);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.paid-repair-message.is-error {
+  border-color: color-mix(in srgb, var(--danger), white 60%);
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.paid-repair-boundary {
+  margin-top: 18px;
+  border-color: color-mix(in srgb, var(--warning), white 55%);
+  background: #fff8e9;
+}
+
+.paid-repair-boundary strong {
+  display: block;
+  color: var(--ink);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paid-repair-boundary p,
+.paid-repair-permission p {
+  margin: 3px 0 0;
+}
+
+.paid-repair-permission {
+  margin-top: 14px;
+  background: var(--surface-2);
+}
+
+.paid-repair-permission > div {
+  flex: 1;
+}
+
+.paid-repair-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: 20px;
+  align-items: start;
+  margin-top: 20px;
+}
+
+.paid-repair-layout > main {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.paid-repair-card,
+.paid-repair-decision,
+.paid-repair-dispute,
+.paid-repair-side > section,
+.paid-repair-empty {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  padding: 20px;
+}
+
+.paid-repair-card h2,
+.paid-repair-decision h2,
+.paid-repair-dispute h2 {
+  margin-bottom: 14px;
+  font-size: 21px;
+}
+
+.paid-repair-card > p:last-child,
+.paid-repair-decision > p:last-child,
+.paid-repair-dispute > p:last-child {
+  margin-bottom: 0;
+}
+
+.paid-repair-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.paid-repair-facts > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 12px 12px 0;
+}
+
+.paid-repair-facts > div:nth-child(even) {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+
+.paid-repair-facts dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.paid-repair-facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.paid-repair-lock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.paid-repair-parts {
+  margin-bottom: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.paid-repair-parts [role="row"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 120px;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.paid-repair-parts [role="cell"]:last-child {
+  text-align: right;
+}
+
+.paid-repair-parts strong,
+.paid-repair-parts small {
+  display: block;
+}
+
+.paid-repair-parts small {
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.paid-repair-consequences {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paid-repair-consequences li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  color: var(--ink-2);
+}
+
+.paid-repair-consequences strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
+}
+
+.paid-repair-decision {
+  border-color: var(--clay);
+  background: color-mix(in srgb, var(--clay-soft), white 50%);
+}
+
+.paid-repair-decision.is-closed {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.paid-repair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.paid-repair-decline-confirmation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 12px;
+  color: var(--danger-dark);
+}
+
+.paid-repair-decline-confirmation p {
+  margin-bottom: 0;
+  color: inherit;
+}
+
+.paid-repair-decline-confirmation .paid-repair-actions {
+  grid-column: 2;
+}
+
+.paid-repair-dispute form,
+.paid-repair-dispute form label {
+  display: grid;
+  gap: 10px;
+}
+
+.paid-repair-dispute form {
+  margin-top: 14px;
+}
+
+.paid-repair-dispute form label {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.paid-repair-dispute textarea {
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.paid-repair-dispute-history {
+  border-left: 3px solid var(--warning);
+  padding-left: 14px;
+}
+
+.paid-repair-dispute-history p {
+  margin: 10px 0 4px;
+}
+
+.paid-repair-dispute-history small {
+  color: var(--muted);
+}
+
+.paid-repair-side {
+  display: grid;
+  gap: 14px;
+  position: sticky;
+  top: 20px;
+}
+
+.paid-repair-side > section strong {
+  display: block;
+  line-height: 1.5;
+}
+
+.paid-repair-side > section p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.paid-repair-empty {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  min-height: 260px;
+  margin-top: 20px;
+  text-align: center;
+}
+
+.paid-repair-empty p {
+  max-width: 560px;
+  margin-bottom: 0;
+}
+
+.paid-repair-publisher {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line-strong);
+  padding-top: 18px;
+}
+
+.paid-repair-publisher > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.paid-repair-publisher h3,
+.paid-repair-publisher > p {
+  margin-bottom: 0;
+}
+
+.paid-repair-publisher__notice,
+.paid-repair-publisher__error,
+.paid-repair-publisher__lock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.paid-repair-publisher__notice {
+  color: var(--success);
+}
+
+.paid-repair-publisher__error {
+  color: var(--danger-dark);
+}
+
+.paid-repair-publisher__current {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 10px;
+  align-items: center;
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: var(--surface-2);
+}
+
+.paid-repair-publisher__current strong {
+  justify-self: end;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paid-repair-publisher__current small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+
+.paid-repair-publisher form,
+.paid-repair-publisher label {
+  display: grid;
+  gap: 7px;
+}
+
+.paid-repair-publisher form {
+  gap: 12px;
+}
+
+.paid-repair-publisher label {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.paid-repair-publisher input,
+.paid-repair-publisher textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 9px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.paid-repair-publisher textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.paid-repair-publisher__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.paid-repair-publisher__lock {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 979px) {
+  .paid-repair-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .paid-repair-side {
+    position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .paid-repair-workspace {
+    padding: 20px 16px calc(var(--mobile-bottom-nav-height) + 28px);
+  }
+
+  .paid-repair-header {
+    display: grid;
+    gap: 12px;
+  }
+
+  .paid-repair-header h1 {
+    font-size: 30px;
+  }
+
+  .paid-repair-permission {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .paid-repair-permission > button {
+    width: 100%;
+  }
+
+  .paid-repair-card,
+  .paid-repair-decision,
+  .paid-repair-dispute,
+  .paid-repair-side > section {
+    padding: 16px;
+  }
+
+  .paid-repair-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .paid-repair-facts > div:nth-child(even) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .paid-repair-parts [role="row"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .paid-repair-parts [role="cell"]:last-child {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .paid-repair-actions,
+  .paid-repair-actions > button {
+    width: 100%;
+  }
+
+  .paid-repair-decline-confirmation {
+    grid-template-columns: 1fr;
+  }
+
+  .paid-repair-decline-confirmation .paid-repair-actions {
+    grid-column: 1;
+  }
+
+  .paid-repair-publisher__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .paid-repair-publisher button {
+    width: 100%;
+  }
+}
+
 .diagnosis-workspace__textarea textarea,
 .warranty-classification__rationale textarea {
   width: 100%;

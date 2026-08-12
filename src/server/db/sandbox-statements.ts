@@ -150,6 +150,9 @@ import type {
   WarrantyClassificationReview,
   WarrantyClassificationState,
   WarrantyClassificationWorkspace,
+  PaidRepairPlan,
+  PaidRepairPlanCommandResult,
+  PaidRepairPlanState,
   WorkOrderTransfer,
   WorkOrderTransferCommandResult,
   WorkOrderTransferRequest,
@@ -709,6 +712,51 @@ export function reviewWarrantyClassificationStatement(
       ${input.expectedDisputeVersion},
       ${input.classification},
       ${input.rationale},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function publishPaidRepairPlanStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["publishPaidRepairPlan"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.publish_paid_repair_plan(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.originalDecisionId}::uuid,
+      ${input.expectedOriginalDecisionVersion},
+      ${input.repairScope},
+      ${JSON.stringify(input.parts)}::jsonb,
+      ${input.serviceLaborMinutes},
+      ${input.quotedPriceCnyFen},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function decidePaidRepairPlanStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["decidePaidRepairPlan"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.decide_paid_repair_plan(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.planId}::uuid,
+      ${input.expectedPlanVersion},
+      ${input.decision},
       ${input.now}::timestamptz
     )
   `;
@@ -3078,6 +3126,70 @@ function normalizeWarrantyClassificationState(
   };
 }
 
+function normalizePaidRepairPlan(plan: PaidRepairPlan): PaidRepairPlan {
+  return {
+    ...plan,
+    publishedAt: iso(plan.publishedAt),
+    expiresAt: iso(plan.expiresAt),
+    decision: plan.decision
+      ? { ...plan.decision, decidedAt: iso(plan.decision.decidedAt) }
+      : null,
+    expiration: plan.expiration
+      ? {
+          ...plan.expiration,
+          expiredAt: iso(plan.expiration.expiredAt),
+          detectedAt: iso(plan.expiration.detectedAt),
+        }
+      : null,
+    slaPause: plan.slaPause
+      ? {
+          ...plan.slaPause,
+          startsAt: iso(plan.slaPause.startsAt),
+          endedAt: plan.slaPause.endedAt ? iso(plan.slaPause.endedAt) : null,
+        }
+      : null,
+  };
+}
+
+function normalizePaidRepairPlanState(
+  state: PaidRepairPlanState | null | undefined,
+): PaidRepairPlanState {
+  return {
+    versions: (state?.versions ?? []).map(normalizePaidRepairPlan),
+    currentPlan: state?.currentPlan
+      ? normalizePaidRepairPlan(state.currentPlan)
+      : null,
+    currentFeeResponsibility: state?.currentFeeResponsibility ?? null,
+    authorizationAllowed: state?.authorizationAllowed ?? false,
+  };
+}
+
+export function paidRepairPlanCommandFromResult(
+  result: unknown,
+): PaidRepairPlanCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: PaidRepairPlanCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceRequestNotFoundError();
+  throwServiceRequestError(row.error_code);
+  const snapshot = jsonValue<PaidRepairPlanCommandResult>(
+    row.result_snapshot as PaidRepairPlanCommandResult | string,
+  );
+  return {
+    ...normalizeServiceRequestDetail(snapshot),
+    paidRepairPlan: normalizePaidRepairPlan(snapshot.paidRepairPlan),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
 function normalizeServiceVisit(visit: ServiceVisit): ServiceVisit {
   return {
     ...visit,
@@ -3697,6 +3809,7 @@ function normalizeServiceRequestDetail(
     warrantyClassification: normalizeWarrantyClassificationState(
       detail.warrantyClassification,
     ),
+    paidRepair: normalizePaidRepairPlanState(detail.paidRepair),
     fulfillmentResult: detail.fulfillmentResult
       ? {
           ...detail.fulfillmentResult,

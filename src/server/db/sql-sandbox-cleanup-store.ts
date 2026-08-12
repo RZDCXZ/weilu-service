@@ -6,6 +6,7 @@ import {
   advanceInstallationContractExpirationsStatement,
   advancePortalInvitationExpirationsStatement,
   advanceServiceContractExpirationsStatement,
+  advancePaidRepairPlanExpirationsStatement,
   claimSandboxCleanupStatement,
   completeSandboxCleanupStatement,
   deliverPendingServiceRequestNotificationsStatement,
@@ -163,6 +164,18 @@ export function createSqlSandboxCleanupStore(
       const count = Number(row.expired_count);
       if (!Number.isSafeInteger(count) || count < 0) {
         throw new Error("服务合同到期任务返回了无效数量");
+      }
+      return count;
+    },
+
+    async advancePaidRepairPlanExpirations(input) {
+      const row = rowsFromResult<RawExpirationCountRow>(
+        await execute(advancePaidRepairPlanExpirationsStatement(input)),
+      )[0];
+      if (!row) throw new Error("付费维修方案过期任务没有返回结果");
+      const count = Number(row.expired_count);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error("付费维修方案过期任务返回了无效数量");
       }
       return count;
     },

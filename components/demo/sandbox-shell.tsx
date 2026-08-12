@@ -31,6 +31,7 @@ import { MembershipWorkspace } from "@/components/customer/membership-workspace"
 import { CustomerRemoteResolutionWorkspace } from "@/components/customer/remote-resolution-workspace";
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
 import { CustomerTemporaryRestorationWorkspace } from "@/components/customer/temporary-restoration-workspace";
+import { CustomerPaidRepairWorkspace } from "@/components/customer/paid-repair-workspace";
 import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
 import { DispatchInvitationWorkspace } from "@/components/dispatch/dispatch-invitation-workspace";
 import { DispatchServiceVisitsWorkspace } from "@/components/dispatch/service-visits-workspace";
@@ -126,6 +127,7 @@ const customerAdminNavigation = [
   ["站点与设备", Gauge, "WL-CUS02"],
   ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ["服务请求详情", Wrench, "WL-CUS05"],
+  ["付费维修", FileText, "WL-CUS09"],
   ["临时方案确认", Headset, "WL-CUS07"],
   ["安装合同确认", FileText, "WL-CUS11"],
   ["安装变更", ArrowsClockwise, "WL-CUS16"],
@@ -178,6 +180,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["客户概览", House, "WL-CUS01"],
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
+    ["付费维修", FileText, "WL-CUS09"],
     ["临时方案确认", Headset, "WL-CUS07"],
     ["安装合同确认", FileText, "WL-CUS11"],
     ["服务合同与权益", ShieldCheck, "WL-CUS13"],
@@ -1771,6 +1774,14 @@ export function SandboxShell({
             <CustomerTemporaryRestorationWorkspace
               sandbox={sandbox}
               onNavigate={navigateScreen}
+            />
+          ) : ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) && activeScreen === "WL-CUS09" ? (
+            <CustomerPaidRepairWorkspace
+              sandbox={sandbox}
+              onNavigate={navigateScreen}
+              onOpenRoleSwitcher={() => openSwitcher()}
             />
           ) : identity.identityKey === "sales" &&
             [

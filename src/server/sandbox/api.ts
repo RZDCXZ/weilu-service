@@ -810,6 +810,37 @@ const warrantyClassificationReviewBody = z
   })
   .strict();
 
+const paidRepairPartBody = z
+  .object({
+    sku: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(120),
+    quantity: z.int().positive().max(1000),
+    unitPriceCnyFen: z.int().positive().max(100_000_000),
+  })
+  .strict();
+
+const publishPaidRepairPlanBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    originalDecisionId: z.uuid(),
+    expectedOriginalDecisionVersion: z.int().positive(),
+    repairScope: z.string().trim().min(8).max(1200),
+    parts: z.array(paidRepairPartBody).min(1).max(50),
+    serviceLaborMinutes: z.int().positive().max(100_000),
+    quotedPriceCnyFen: z.int().positive().max(100_000_000),
+  })
+  .strict();
+
+const decidePaidRepairPlanBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedPlanVersion: z.int().positive(),
+    decision: z.enum(["authorize", "decline"]),
+  })
+  .strict();
+
 const temporaryRestorationProposalBody = serviceVisitCommandBody
   .extend({
     availableDeviceIds: z.array(z.uuid()).length(3),
@@ -4082,6 +4113,88 @@ export function createSandboxApi(options: SandboxApiOptions) {
   );
 
   app.post(
+    "/customer/service-requests/:requestId/paid-repair-plans/:planId/decisions",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      const planId = z.uuid().safeParse(c.req.param("planId"));
+      if (!requestId.success || !planId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "付费维修方案不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        { crossOrigin: "只接受同源维修授权", csrf: "维修授权校验失败" },
+      );
+      if (context instanceof Response) return context;
+      const parsed = decidePaidRepairPlanBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_service_request", message: "维修授权字段无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.decidePaidRepairPlan({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          requestId: requestId.data,
+          planId: planId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        if (error instanceof ServiceRequestVersionMismatchError) {
+          const current = await options.sandboxStore.getServiceRequest({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            requestId: requestId.data,
+            asOf: (options.now?.() ?? new Date()).toISOString(),
+          });
+          c.header("Cache-Control", "private, no-store");
+          return c.json(
+            {
+              error: "service_request_changed",
+              message: error.message,
+              current,
+            },
+            409,
+          );
+        }
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("paid_repair_plan_decision_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "paid_repair_plan_decision_failed",
+            message: "维修授权暂时无法正式记录，请使用相同幂等键安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
     "/customer/service-requests/:requestId/warranty-classification-disputes",
     async (c) => {
       const requestId = z.uuid().safeParse(c.req.param("requestId"));
@@ -5827,6 +5940,72 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "warranty_classification_decision_failed",
             message: "质保判定暂时无法正式记录，请使用相同幂等键安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
+    "/supervisor/service-requests/:requestId/paid-repair-plans",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        { crossOrigin: "只接受同源付费维修方案", csrf: "付费维修方案校验失败" },
+      );
+      if (context instanceof Response) return context;
+      const parsed = publishPaidRepairPlanBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: "invalid_service_request",
+            message: "付费维修方案资料不完整",
+          },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.publishPaidRepairPlan({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          requestId: requestId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("paid_repair_plan_publish_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "paid_repair_plan_publish_failed",
+            message: "付费维修方案暂时无法发布，请使用相同幂等键安全重试",
             correlationId,
           },
           503,
