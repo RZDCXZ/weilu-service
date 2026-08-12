@@ -10,7 +10,7 @@ const allowedCommands: Record<string, Record<string, readonly string[]>> = {
     work_order: ["dispatch-engineer"],
   },
   engineer: {
-    work_order: ["record-physical-isolation"],
+    work_order: ["record-physical-isolation", "record-diagnosis"],
   },
   warehouse: {
     parts_request: ["reserve-parts"],

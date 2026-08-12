@@ -1,4 +1,5 @@
-export type OnlineOnlyFormalAction = "arrival" | "physical_isolation";
+export type OnlineOnlyFormalAction =
+  "arrival" | "physical_isolation" | "diagnosis";
 
 export type OnlineOnlyFormalActionState = {
   canSubmit: boolean;
@@ -25,16 +26,29 @@ export function onlineOnlyFormalActionState(
         };
   }
 
+  const labels =
+    action === "diagnosis"
+      ? {
+          online: "提交现场诊断",
+          offline: "离线：无法提交诊断",
+          incomplete: "当前离线：诊断只能联网记录，草稿尚未形成正式工程事实。",
+        }
+      : {
+          online: "记录物理隔离",
+          offline: "离线：仅保留草稿",
+          incomplete:
+            "当前离线：物理隔离只能联网记录，草稿尚未形成正式隔离事实。",
+        };
+
   return online
     ? {
         canSubmit: true,
-        buttonLabel: "记录物理隔离",
+        buttonLabel: labels.online,
         incompleteMessage: "",
       }
     : {
         canSubmit: false,
-        buttonLabel: "离线：仅保留草稿",
-        incompleteMessage:
-          "当前离线：物理隔离只能联网记录，草稿尚未形成正式隔离事实。",
+        buttonLabel: labels.offline,
+        incompleteMessage: labels.incomplete,
       };
 }

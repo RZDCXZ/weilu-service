@@ -2985,6 +2985,197 @@ small {
   font-size: 10px;
 }
 
+/* Ticket 22: diagnosis and warranty are adjacent ledgers, not a disguised
+   “close work order” flow. */
+.diagnosis-ledger-layout {
+  display: grid;
+  grid-template-columns: minmax(210px, .64fr) minmax(0, 1.45fr);
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.diagnosis-original,
+.diagnosis-ledger-form {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+}
+.diagnosis-original {
+  border-right: 1px solid var(--line);
+  padding: 17px;
+  background: var(--surface-2);
+}
+.diagnosis-original h2,
+.diagnosis-ledger-form h2 {
+  margin: 4px 0 9px;
+  font-size: 19px;
+}
+.diagnosis-original > p {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.diagnosis-original ul {
+  display: grid;
+  gap: 6px;
+  margin: 15px 0 18px;
+  padding: 0;
+  list-style: none;
+}
+.diagnosis-original li {
+  border-left: 3px solid var(--danger);
+  padding: 6px 8px;
+  background: var(--surface);
+  font-size: 11px;
+}
+.diagnosis-original > div,
+.diagnosis-immutable-boundary,
+.warranty-prototype-lock {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 11px;
+}
+.diagnosis-original > div > span,
+.diagnosis-immutable-boundary > span {
+  display: grid;
+  gap: 3px;
+}
+.diagnosis-original > div strong { font-size: 11px; }
+.diagnosis-original > div small { color: var(--muted); font-size: 9px; line-height: 1.5; }
+.diagnosis-ledger-form { padding: 18px; }
+.diagnosis-result-toggle,
+.diagnosis-cause-grid {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 14px;
+  border: 0;
+  padding: 0;
+}
+.diagnosis-result-toggle {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.diagnosis-cause-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.diagnosis-result-toggle legend,
+.diagnosis-cause-grid legend { grid-column: 1 / -1; padding: 0; color: var(--muted); font-size: 11px; }
+.diagnosis-result-toggle label,
+.diagnosis-cause-grid label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  padding: 7px 8px;
+  font-size: 11px;
+}
+.diagnosis-result-toggle label:has(input:checked),
+.diagnosis-cause-grid label:has(input:checked) { border-color: var(--clay); background: var(--clay-soft); }
+.diagnosis-nonreproduced {
+  margin: 0 0 14px;
+  border-left: 3px solid var(--warning);
+  padding: 9px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.diagnosis-test-ledger {
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  padding: 13px;
+  background: var(--success-soft);
+}
+.diagnosis-test-ledger .section-heading { margin-bottom: 8px; }
+.diagnosis-test-ledger label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.diagnosis-test-ledger label span { display: grid; gap: 2px; }
+.diagnosis-test-ledger label strong { font-size: 11px; }
+.diagnosis-test-ledger label small { color: var(--muted); font-size: 11px; }
+.diagnosis-test-ledger label b { color: var(--success); font-size: 12px; }
+.diagnosis-immutable-record { position: relative; }
+.diagnosis-immutable-record > svg { position: absolute; top: 0; right: 0; color: var(--success); }
+.diagnosis-immutable-record dl { display: grid; grid-template-columns: 1fr 1fr; margin: 14px 0; border-top: 1px solid var(--line); }
+.diagnosis-immutable-record dl > div { border-bottom: 1px solid var(--line); padding: 9px 0; }
+.diagnosis-immutable-record dl > div:nth-child(even) { border-left: 1px solid var(--line); padding-left: 11px; }
+.diagnosis-immutable-record dt { color: var(--muted); font-size: 9px; }
+.diagnosis-immutable-record dd { margin: 4px 0 0; font-size: 11px; }
+.diagnosis-immutable-record > p { color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.diagnosis-immutable-record blockquote { margin: 12px 0; border-left: 3px solid var(--clay); padding-left: 10px; color: var(--ink); font-size: 11px; line-height: 1.6; }
+.diagnosis-immutable-boundary { color: var(--muted); font-size: 10px; line-height: 1.5; }
+
+.warranty-prototype-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, .55fr) minmax(280px, 1fr) minmax(280px, .95fr);
+  align-items: stretch;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.warranty-prototype-queue,
+.warranty-prototype-evidence,
+.warranty-prototype-decision { min-width: 0; border: 0; border-radius: 0; padding: 16px; }
+.warranty-prototype-queue { border-right: 1px solid var(--line); background: var(--surface-2); }
+.warranty-prototype-queue > button { display: grid; gap: 6px; width: 100%; min-height: 44px; margin-top: 11px; border: 0; box-shadow: inset 3px 0 0 var(--clay); padding: 12px; background: var(--surface); color: var(--ink); text-align: left; }
+.warranty-prototype-queue > button strong { font-size: 12px; }
+.warranty-prototype-queue > button span,
+.warranty-prototype-queue > button small { color: var(--muted); font-size: 11px; }
+.warranty-prototype-queue .priority-badge { justify-self: start; }
+.warranty-prototype-evidence { border-right: 1px solid var(--line); }
+.warranty-prototype-evidence h2,
+.warranty-prototype-decision h2 { margin: 4px 0 14px; font-size: 19px; }
+.warranty-prototype-evidence dl { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border-top: 1px solid var(--line); }
+.warranty-prototype-evidence dl > div { min-height: 64px; border-bottom: 1px solid var(--line); padding: 9px 9px 9px 0; }
+.warranty-prototype-evidence dl > div:nth-child(even) { border-left: 1px solid var(--line); padding-left: 9px; }
+.warranty-prototype-evidence dt,
+.warranty-prototype-dates dt { color: var(--muted); font-size: 11px; }
+.warranty-prototype-evidence dd,
+.warranty-prototype-dates dd { margin: 4px 0 0; font-size: 11px; line-height: 1.5; }
+.warranty-prototype-evidence blockquote { margin: 14px 0; border-left: 3px solid var(--clay); padding-left: 10px; color: var(--ink-2); font-size: 11px; line-height: 1.6; }
+.warranty-prototype-lock { color: var(--muted); font-size: 11px; }
+.warranty-prototype-dates { display: grid; margin: 0 0 14px; border-top: 1px solid var(--line); }
+.warranty-prototype-dates > div { border-bottom: 1px solid var(--line); padding: 9px 0; }
+.warranty-prototype-dates small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+.warranty-prototype-original,
+.warranty-prototype-recorded { display: grid; gap: 6px; margin: 0 0 13px; border: 1px solid var(--line); padding: 10px; background: var(--surface-2); }
+.warranty-prototype-original .priority-badge { justify-self: start; }
+.warranty-prototype-original p { margin: 0; color: var(--ink-2); font-size: 11px; }
+.warranty-prototype-original small { color: var(--muted); font-size: 11px; }
+.warranty-prototype-recorded { grid-template-columns: auto 1fr; align-items: start; background: var(--success-soft); color: var(--success); }
+.warranty-prototype-recorded span { display: grid; gap: 2px; }
+.warranty-prototype-recorded strong { font-size: 11px; }
+.warranty-prototype-recorded small { color: var(--success); font-size: 11px; line-height: 1.5; }
+.warranty-prototype-decision fieldset { display: grid; gap: 7px; border: 0; padding: 0; }
+.warranty-prototype-decision fieldset legend { padding: 0; color: var(--muted); font-size: 11px; }
+.warranty-prototype-decision fieldset > label:not(.field) { display: flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--line); padding: 7px 8px; font-size: 11px; }
+.warranty-prototype-decision fieldset > label:has(input:checked) { border-color: var(--clay); background: var(--clay-soft); }
+
+@media (max-width: 960px) {
+  .warranty-prototype-layout { grid-template-columns: minmax(180px, .55fr) 1.45fr; }
+  .warranty-prototype-decision { grid-column: 2; border-top: 1px solid var(--line); }
+}
+
+@media (max-width: 680px) {
+  .diagnosis-ledger-layout,
+  .warranty-prototype-layout { grid-template-columns: 1fr; }
+  .diagnosis-original,
+  .warranty-prototype-queue,
+  .warranty-prototype-evidence { border-right: 0; border-bottom: 1px solid var(--line); }
+  .warranty-prototype-decision { grid-column: auto; }
+  .diagnosis-cause-grid,
+  .diagnosis-result-toggle { grid-template-columns: 1fr; }
+  .diagnosis-immutable-record dl,
+  .warranty-prototype-evidence dl { grid-template-columns: 1fr; }
+  .diagnosis-immutable-record dl > div:nth-child(even),
+  .warranty-prototype-evidence dl > div:nth-child(even) { border-left: 0; padding-left: 0; }
+}
+
 .inventory-equation {
   display: grid;
   grid-template-columns: repeat(5, 1fr);

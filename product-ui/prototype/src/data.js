@@ -142,7 +142,7 @@ export const screenGroups = [
       define("engineer", "WL-ENG06", "P0", "设备登记与安装测试", "唯一序列号、线路、保护、接地、上电与充电测试", "提交测试版本", "form"),
       define("engineer", "WL-ENG07", "P0", "工单与服务访问", "安全、SLA、客户症状、当前访问、备件与历史", "开始现场访问", "visit"),
       define("engineer", "WL-ENG08", "P0", "安全与物理隔离", "停用待检说明、隔离人/时间/方式、必检项与证据", "记录物理隔离", "isolation"),
-      define("engineer", "WL-ENG09", "P0", "诊断、操作与恢复测试", "症状、诊断、原因、临时方案、功能与安全测试", "提交永久恢复", "diagnosis"),
+      define("engineer", "WL-ENG09", "P0", "故障诊断记录", "原始症状、结论、原因、检查、证据与客户可见性", "提交不可变诊断", "diagnosis"),
       define("engineer", "WL-ENG10", "P0", "备件动作", "兼容 SKU、申请、替代件、保管量、使用与退回", "申请兼容备件", "parts"),
       define("engineer", "WL-ENG11", "P1", "服务记录与更正", "到离场、服务分钟、操作、附件与客户可见范围", "在线提交记录", "form"),
       define("engineer", "WL-ENG12", "P1", "我的备件保管", "已发放、已使用、待退回、待报损与关联工单", "进入核对动作", "list"),

@@ -627,16 +627,66 @@ function QualificationHandoffScreen({ screen, role, actions }) {
 }
 
 function DiagnosisScreen({ screen, actions }) {
-  const [result, setResult] = useState("contactor");
+  const [conclusion, setConclusion] = useState("confirmed");
+  const [cause, setCause] = useState("manufacturing");
+  const [visibility, setVisibility] = useState("customer");
+  const [submitted, setSubmitted] = useState(false);
+  const [summary, setSummary] = useState("拆检确认交流接触器触点烧蚀，无法稳定闭合。");
+  const [evidence, setEvidence] = useState("接触器触点烧蚀照片、绝缘电阻测试与充电功能测试均对应第 3 台设备。");
+  const submit = () => {
+    actions.openCommand({
+      title: conclusion === "not-reproduced" ? "记录未复现诊断" : "记录现场诊断",
+      confirmLabel: "确认提交不可变诊断",
+      object: "SR-20260809-003 · VIS-20260810-002",
+      effects: [
+        "原始客户症状、严重度与安全历史继续保留",
+        "诊断、原因、检查与证据形成新的不可变工程事实",
+        "不会永久恢复设备、关闭工单或改变 SLA",
+      ],
+      onConfirmed: () => {
+        setSubmitted(true);
+        actions.showToast("现场诊断已记录；质保归类与永久恢复仍需各自的独立事实。");
+      },
+    });
+  };
   return (
     <div className="screen-content mobile-focus diagnosis-screen">
-      <PageHeader screen={screen} eyebrow="第二次服务访问 · VIS-20260810-002" status={{ label: "设备质保", tone: "success" }} />
-      <section className="diagnosis-fields"><label className="field"><span>客户观察（不可覆盖）</span><textarea value="充电约 20 分钟后闻到焦味，随后停止充电。" readOnly rows={2} /></label><label className="field"><span>工程师诊断</span><textarea defaultValue="接触器端子异常发热，触点无法稳定闭合。" rows={3} /></label><fieldset><legend>故障原因</legend>{[["contactor", "接触器制造缺陷"], ["install", "安装连接缺陷"], ["external", "外部供电原因"]].map(([value, label]) => <label key={value}><input type="radio" name="cause" value={value} checked={result === value} onChange={() => setResult(value)} /><span><strong>{label}</strong><small>{value === "contactor" ? "建议设备质保" : value === "install" ? "建议安装质保" : "不属于服务商延误暂停"}</small></span></label>)}</fieldset></section>
-      <EvidenceGallery limit={4} selectable onOpen={actions.openEvidence} />
-      <section className="test-results"><SectionHeading eyebrow="永久恢复前置" title="功能与安全测试" />{["绝缘与保护检查", "接地连续性", "上电自检", "充电功能", "访问控制"].map((item) => <label key={item}><input type="checkbox" defaultChecked /><span>{item}</span><b>通过</b></label>)}</section>
-      <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-ENG10")}>查看备件使用</Button><Button icon={ArrowRight} onClick={() => actions.openCommand({ title: "提交永久恢复", confirmLabel: "确认测试并永久恢复", effects: ["履约结果记录为永久恢复", "设备状态恢复为在用", "客户收到服务验收请求，工单仍等待客户确认"], next: "WL-CUS10", nextRole: "customerAdmin" })}>提交永久恢复</Button></div>
+      <PageHeader screen={screen} eyebrow="第二次服务访问 · VIS-20260810-002 · 工程事实" status={{ label: submitted ? "诊断已锁定" : "设备停用待检", tone: submitted ? "success" : "danger" }} />
+      <div className="diagnosis-ledger-layout">
+        <aside className="diagnosis-original surface">
+          <span className="eyebrow">客户报修原文 · 只读</span>
+          <h2>原始观察</h2>
+          <p>充电约 20 分钟后闻到焦味，随后停止充电。</p>
+          <ul><li>闻到焦味</li><li>停止充电</li><li>安全危险 · 仍保留</li></ul>
+          <div><ShieldWarning size={19} weight="duotone" /><span><strong>未复现不等于无风险</strong><small>原始严重度、安全历史与“停用待检”状态不会因本页诊断被改写。</small></span></div>
+        </aside>
+        <section className="diagnosis-ledger-form surface">
+          {submitted ? <div className="diagnosis-immutable-record"><span className="eyebrow">不可变工程事实 · V1</span><LockKey size={19} weight="duotone" /><h2>{conclusion === "confirmed" ? "确认故障" : "未复现"}</h2><dl><div><dt>故障原因</dt><dd>{conclusion === "confirmed" ? ({ manufacturing: "制造 / 设备缺陷", installation: "安装缺陷", external: "外部原因", improper: "不当使用", wear: "正常磨损" }[cause]) : "未复现，不归因"}</dd></div><div><dt>可见性</dt><dd>{visibility === "customer" ? "客户可见" : "仅内部"}</dd></div></dl><p>{summary}</p><blockquote>{evidence}</blockquote><div className="diagnosis-immutable-boundary"><LockKey size={17} /><span>质保归类、永久恢复与工单结案都需要独立的后续事实，不能在此记录中自动发生。</span></div></div> : <><span className="eyebrow">新增现场诊断</span><h2>结论、原因与检查证据</h2><fieldset className="diagnosis-result-toggle"><legend>诊断结论</legend><label><input type="radio" name="diagnosis-conclusion" checked={conclusion === "confirmed"} onChange={() => setConclusion("confirmed")} /><span>确认故障</span></label><label><input type="radio" name="diagnosis-conclusion" checked={conclusion === "not-reproduced"} onChange={() => setConclusion("not-reproduced")} /><span>未复现</span></label></fieldset>{conclusion === "not-reproduced" ? <p className="diagnosis-nonreproduced">未复现后仍须完成全部安全与功能检查；本次不会降低原安全严重度或恢复设备。</p> : <fieldset className="diagnosis-cause-grid"><legend>故障原因</legend>{[["manufacturing", "制造 / 设备缺陷"], ["installation", "安装缺陷"], ["external", "外部原因"], ["improper", "不当使用"], ["wear", "正常磨损"]].map(([value, label]) => <label key={value}><input type="radio" name="cause" checked={cause === value} onChange={() => setCause(value)} /><span>{label}</span></label>)}</fieldset>}<label className="field"><span>工程师诊断</span><textarea value={summary} onChange={(event) => setSummary(event.target.value)} rows={3} /></label><section className="diagnosis-test-ledger"><SectionHeading eyebrow="诊断必要检查" title="安全与功能核对" />{[["安全隔离边界", "保留停用待检，不代表远程断电"], ["保护接地", "现场检查已完成"], ["绝缘电阻", "测试记录已关联"], ["充电功能", "必要功能检查已完成"]].map(([item, note]) => <label key={item}><input type="checkbox" defaultChecked /><span><strong>{item}</strong><small>{note}</small></span><b>已核对</b></label>)}</section><label className="field"><span>可核验证据说明</span><textarea value={evidence} onChange={(event) => setEvidence(event.target.value)} rows={3} /></label><fieldset className="diagnosis-result-toggle"><legend>客户可见性</legend><label><input type="radio" name="visibility" checked={visibility === "customer"} onChange={() => setVisibility("customer")} /><span>客户可见</span></label><label><input type="radio" name="visibility" checked={visibility === "internal"} onChange={() => setVisibility("internal")} /><span>仅内部</span></label></fieldset></>}
+        </section>
+      </div>
+      {!submitted ? <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-ENG08")}>查看隔离事实</Button><Button icon={ArrowRight} onClick={submit}>提交不可变诊断</Button></div> : <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-ENG07")}>返回服务访问</Button><Button icon={ArrowRight} onClick={() => actions.navigate("WL-SUP04")}>交由主管质保判定</Button></div>}
     </div>
   );
+}
+
+function WarrantyClassificationScreen({ screen, role, actions }) {
+  const reviewer = screen.id === "WL-SUP05" || role === "reviewer";
+  const [classification, setClassification] = useState("device_warranty");
+  const [recorded, setRecorded] = useState(false);
+  const [rationale, setRationale] = useState(reviewer ? "核验客户在七日窗口内提交的异议和补充证据；本记录引用原判定，并更新当前费用效力。" : "工程诊断为制造 / 设备缺陷，且受理快照中的设备质保期仍在有效窗口内。");
+  const submit = () => actions.openCommand({
+    title: reviewer ? "形成独立质保复核" : "记录质保费用归类",
+    confirmLabel: reviewer ? "确认形成复核记录" : "确认记录费用归类",
+    object: "SR-20260809-003 · 诊断 V1 · 权益快照 V1",
+    effects: reviewer
+      ? ["新增一条引用客户异议与原判定的独立复核记录", "本次结论成为当前费用效力，原主管判定、工程诊断和证据保持不变", "不会改变设备状态、SLA 或永久恢复"]
+      : ["以冻结的设备 / 安装质保期和不可变故障原因记录费用归类", "服务等级仍只影响 SLA，不参与质保资格", "不会修改诊断、设备状态或永久恢复"],
+    onConfirmed: () => { setRecorded(true); actions.showToast(reviewer ? "独立复核已记录；当前费用效力已更新，原判定未被覆盖。" : "质保费用归类已记录；工程与履约状态未改变。"); },
+  });
+  return <div className="screen-content mobile-focus warranty-prototype-screen"><PageHeader screen={screen} eyebrow={reviewer ? "WL-SUP05 · 独立身份 · 引用而不覆盖" : "WL-SUP04 · 主管权限 · 冻结权益快照"} status={{ label: recorded ? "已记录" : reviewer ? "可复核" : "待判定", tone: recorded ? "success" : "warning" }} />
+    <div className="warranty-prototype-layout"><aside className="warranty-prototype-queue surface"><span className="eyebrow">诊断队列 · 1 条</span><button className="is-selected" type="button"><strong>SR-20260809-003</strong><span>青城云栖里 · 第 3 台</span><small>{reviewer ? "原判定：客户付费" : "制造 / 设备缺陷"}</small><PriorityBadge tone={reviewer ? "warning" : "danger"}>{reviewer ? "客户已提出异议" : "安全历史保留"}</PriorityBadge></button></aside><section className="warranty-prototype-evidence surface"><span className="eyebrow">不可变工程事实</span><h2>诊断 V1 · 确认故障</h2><dl><div><dt>原始客户症状</dt><dd>闻到焦味、停止充电</dd></div><div><dt>故障原因</dt><dd>{reviewer ? "外部原因（原诊断）" : "制造 / 设备缺陷"}</dd></div><div><dt>现场证据</dt><dd>接触器触点烧蚀照片、绝缘与功能测试</dd></div><div><dt>安全边界</dt><dd>设备继续停用待检</dd></div></dl><blockquote>主管与独立复核人只能引用工程诊断和证据，不能编辑或把费用归类当成永久恢复。</blockquote><div className="warranty-prototype-lock"><LockKey size={17} />工程事实不可覆盖</div></section><section className="warranty-prototype-decision surface"><span className="eyebrow">受理时冻结的权益快照</span><h2>质保与费用归类</h2><dl className="warranty-prototype-dates"><div><dt>设备质保 · 4 年</dt><dd>2026-08-01 — 2030-08-01</dd></div><div><dt>安装质保 · 2 年</dt><dd>2026-08-01 — 2028-08-01</dd></div><div><dt>服务等级</dt><dd>优先服务 <small>只影响 SLA，不参与本次质保资格</small></dd></div></dl>{reviewer ? <div className="warranty-prototype-original"><PriorityBadge tone="warning">原判定：客户付费</PriorityBadge><p>周岚在 7 天窗口内提出异议 · 许峥原判定 V1</p><small>客户补充配电柜巡检照片和维护记录；顾言可据此形成不同的当前费用效力。</small></div> : null}{recorded ? <div className="warranty-prototype-recorded"><CheckCircle size={20} weight="duotone" /><span><strong>{reviewer ? "独立复核记录" : "主管质保决定"}</strong><small>当前费用效力：{classification === "device_warranty" ? "设备质保" : classification === "installation_warranty" ? "安装质保" : "客户付费"} · 不会改变诊断、SLA 或设备状态</small></span></div> : <fieldset><legend>{reviewer ? "独立复核结论" : "主管费用归类"}</legend>{(reviewer ? [["device_warranty", "设备质保（独立复核后成为当前效力）"], ["installation_warranty", "安装质保"], ["customer_paid", "客户付费（维持原判定）"]] : [["device_warranty", "设备质保（原因与有效期均符合）"], ["installation_warranty", "安装质保"], ["customer_paid", "客户付费"]]).map(([value, label]) => <label key={value}><input type="radio" name="warranty-classification" checked={classification === value} onChange={() => setClassification(value)} /><span>{label}</span></label>)}<label className="field"><span>可核验理由</span><textarea rows={4} value={rationale} onChange={(event) => setRationale(event.target.value)} /></label></fieldset>}</section></div>
+    {!recorded ? <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-SUP02")}>返回服务监督</Button><Button icon={ArrowRight} onClick={submit}>{reviewer ? "形成独立复核" : "记录质保归类"}</Button></div> : <div className="mobile-sticky-action"><Button variant="secondary" onClick={() => actions.navigate("WL-SUP12")}>查看审计记录</Button><Button icon={ArrowRight} onClick={() => actions.navigate("WL-ENG09")}>返回工程诊断</Button></div>}
+  </div>;
 }
 
 function InventoryScreen({ screen, actions }) {
@@ -982,6 +1032,7 @@ export function ScreenRenderer({ screenId, role, actions }) {
   if (screen.id === "WL-ENG08") return <IsolationScreen screen={screen} actions={actions} />;
   if (["WL-DSP09", "WL-SUP06"].includes(screen.id)) return <QualificationHandoffScreen screen={screen} role={role} actions={actions} />;
   if (screen.id === "WL-ENG09") return <DiagnosisScreen screen={screen} actions={actions} />;
+  if (["WL-SUP04", "WL-SUP05"].includes(screen.id)) return <WarrantyClassificationScreen screen={screen} role={role} actions={actions} />;
   if (["WL-WHS03", "WL-WHS04", "WL-WHS05", "WL-WHS06"].includes(screen.id)) return <InventoryScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP10") return <MetricsScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP12") return <AuditScreen screen={screen} actions={actions} />;

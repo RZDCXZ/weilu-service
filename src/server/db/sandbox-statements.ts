@@ -141,8 +141,15 @@ import type {
   TemporaryRestorationState,
   ServiceVisit,
   ServiceVisitCommandResult,
+  ServiceVisitDiagnosis,
+  ServiceVisitDiagnosisCommandResult,
   PhysicalIsolationCommandResult,
   PhysicalIsolationRecord,
+  WarrantyClassificationDecision,
+  WarrantyClassificationDispute,
+  WarrantyClassificationReview,
+  WarrantyClassificationState,
+  WarrantyClassificationWorkspace,
   WorkOrderTransfer,
   WorkOrderTransferCommandResult,
   WorkOrderTransferRequest,
@@ -595,6 +602,113 @@ export function submitServiceVisitPhysicalIsolationStatement(
       ${JSON.stringify(input.attachments)}::jsonb,
       ${input.correctionOfRecordId}::uuid,
       ${input.correctionReason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function submitServiceVisitDiagnosisStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["submitServiceVisitDiagnosis"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.submit_service_visit_diagnosis(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.visitId}::uuid,
+      ${input.expectedVersion},
+      ${input.conclusion},
+      ${input.diagnosisSummary},
+      ${input.faultCause},
+      ${JSON.stringify(input.inspectionSteps)}::jsonb,
+      ${input.evidence},
+      ${input.customerVisibility},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function getWarrantyClassificationWorkspaceStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["getWarrantyClassificationWorkspace"]
+  >[0],
+) {
+  return sql`
+    select app.get_warranty_classification_workspace(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function decideWarrantyClassificationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["decideWarrantyClassification"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.decide_service_warranty_classification(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.diagnosisId}::uuid,
+      ${input.expectedDiagnosisVersion},
+      ${input.classification},
+      ${input.rationale},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function raiseWarrantyClassificationDisputeStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["raiseWarrantyClassificationDispute"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.raise_service_warranty_classification_dispute(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.originalDecisionId}::uuid,
+      ${input.expectedOriginalDecisionVersion},
+      ${input.reason},
+      ${input.evidence},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function reviewWarrantyClassificationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["reviewWarrantyClassification"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.review_service_warranty_classification(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.originalDecisionId}::uuid,
+      ${input.expectedOriginalDecisionVersion},
+      ${input.disputeId}::uuid,
+      ${input.expectedDisputeVersion},
+      ${input.classification},
+      ${input.rationale},
       ${input.now}::timestamptz
     )
   `;
@@ -2914,6 +3028,56 @@ function normalizeWorkOrderFulfillment(
   };
 }
 
+function normalizeServiceVisitDiagnosis(
+  diagnosis: ServiceVisitDiagnosis | null | undefined,
+): ServiceVisitDiagnosis | null {
+  return diagnosis
+    ? {
+        ...diagnosis,
+        recordedAt: iso(diagnosis.recordedAt),
+      }
+    : null;
+}
+
+function normalizeWarrantyClassificationDecision(
+  decision: WarrantyClassificationDecision | null | undefined,
+): WarrantyClassificationDecision | null {
+  return decision
+    ? {
+        ...decision,
+        decidedAt: iso(decision.decidedAt),
+      }
+    : null;
+}
+
+function normalizeWarrantyClassificationDispute(
+  dispute: WarrantyClassificationDispute | null | undefined,
+): WarrantyClassificationDispute | null {
+  return dispute
+    ? {
+        ...dispute,
+        raisedAt: iso(dispute.raisedAt),
+      }
+    : null;
+}
+
+function normalizeWarrantyClassificationReview(
+  review: WarrantyClassificationReview,
+): WarrantyClassificationReview {
+  return { ...review, reviewedAt: iso(review.reviewedAt) };
+}
+
+function normalizeWarrantyClassificationState(
+  state: WarrantyClassificationState | null | undefined,
+): WarrantyClassificationState {
+  return {
+    decision: normalizeWarrantyClassificationDecision(state?.decision),
+    dispute: normalizeWarrantyClassificationDispute(state?.dispute),
+    reviews: (state?.reviews ?? []).map(normalizeWarrantyClassificationReview),
+    effectiveClassification: state?.effectiveClassification ?? null,
+  };
+}
+
 function normalizeServiceVisit(visit: ServiceVisit): ServiceVisit {
   return {
     ...visit,
@@ -2946,6 +3110,7 @@ function normalizeServiceVisit(visit: ServiceVisit): ServiceVisit {
             ),
           }
         : null,
+    diagnosis: normalizeServiceVisitDiagnosis(visit.diagnosis),
     temporaryRestorationAvailableDeviceIds:
       visit.temporaryRestorationAvailableDeviceIds ?? [],
     temporaryRestoration: normalizeTemporaryRestorationState(
@@ -3145,6 +3310,36 @@ export function engineerCurrentServiceVisitWorkspaceFromResult(
   };
 }
 
+export function warrantyClassificationWorkspaceFromResult(
+  result: unknown,
+): WarrantyClassificationWorkspace {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new ServiceRequestNotFoundError();
+  const workspace = jsonValue<WarrantyClassificationWorkspace>(
+    row.payload as string | WarrantyClassificationWorkspace,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    items: workspace.items.map((item) => ({
+      ...item,
+      entitlementSnapshot: {
+        ...item.entitlementSnapshot,
+        acceptedAt: iso(item.entitlementSnapshot.acceptedAt),
+        createdAt: iso(item.entitlementSnapshot.createdAt),
+        deviceWarranty: normalizeWarranty(
+          item.entitlementSnapshot.deviceWarranty,
+        ),
+        installationWarranty: normalizeWarranty(
+          item.entitlementSnapshot.installationWarranty,
+        ),
+      },
+      diagnosis: normalizeServiceVisitDiagnosis(item.diagnosis)!,
+      classification: normalizeWarrantyClassificationState(item.classification),
+    })),
+  };
+}
+
 export function serviceVisitCommandFromResult(
   result: unknown,
 ): ServiceVisitCommandResult {
@@ -3197,6 +3392,35 @@ export function physicalIsolationCommandFromResult(
     visit: normalizeServiceVisit(snapshot.visit),
     workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
     isolation: normalizePhysicalIsolationRecord(snapshot.isolation),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function serviceVisitDiagnosisCommandFromResult(
+  result: unknown,
+): ServiceVisitDiagnosisCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: ServiceVisitDiagnosisCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceVisitNotFoundError();
+  throwServiceVisitError(row.error_code);
+  if (row.result_snapshot === null) throw new ServiceVisitNotFoundError();
+  const snapshot = jsonValue<ServiceVisitDiagnosisCommandResult>(
+    row.result_snapshot as string | ServiceVisitDiagnosisCommandResult,
+  );
+  return {
+    ...snapshot,
+    visit: normalizeServiceVisit(snapshot.visit),
+    workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
+    diagnosis: normalizeServiceVisitDiagnosis(snapshot.diagnosis)!,
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
   };
@@ -3468,6 +3692,10 @@ function normalizeServiceRequestDetail(
       : null,
     temporaryRestoration: normalizeTemporaryRestorationState(
       detail.temporaryRestoration,
+    ),
+    diagnosis: normalizeServiceVisitDiagnosis(detail.diagnosis),
+    warrantyClassification: normalizeWarrantyClassificationState(
+      detail.warrantyClassification,
     ),
     fulfillmentResult: detail.fulfillmentResult
       ? {

@@ -1178,6 +1178,8 @@ export type ServiceRequestDetail = {
     immutable: true;
   } | null;
   temporaryRestoration: TemporaryRestorationState;
+  diagnosis?: ServiceVisitDiagnosis | null;
+  warrantyClassification?: WarrantyClassificationState;
   fulfillmentResult:
     | {
         type: "customer_cancelled";
@@ -1266,6 +1268,29 @@ export type ServiceRequestCommandResult = ServiceRequestDetail & {
 
 export type TemporaryRestorationCommandResult = ServiceRequestCommandResult & {
   proposal: TemporaryRestorationProposal;
+};
+
+export type WarrantyClassificationWorkspace = {
+  asOf: string;
+  identity: {
+    identityKey: "supervisor" | "reviewer";
+    displayName: string;
+    role: string;
+  };
+  items: Array<{
+    request: Pick<
+      ServiceRequestDetail["request"],
+      "id" | "reference" | "severity" | "status"
+    >;
+    device: Pick<
+      ServiceRequestDetail["device"],
+      "id" | "productModel" | "serialNumber" | "location" | "status"
+    >;
+    entitlementSnapshot: ServiceRequestDetail["entitlementSnapshot"];
+    diagnosis: ServiceVisitDiagnosis;
+    classification: WarrantyClassificationState;
+    allowedClassifications: WarrantyClassification[];
+  }>;
 };
 
 export type DispatchServiceRequestDetail = ServiceRequestDetail & {
@@ -1505,6 +1530,110 @@ export type PhysicalIsolationRecord = {
   attachments: PhysicalIsolationAttachment[];
 };
 
+/** 诊断记录只追加，不会改写客户最初报修的症状或成为结案事实。 */
+export type ServiceVisitDiagnosisConclusion =
+  "confirmed_fault" | "not_reproduced";
+
+export type FaultCause =
+  | "manufacturing_defect"
+  | "installation_defect"
+  | "external_cause"
+  | "improper_use"
+  | "normal_wear";
+
+export type ServiceVisitInspectionSteps = {
+  safetyIsolation: boolean;
+  protectiveEarth: boolean;
+  insulationResistance: boolean;
+  chargingFunction: boolean;
+};
+
+export type ServiceVisitDiagnosis = {
+  id: string;
+  requestId: string;
+  workOrderId: string;
+  visitId: string;
+  version: number;
+  stateVersion: number;
+  customerSymptoms: ServiceRequestSymptom[];
+  conclusion: ServiceVisitDiagnosisConclusion;
+  diagnosisSummary: string;
+  faultCause: FaultCause | null;
+  inspectionSteps: ServiceVisitInspectionSteps;
+  evidence: string;
+  customerVisibility: "customer_visible" | "internal";
+  recordedBy: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  recordedAt: string;
+  immutable: true;
+};
+
+export type WarrantyClassification =
+  "device_warranty" | "installation_warranty" | "customer_paid";
+
+export type WarrantyClassificationDecision = {
+  id: string;
+  requestId: string;
+  diagnosisId: string;
+  diagnosisVersion: number;
+  stateVersion: number;
+  entitlementSnapshotId: string;
+  classification: WarrantyClassification;
+  rationale: string;
+  decidedBy: {
+    identityKey: "supervisor";
+    displayName: string;
+    role: string;
+  };
+  decidedAt: string;
+  immutable: true;
+};
+
+export type WarrantyClassificationDispute = {
+  id: string;
+  requestId: string;
+  originalDecisionId: string;
+  originalDecisionVersion: number;
+  stateVersion: number;
+  reason: string;
+  evidence: string;
+  raisedBy: {
+    identityKey: "customer_admin";
+    displayName: string;
+    role: string;
+  };
+  raisedAt: string;
+  immutable: true;
+};
+
+export type WarrantyClassificationReview = {
+  id: string;
+  requestId: string;
+  originalDecisionId: string;
+  originalDecisionVersion: number;
+  disputeId: string;
+  disputeVersion: number;
+  classification: WarrantyClassification;
+  rationale: string;
+  reviewedBy: {
+    identityKey: "reviewer";
+    displayName: string;
+    role: string;
+  };
+  reviewedAt: string;
+  immutable: true;
+};
+
+export type WarrantyClassificationState = {
+  decision: WarrantyClassificationDecision | null;
+  dispute: WarrantyClassificationDispute | null;
+  reviews: WarrantyClassificationReview[];
+  effectiveClassification: WarrantyClassification | null;
+};
+
 export type ServiceVisit = {
   id: string;
   stateVersion: number;
@@ -1547,6 +1676,7 @@ export type ServiceVisit = {
     immutable: true;
   } | null;
   physicalIsolationRequired: boolean;
+  diagnosis?: ServiceVisitDiagnosis | null;
   temporaryRestorationAvailableDeviceIds: string[];
   temporaryRestoration: TemporaryRestorationState;
 };
@@ -1560,6 +1690,10 @@ export type ServiceVisitCommandResult = {
 
 export type PhysicalIsolationCommandResult = ServiceVisitCommandResult & {
   isolation: PhysicalIsolationRecord;
+};
+
+export type ServiceVisitDiagnosisCommandResult = ServiceVisitCommandResult & {
+  diagnosis: ServiceVisitDiagnosis;
 };
 
 export type EngineerCurrentServiceVisitWorkspace = {
@@ -2422,6 +2556,64 @@ export interface SandboxStore {
     correctionReason: string | null;
     now: string;
   }): Promise<PhysicalIsolationCommandResult>;
+  submitServiceVisitDiagnosis(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    visitId: string;
+    expectedVersion: number;
+    conclusion: ServiceVisitDiagnosisConclusion;
+    diagnosisSummary: string;
+    faultCause: FaultCause | null;
+    inspectionSteps: ServiceVisitInspectionSteps;
+    evidence: string;
+    customerVisibility: ServiceVisitDiagnosis["customerVisibility"];
+    now: string;
+  }): Promise<ServiceVisitDiagnosisCommandResult>;
+  getWarrantyClassificationWorkspace(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<WarrantyClassificationWorkspace>;
+  decideWarrantyClassification(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    diagnosisId: string;
+    expectedDiagnosisVersion: number;
+    classification: WarrantyClassification;
+    rationale: string;
+    now: string;
+  }): Promise<ServiceRequestCommandResult>;
+  raiseWarrantyClassificationDispute(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    originalDecisionId: string;
+    expectedOriginalDecisionVersion: number;
+    reason: string;
+    evidence: string;
+    now: string;
+  }): Promise<ServiceRequestCommandResult>;
+  reviewWarrantyClassification(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    originalDecisionId: string;
+    expectedOriginalDecisionVersion: number;
+    disputeId: string;
+    expectedDisputeVersion: number;
+    classification: WarrantyClassification;
+    rationale: string;
+    now: string;
+  }): Promise<ServiceRequestCommandResult>;
   proposeTemporaryRestoration(input: {
     sandboxId: string;
     sessionTokenHash: string;

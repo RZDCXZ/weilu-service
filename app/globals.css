@@ -16011,3 +16011,585 @@ small {
     size: A4 portrait;
   }
 }
+
+/* Ticket 22 — the diagnostic and warranty ledgers deliberately share the
+ * same thin-rule, low-radius visual language as the Field Ledger target. */
+.diagnosis-workspace,
+.warranty-classification {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: clamp(20px, 3vw, 42px);
+}
+
+.diagnosis-workspace--loading,
+.warranty-classification--loading,
+.diagnosis-workspace__empty,
+.warranty-classification__empty,
+.warranty-classification--empty {
+  display: grid;
+  min-height: 320px;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+}
+
+.diagnosis-workspace__header,
+.warranty-classification__header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 18px;
+}
+
+.diagnosis-workspace__header h1,
+.warranty-classification__header h1 {
+  margin: 4px 0 8px;
+  font-size: clamp(27px, 3vw, 40px);
+  line-height: 1.08;
+}
+
+.diagnosis-workspace__header p,
+.warranty-classification__header p {
+  max-width: 760px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.diagnosis-workspace__message,
+.warranty-classification__message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.diagnosis-workspace__message.is-error,
+.warranty-classification__message.is-error {
+  border-color: color-mix(in srgb, var(--danger) 36%, var(--line));
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.diagnosis-workspace__message.is-success,
+.warranty-classification__message.is-success {
+  border-color: color-mix(in srgb, var(--success) 36%, var(--line));
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.diagnosis-workspace__layout {
+  display: grid;
+  grid-template-columns: minmax(235px, 0.72fr) minmax(0, 1.55fr);
+  align-items: start;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.diagnosis-workspace__symptoms {
+  min-height: 100%;
+  border-right: 1px solid var(--line);
+  padding: 22px;
+  background: var(--surface-2);
+}
+
+.diagnosis-workspace__symptoms h2 {
+  margin: 5px 0 4px;
+  font-size: 19px;
+}
+
+.diagnosis-workspace__symptoms > p {
+  margin-bottom: 16px;
+  font-size: 12px;
+}
+
+.diagnosis-workspace__symptoms ul {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 22px;
+  padding: 0;
+  list-style: none;
+}
+
+.diagnosis-workspace__symptoms li {
+  border-left: 3px solid var(--danger);
+  padding: 7px 9px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.diagnosis-workspace__symptoms > div,
+.diagnosis-workspace__boundary,
+.warranty-classification__lock {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.diagnosis-workspace__symptoms > div p {
+  margin: 0;
+  color: inherit;
+}
+
+.diagnosis-workspace__form {
+  padding: clamp(18px, 2.5vw, 32px);
+}
+
+.diagnosis-workspace__form > header,
+.warranty-classification__evidence > header,
+.warranty-classification__decision > header,
+.diagnosis-workspace__record > header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.diagnosis-workspace__form h2,
+.diagnosis-workspace__record h2,
+.warranty-classification__evidence h2,
+.warranty-classification__decision h2 {
+  margin: 4px 0 0;
+  font-size: 21px;
+}
+
+.diagnosis-workspace__form fieldset,
+.warranty-classification__decision fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+
+.diagnosis-workspace__form legend,
+.warranty-classification__decision legend {
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.diagnosis-workspace__choice-row,
+.diagnosis-workspace__cause-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.diagnosis-workspace__cause-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.diagnosis-workspace__choice-row label,
+.diagnosis-workspace__cause-grid label,
+.warranty-classification__option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.diagnosis-workspace__choice-row input,
+.diagnosis-workspace__cause-grid input,
+.warranty-classification__option input {
+  accent-color: var(--clay);
+}
+
+.diagnosis-workspace__textarea,
+.warranty-classification__rationale {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.diagnosis-workspace__textarea textarea,
+.warranty-classification__rationale textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  padding: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  line-height: 1.55;
+}
+
+.diagnosis-workspace__textarea textarea[aria-invalid="true"],
+.warranty-classification__rationale textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.diagnosis-workspace__field-error,
+.warranty-classification__field-error {
+  display: block;
+  color: var(--danger-dark);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.diagnosis-workspace__checklist {
+  display: grid;
+  gap: 0;
+  margin-top: 9px;
+  border: 1px solid var(--line);
+}
+
+.diagnosis-workspace__checklist label {
+  display: flex;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  background: var(--success-soft);
+}
+
+.diagnosis-workspace__checklist label:last-child {
+  border-bottom: 0;
+}
+
+.diagnosis-workspace__checklist input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--success);
+}
+
+.diagnosis-workspace__checklist span {
+  display: grid;
+  gap: 2px;
+}
+
+.diagnosis-workspace__checklist strong {
+  font-size: 13px;
+}
+
+.diagnosis-workspace__checklist small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.diagnosis-workspace__non-reproduced,
+.diagnosis-workspace__blocked,
+.warranty-classification__blocked {
+  margin: 0 0 16px;
+  border-left: 3px solid var(--warning);
+  padding: 9px 11px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.diagnosis-workspace__actions,
+.warranty-classification__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  border-top: 1px solid var(--line-strong);
+  padding-top: 16px;
+}
+
+.diagnosis-workspace__actions > span,
+.warranty-classification__actions > span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.diagnosis-workspace__record {
+  border: 1px solid var(--line);
+  padding: clamp(18px, 2.5vw, 30px);
+  background: var(--surface);
+}
+
+.diagnosis-workspace__record dl,
+.warranty-classification__evidence dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.diagnosis-workspace__record dl > div,
+.warranty-classification__evidence dl > div {
+  min-height: 74px;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px 12px 0;
+}
+
+.diagnosis-workspace__record dl > div:nth-child(even),
+.warranty-classification__evidence dl > div:nth-child(even) {
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+}
+
+.diagnosis-workspace__record dt,
+.warranty-classification__evidence dt,
+.warranty-classification__warranties dt {
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.diagnosis-workspace__record dd,
+.warranty-classification__evidence dd,
+.warranty-classification__warranties dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.diagnosis-workspace__record blockquote,
+.warranty-classification__evidence blockquote {
+  margin: 18px 0 12px;
+  border-left: 3px solid var(--clay);
+  padding: 3px 0 3px 12px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.diagnosis-workspace__evidence {
+  margin: 0 0 15px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.warranty-classification__layout {
+  display: grid;
+  grid-template-columns: minmax(215px, 0.56fr) minmax(330px, 1.06fr) minmax(
+      330px,
+      0.94fr
+    );
+  align-items: stretch;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.warranty-classification__queue {
+  border-right: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.warranty-classification__queue > header {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.warranty-classification__queue > div {
+  display: grid;
+}
+
+.warranty-classification__queue button {
+  display: grid;
+  gap: 5px;
+  min-height: 44px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 14px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.warranty-classification__queue button:hover,
+.warranty-classification__queue button.is-selected {
+  background: var(--surface);
+}
+
+.warranty-classification__queue button.is-selected {
+  box-shadow: inset 3px 0 0 var(--clay);
+}
+
+.warranty-classification__queue strong {
+  font-size: 13px;
+}
+.warranty-classification__queue span,
+.warranty-classification__queue small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.warranty-classification__queue .badge {
+  justify-self: start;
+  margin-top: 2px;
+}
+
+.warranty-classification__evidence,
+.warranty-classification__decision {
+  padding: clamp(17px, 2vw, 27px);
+}
+
+.warranty-classification__evidence {
+  border-right: 1px solid var(--line);
+}
+
+.warranty-classification__evidence > p {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.warranty-classification__warranties {
+  display: grid;
+  gap: 0;
+  margin: 0 0 16px;
+  border-top: 1px solid var(--line);
+}
+
+.warranty-classification__warranties > div {
+  border-bottom: 1px solid var(--line);
+  padding: 11px 0;
+}
+
+.warranty-classification__warranties small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.warranty-classification__existing-decision {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: var(--surface-2);
+}
+
+.warranty-classification__existing-decision .badge {
+  justify-self: start;
+}
+.warranty-classification__existing-decision strong {
+  font-size: 13px;
+}
+.warranty-classification__existing-decision p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.warranty-classification__existing-decision small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.warranty-classification__decision fieldset:disabled {
+  opacity: 0.68;
+}
+
+.warranty-classification__option {
+  margin-top: 8px;
+}
+
+.warranty-classification__rationale {
+  margin-top: 12px;
+}
+
+@media (max-width: 1040px) {
+  .warranty-classification__layout {
+    grid-template-columns: minmax(200px, 0.55fr) minmax(0, 1.45fr);
+  }
+
+  .warranty-classification__decision {
+    grid-column: 2;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 700px) {
+  .diagnosis-workspace,
+  .warranty-classification {
+    padding: 16px 14px calc(var(--mobile-bottom-nav-height) + 18px);
+  }
+
+  .diagnosis-workspace__header,
+  .warranty-classification__header {
+    display: grid;
+    gap: 12px;
+  }
+
+  .diagnosis-workspace__header > .badge,
+  .warranty-classification__header > .badge {
+    justify-self: start;
+  }
+
+  .diagnosis-workspace__layout,
+  .warranty-classification__layout {
+    grid-template-columns: 1fr;
+  }
+
+  .diagnosis-workspace__symptoms,
+  .warranty-classification__queue,
+  .warranty-classification__evidence {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .warranty-classification__decision {
+    grid-column: auto;
+  }
+
+  .diagnosis-workspace__cause-grid,
+  .diagnosis-workspace__choice-row {
+    grid-template-columns: 1fr;
+  }
+
+  .diagnosis-workspace__record dl,
+  .warranty-classification__evidence dl {
+    grid-template-columns: 1fr;
+  }
+
+  .diagnosis-workspace__record dl > div:nth-child(even),
+  .warranty-classification__evidence dl > div:nth-child(even) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .diagnosis-workspace__actions,
+  .warranty-classification__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .diagnosis-workspace__actions > button,
+  .warranty-classification__actions > button {
+    width: 100%;
+  }
+}

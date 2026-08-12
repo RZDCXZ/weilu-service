@@ -472,3 +472,38 @@ final result: passed
 - [P3] 原型用模拟进度和本地会话数据演示上传；正式实现使用内容签名、私有数据库存储、对象授权与真实进度事件。
 
 final result: passed
+
+---
+
+## Ticket 22 · WL-ENG09 / WL-SUP04
+
+- 视觉真源：`../visual-targets/option-1-field-ledger.png`（1448 × 1086 px）
+- 原型：`http://127.0.0.1:5173/#/app/WL-ENG09?role=engineer`、`http://127.0.0.1:5173/#/app/WL-SUP04?role=supervisor`
+- 浏览器：Codex Desktop 内置浏览器，DPR 1；截图不含浏览器外框。
+
+| 状态 | CSS 视口 | 实现光栅 | 证据 |
+| --- | ---: | ---: | --- |
+| `WL-ENG09` 待提交诊断 | 1440 × 1024 | 1425 × 1013 | `qa/ticket-22-diagnosis-1440x1024.png` |
+| `WL-SUP04` 待判定 | 1440 × 1024 | 1440 × 1024 | `qa/ticket-22-warranty-1440x1024.png` |
+| `WL-SUP04` 平板 | 1024 × 768 | 1009 × 757 | `qa/ticket-22-warranty-1024x768.png` |
+| `WL-ENG09` 移动诊断 | 390 × 844 | 375 × 812 | `qa/ticket-22-diagnosis-390x844.png` |
+| `WL-SUP04` 移动审批 / 焦点 | 360 × 800 | 345 × 767 | `qa/ticket-22-warranty-360x800.png`、`qa/ticket-22-warranty-decision-360x800.png` |
+
+来源设计中心裁切为 1440 × 1024，与诊断截图按近似等比归一化、与质保截图按同像素尺寸并排，证据为：`qa/ticket-22-comparison-field-ledger-left-diagnosis-right-1440x1024.jpg`、`qa/ticket-22-comparison-field-ledger-left-warranty-right-1440x1024.jpg`。两张比较图已作为同一输入检查，不以分开的截图代替对比。
+
+### Findings 与迭代
+
+1. [P1] 初版 `WL-ENG09` 标题和主按钮仍包含“恢复”，会把不可变诊断与永久恢复混作一个状态。
+   - 修复：改为“故障诊断记录 / 提交不可变诊断”，副标题仅列出原始症状、结论、原因、检查、证据与客户可见性。
+   - 复核：重新加载并捕获四个目标尺寸；诊断确认面板明确“不永久恢复设备、关闭工单或改变 SLA”。
+2. 没有剩余可执行的 P0、P1 或 P2 差异。
+
+### 保真、行为与无障碍
+
+- 字体、间距、颜色和表面：暖白账本、细边框、低圆角、陶土主操作、危险红和浅绿检查账本与来源的字段台账方向一致。
+- 内容：左侧客户原始症状只读；`未复现` 会撤去原因选择但要求四项检查；主管页把 4 年设备质保、2 年安装质保和“服务等级仅影响 SLA”分开呈现。
+- 行为：工程师与主管动作都先打开命令确认层；确认后出现不可变记录 / 主管决定，且文字明确不改变设备状态、SLA 或永久恢复。
+- 响应式：390 与 360 的 `scrollWidth` 分别为 375 与 345，不超过 CSS 宽度；理由长文正常换行，固定动作和移动导航不遮挡可点击入口。
+- 可达性：使用原生 radio、checkbox、textarea 与可见标签；360 px 理由 textarea 已实测获得焦点环。控制台 error 0、warning 0。
+
+final result: passed

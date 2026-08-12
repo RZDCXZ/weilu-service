@@ -138,6 +138,16 @@ const lazyStore: SandboxStore = {
     databaseStore().recordServiceVisitDeparture(input),
   submitServiceVisitPhysicalIsolation: (input) =>
     databaseStore().submitServiceVisitPhysicalIsolation(input),
+  submitServiceVisitDiagnosis: (input) =>
+    databaseStore().submitServiceVisitDiagnosis(input),
+  getWarrantyClassificationWorkspace: (input) =>
+    databaseStore().getWarrantyClassificationWorkspace(input),
+  decideWarrantyClassification: (input) =>
+    databaseStore().decideWarrantyClassification(input),
+  raiseWarrantyClassificationDispute: (input) =>
+    databaseStore().raiseWarrantyClassificationDispute(input),
+  reviewWarrantyClassification: (input) =>
+    databaseStore().reviewWarrantyClassification(input),
   proposeTemporaryRestoration: (input) =>
     databaseStore().proposeTemporaryRestoration(input),
   getServiceVisitPhysicalIsolationAttachment: (input) =>

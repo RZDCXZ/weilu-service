@@ -39,6 +39,7 @@ import { EngineerDispatchInvitationWorkspace } from "@/components/engineer/dispa
 import { EngineerRemoteServiceWorkspace } from "@/components/engineer/remote-service-workspace";
 import { EngineerPhysicalIsolationWorkspace } from "@/components/engineer/physical-isolation-workspace";
 import { EngineerServiceVisitWorkspace } from "@/components/engineer/service-visit-workspace";
+import { EngineerDiagnosisWorkspace } from "@/components/engineer/diagnosis-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -50,6 +51,7 @@ import {
 import { LeadWorkspace } from "@/components/sales/lead-workspace";
 import { SurveyWorkspace } from "@/components/surveys/survey-workspace";
 import { SlaSupervisionWorkspace } from "@/components/supervisor/sla-supervision-workspace";
+import { WarrantyClassificationWorkspace } from "@/components/supervisor/warranty-classification-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -149,6 +151,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["勘察", FileText, "WL-ENG03"],
     ["安装", Wrench, "WL-ENG05"],
     ["服务", ShieldCheck, "WL-ENG07"],
+    ["诊断", FileText, "WL-ENG09"],
     ["远程服务", Headset, "WL-ENG13"],
     ["我的备件", Gauge, "WL-ENG12"],
   ],
@@ -162,6 +165,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
   supervisor: [
     ["主管工作台", Gauge, "WL-SUP01"],
     ["服务监督", Siren, "WL-SUP02"],
+    ["质保判定", ShieldCheck, "WL-SUP04"],
     ["工单例外", Wrench, "WL-SUP06"],
     ["审批", ClipboardText, "WL-SUP03"],
     ["运营指标", FileText, "WL-SUP10"],
@@ -1670,6 +1674,12 @@ export function SandboxShell({
               sandbox={sandbox}
               onNavigate={navigateScreen}
             />
+          ) : activeScreen === "WL-ENG09" &&
+            identity.identityKey === "engineer" ? (
+            <EngineerDiagnosisWorkspace
+              sandbox={sandbox}
+              onNavigate={navigateScreen}
+            />
           ) : activeScreen === "WL-SAL11" &&
             identity.identityKey === "sales" ? (
             <MembershipWorkspace
@@ -1699,6 +1709,9 @@ export function SandboxShell({
           ) : activeScreen === "WL-SUP02" &&
             identity.identityKey === "supervisor" ? (
             <SlaSupervisionWorkspace sandbox={sandbox} />
+          ) : ["WL-SUP04", "WL-SUP05"].includes(activeScreen) &&
+            ["supervisor", "reviewer"].includes(identity.identityKey) ? (
+            <WarrantyClassificationWorkspace sandbox={sandbox} />
           ) : activeScreen === "WL-SUP03" &&
             identity.identityKey === "supervisor" ? (
             <SupervisorApprovalWorkspace

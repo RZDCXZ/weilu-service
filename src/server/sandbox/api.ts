@@ -729,6 +729,87 @@ const physicalIsolationBody = serviceVisitCommandBody
   })
   .strict();
 
+const serviceVisitDiagnosisBody = serviceVisitCommandBody
+  .extend({
+    conclusion: z.enum(["confirmed_fault", "not_reproduced"]),
+    diagnosisSummary: z.string().trim().min(8).max(1200),
+    faultCause: z
+      .enum([
+        "manufacturing_defect",
+        "installation_defect",
+        "external_cause",
+        "improper_use",
+        "normal_wear",
+      ])
+      .nullable(),
+    inspectionSteps: z
+      .object({
+        safetyIsolation: z.literal(true),
+        protectiveEarth: z.literal(true),
+        insulationResistance: z.literal(true),
+        chargingFunction: z.literal(true),
+      })
+      .strict(),
+    evidence: z.string().trim().min(8).max(1200),
+    customerVisibility: z.enum(["customer_visible", "internal"]),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      (value.conclusion === "confirmed_fault" && value.faultCause === null) ||
+      (value.conclusion === "not_reproduced" && value.faultCause !== null)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "诊断结论与故障原因必须保持一致",
+        path: ["faultCause"],
+      });
+    }
+  });
+
+const warrantyClassificationDecisionBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    diagnosisId: z.uuid(),
+    expectedDiagnosisVersion: z.int().positive(),
+    classification: z.enum([
+      "device_warranty",
+      "installation_warranty",
+      "customer_paid",
+    ]),
+    rationale: z.string().trim().min(8).max(1200),
+  })
+  .strict();
+
+const warrantyClassificationDisputeBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    originalDecisionId: z.uuid(),
+    expectedOriginalDecisionVersion: z.int().positive(),
+    reason: z.string().trim().min(8).max(1200),
+    evidence: z.string().trim().min(8).max(1200),
+  })
+  .strict();
+
+const warrantyClassificationReviewBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    originalDecisionId: z.uuid(),
+    expectedOriginalDecisionVersion: z.int().positive(),
+    disputeId: z.uuid(),
+    expectedDisputeVersion: z.int().positive(),
+    classification: z.enum([
+      "device_warranty",
+      "installation_warranty",
+      "customer_paid",
+    ]),
+    rationale: z.string().trim().min(8).max(1200),
+  })
+  .strict();
+
 const temporaryRestorationProposalBody = serviceVisitCommandBody
   .extend({
     availableDeviceIds: z.array(z.uuid()).length(3),
@@ -3537,6 +3618,66 @@ export function createSandboxApi(options: SandboxApiOptions) {
     },
   );
 
+  app.post("/engineer/service-visits/:visitId/diagnoses", async (c) => {
+    const visitId = z.uuid().safeParse(c.req.param("visitId"));
+    if (!visitId.success) {
+      return c.json(
+        { error: "service_visit_not_found", message: "服务访问不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      { crossOrigin: "只接受同源诊断记录", csrf: "诊断记录校验失败" },
+    );
+    if (context instanceof Response) return context;
+    const parsed = serviceVisitDiagnosisBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: "invalid_service_visit",
+          message: "诊断结论、故障原因、检查步骤或证据无效",
+        },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.submitServiceVisitDiagnosis({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        visitId: visitId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = serviceVisitDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_visit_diagnosis_submit_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "service_visit_diagnosis_submit_failed",
+          message: "诊断暂时无法正式记录，请使用相同幂等键安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
   app.post(
     "/engineer/service-visits/:visitId/temporary-restoration-proposals",
     async (c) => {
@@ -3932,6 +4073,70 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "engineer_remote_service_record_failed",
             message: "远程服务记录暂时无法提交，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
+    "/customer/service-requests/:requestId/warranty-classification-disputes",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        { crossOrigin: "只接受同源质保异议", csrf: "质保异议校验失败" },
+      );
+      if (context instanceof Response) return context;
+      const parsed = warrantyClassificationDisputeBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_service_request", message: "质保异议字段无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result =
+          await options.sandboxStore.raiseWarrantyClassificationDispute({
+            sandboxId: context.sandboxId,
+            sessionTokenHash: context.sessionTokenHash,
+            requestId: requestId.data,
+            now: (options.now?.() ?? new Date()).toISOString(),
+            ...parsed.data,
+          });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("warranty_classification_dispute_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "warranty_classification_dispute_failed",
+            message: "质保异议暂时无法正式记录，请使用相同幂等键安全重试",
             correlationId,
           },
           503,
@@ -5521,6 +5726,177 @@ export function createSandboxApi(options: SandboxApiOptions) {
       );
     }
   });
+
+  app.get("/supervisor/warranty-classifications", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const workspace =
+        await options.sandboxStore.getWarrantyClassificationWorkspace({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          asOf: (options.now?.() ?? new Date()).toISOString(),
+        });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(workspace);
+    } catch (error) {
+      const domainResponse = serviceRequestDomainError(
+        error,
+        "service_request_not_found",
+      );
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("warranty_classification_workspace_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "warranty_classification_workspace_failed",
+          message: "暂时无法读取质保判定工作台",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/supervisor/service-requests/:requestId/warranty-classifications",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        { crossOrigin: "只接受同源质保判定", csrf: "质保判定校验失败" },
+      );
+      if (context instanceof Response) return context;
+      const parsed = warrantyClassificationDecisionBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_service_request", message: "质保判定字段无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.decideWarrantyClassification({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          requestId: requestId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("warranty_classification_decision_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "warranty_classification_decision_failed",
+            message: "质保判定暂时无法正式记录，请使用相同幂等键安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
+    "/reviewer/service-requests/:requestId/warranty-classification-reviews",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        { crossOrigin: "只接受同源独立复核", csrf: "独立复核校验失败" },
+      );
+      if (context instanceof Response) return context;
+      const parsed = warrantyClassificationReviewBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_service_request", message: "独立复核字段无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.reviewWarrantyClassification({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          requestId: requestId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("warranty_classification_review_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "warranty_classification_review_failed",
+            message: "独立复核暂时无法正式记录，请使用相同幂等键安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
 
   app.get("/dispatch/service-requests/:requestId", async (c) => {
     const requestId = z.uuid().safeParse(c.req.param("requestId"));

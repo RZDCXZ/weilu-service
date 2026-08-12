@@ -32,6 +32,11 @@ import {
   recordServiceVisitArrivalStatement,
   recordServiceVisitDepartureStatement,
   submitServiceVisitPhysicalIsolationStatement,
+  submitServiceVisitDiagnosisStatement,
+  getWarrantyClassificationWorkspaceStatement,
+  decideWarrantyClassificationStatement,
+  raiseWarrantyClassificationDisputeStatement,
+  reviewWarrantyClassificationStatement,
   proposeTemporaryRestorationStatement,
   getServiceVisitPhysicalIsolationAttachmentStatement,
   requestWorkOrderTransferStatement,
@@ -44,6 +49,8 @@ import {
   engineerCurrentServiceVisitWorkspaceFromResult,
   serviceVisitCommandFromResult,
   physicalIsolationCommandFromResult,
+  serviceVisitDiagnosisCommandFromResult,
+  warrantyClassificationWorkspaceFromResult,
   temporaryRestorationCommandFromResult,
   serviceVisitPhysicalIsolationAttachmentFromResult,
   workOrderTransferRequestCommandFromResult,
@@ -986,6 +993,56 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return physicalIsolationCommandFromResult(
           await execute(submitServiceVisitPhysicalIsolationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async submitServiceVisitDiagnosis(input) {
+      try {
+        return serviceVisitDiagnosisCommandFromResult(
+          await execute(submitServiceVisitDiagnosisStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getWarrantyClassificationWorkspace(input) {
+      try {
+        return warrantyClassificationWorkspaceFromResult(
+          await execute(getWarrantyClassificationWorkspaceStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async decideWarrantyClassification(input) {
+      try {
+        return serviceRequestCommandFromResult(
+          await execute(decideWarrantyClassificationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async raiseWarrantyClassificationDispute(input) {
+      try {
+        return serviceRequestCommandFromResult(
+          await execute(raiseWarrantyClassificationDisputeStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async reviewWarrantyClassification(input) {
+      try {
+        return serviceRequestCommandFromResult(
+          await execute(reviewWarrantyClassificationStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);
