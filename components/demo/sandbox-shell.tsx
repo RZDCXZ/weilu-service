@@ -1594,6 +1594,7 @@ export function SandboxShell({
               activeScreen,
             ) && identity.identityKey === "dispatch" ? (
             <DispatchServiceVisitsWorkspace
+              key={activeScreen}
               sandbox={sandbox}
               screenId={
                 activeScreen as
@@ -1601,14 +1602,17 @@ export function SandboxShell({
               }
               initialWorkOrderId={selectedWorkOrderId}
               onNavigate={navigateScreen}
+              onOpenRoleSwitcher={() => openSwitcher()}
             />
           ) : activeScreen === "WL-SUP06" &&
             identity.identityKey === "supervisor" ? (
             <DispatchServiceVisitsWorkspace
+              key={activeScreen}
               sandbox={sandbox}
               screenId="WL-SUP06"
               initialWorkOrderId={selectedWorkOrderId}
               onNavigate={navigateScreen}
+              onOpenRoleSwitcher={() => openSwitcher()}
             />
           ) : activeScreen === "WL-DSP07" &&
             identity.identityKey === "dispatch" ? (

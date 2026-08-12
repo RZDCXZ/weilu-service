@@ -189,11 +189,13 @@ export function DispatchServiceVisitsWorkspace({
   screenId,
   initialWorkOrderId,
   onNavigate,
+  onOpenRoleSwitcher,
 }: {
   sandbox: SandboxResponse;
   screenId: "WL-DSP05" | "WL-DSP06" | "WL-DSP08" | "WL-DSP09" | "WL-SUP06";
   initialWorkOrderId?: string;
   onNavigate(screen: string, routeState?: { workOrderId?: string }): void;
+  onOpenRoleSwitcher(): void;
 }) {
   const [list, setList] = useState<DispatchWorkOrderList>();
   const [detail, setDetail] = useState<DispatchWorkOrderDetail>();
@@ -721,11 +723,8 @@ export function DispatchServiceVisitsWorkspace({
                     {!isSupervisor &&
                     (selectedWorkOrder.risk.safetyHazard ||
                       selectedWorkOrder.status === "in_service") ? (
-                      <Button
-                        variant="secondary"
-                        onClick={() => onNavigate("WL-SUP02")}
-                      >
-                        提示主管处理
+                      <Button variant="secondary" onClick={onOpenRoleSwitcher}>
+                        切换主管身份处理
                       </Button>
                     ) : null}
                   </section>
