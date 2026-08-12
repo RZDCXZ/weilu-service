@@ -13888,6 +13888,763 @@ small {
   }
 }
 
+/* Ticket 19 · 服务访问排期、转派与多次访问 */
+.service-work-order-workspace {
+  display: grid;
+  width: min(100%, 1440px);
+  margin: 0 auto;
+  gap: 18px;
+  padding: 26px 30px 48px;
+}
+
+.service-work-order-header,
+.engineer-service-visit-header,
+.service-work-order-detail > header,
+.service-visit-schedule-form > header,
+.service-work-order-transfer-form > header,
+.engineer-service-visit-current > header,
+.engineer-service-visit-transfer > header,
+.engineer-service-visit-history > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.service-work-order-header > div,
+.engineer-service-visit-header > div,
+.service-work-order-detail > header > div,
+.engineer-service-visit-current > header > div,
+.service-visit-schedule-form > header > div,
+.service-work-order-transfer-form > header > div {
+  min-width: 0;
+}
+
+.service-work-order-meta,
+.engineer-service-visit-meta,
+.service-work-order-detail__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.service-work-order-meta > span,
+.engineer-service-visit-meta > span {
+  color: var(--clay-dark);
+  font-size: 11px;
+  font-weight: 820;
+  letter-spacing: 0.08em;
+}
+
+.service-work-order-header h1,
+.engineer-service-visit-header h1 {
+  margin: 6px 0 7px;
+  font-size: clamp(27px, 3vw, 38px);
+  line-height: 1.08;
+}
+
+.service-work-order-header p,
+.engineer-service-visit-header p {
+  max-width: 740px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.service-work-order-message,
+.engineer-service-visit-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 11px 13px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.service-work-order-message > span,
+.engineer-service-visit-message > span {
+  display: grid;
+  gap: 2px;
+}
+
+.service-work-order-message small,
+.engineer-service-visit-message small {
+  font-size: 11px;
+}
+
+.service-work-order-message.is-error,
+.engineer-service-visit-message.is-error {
+  border-color: #df9490;
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.service-work-order-message.is-success,
+.engineer-service-visit-message.is-success {
+  border-color: #a9c3a9;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.service-work-order-layout {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(290px, 0.8fr) minmax(0, 1.8fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.service-work-order-layout.is-list-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.service-work-order-layout.is-list-only .service-work-order-list {
+  max-height: none;
+}
+
+.service-work-order-layout.is-list-only .service-work-order-row {
+  grid-template-columns:
+    minmax(0, 1.35fr) minmax(0, 0.82fr) minmax(0, 1fr)
+    minmax(0, 1.05fr) auto;
+}
+
+.service-work-order-list,
+.service-work-order-detail,
+.engineer-service-visit-current,
+.engineer-service-visit-transfer,
+.engineer-service-visit-history {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.service-work-order-list > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 16px;
+}
+
+.service-work-order-list > header > span,
+.service-work-order-list > header > small {
+  font-size: 12px;
+}
+
+.service-work-order-list > header > span {
+  font-weight: 820;
+}
+
+.service-work-order-list > header > small,
+.service-work-order-row small,
+.service-work-order-list__empty,
+.service-work-order-detail > header p,
+.service-work-order-facts span,
+.service-work-order-facts small,
+.service-work-order-history small,
+.service-work-order-history p,
+.engineer-service-visit-current > header p,
+.engineer-service-visit-facts small,
+.engineer-service-visit-transfer p,
+.engineer-service-visit-history small,
+.engineer-service-visit-history p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.service-work-order-list__empty {
+  margin: 0;
+  padding: 18px 16px;
+}
+
+.service-work-order-row {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns:
+    minmax(0, 1.2fr) minmax(0, 0.76fr) minmax(0, 0.86fr)
+    minmax(0, 0.95fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 13px 14px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.service-work-order-row:hover,
+.service-work-order-row.is-selected {
+  background: #fff9f1;
+}
+
+.service-work-order-row.is-selected {
+  box-shadow: inset 3px 0 0 var(--clay);
+}
+
+.service-work-order-row > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.service-work-order-row strong {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-work-order-row > svg {
+  color: var(--clay-dark);
+}
+
+.service-work-order-row__identity > .inline-flex {
+  margin-bottom: 2px;
+}
+
+.service-work-order-detail > header {
+  padding: 18px 19px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.service-work-order-detail > header h2,
+.engineer-service-visit-current > header h2 {
+  margin: 8px 0 4px;
+  font-size: 21px;
+  line-height: 1.27;
+}
+
+.service-work-order-detail > header p,
+.engineer-service-visit-current > header p {
+  margin: 0;
+}
+
+.service-work-order-detail__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.service-work-order-safety,
+.engineer-service-visit-safety {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin: 16px 18px 0;
+  border: 1px solid #df9490;
+  border-left: 5px solid var(--danger);
+  border-radius: 4px;
+  padding: 13px 14px;
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.service-work-order-safety > span,
+.engineer-service-visit-safety > span {
+  display: grid;
+  gap: 3px;
+}
+
+.service-work-order-safety strong,
+.engineer-service-visit-safety strong {
+  font-size: 13px;
+}
+
+.service-work-order-safety small,
+.engineer-service-visit-safety small {
+  color: #6f302b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.service-work-order-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 16px 18px 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.service-work-order-facts article {
+  display: grid;
+  min-width: 0;
+  min-height: 106px;
+  align-content: center;
+  gap: 5px;
+  border-right: 1px solid var(--line);
+  padding: 14px;
+}
+
+.service-work-order-facts article:last-child {
+  border-right: 0;
+}
+
+.service-work-order-facts strong {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-visit-schedule-form,
+.service-work-order-transfer-form {
+  display: grid;
+  gap: 13px;
+  margin: 16px 18px 0;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--clay);
+  border-radius: 4px;
+  padding: 16px;
+  background: #fffaf4;
+}
+
+.service-work-order-transfer-form {
+  border-left-color: var(--warning);
+}
+
+.service-visit-schedule-form h3,
+.service-work-order-transfer-form h3,
+.engineer-service-visit-transfer h3,
+.engineer-service-visit-history h2 {
+  margin: 3px 0 0;
+  font-size: 17px;
+}
+
+.service-visit-schedule-form__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px 12px;
+}
+
+.service-visit-schedule-form label,
+.service-work-order-transfer-form label,
+.engineer-service-visit-transfer label {
+  display: grid;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.service-visit-schedule-form input,
+.service-visit-schedule-form textarea,
+.service-work-order-transfer-form textarea,
+.engineer-service-visit-transfer textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 10px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.service-visit-schedule-form textarea,
+.service-work-order-transfer-form textarea,
+.engineer-service-visit-transfer textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+
+.service-visit-schedule-form__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.service-visit-schedule-form__notice > svg {
+  flex: 0 0 auto;
+  color: var(--clay-dark);
+}
+
+.service-work-order-transfer-form > p {
+  margin: -2px 0 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.service-work-order-transfer-form > button + button {
+  margin-top: -5px;
+}
+
+.service-work-order-history {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 16px 18px 18px;
+}
+
+.service-work-order-history > section {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.service-work-order-history > section > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 11px 12px;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.service-work-order-history article,
+.engineer-service-visit-history article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 11px 12px;
+}
+
+.service-work-order-history article:last-child,
+.engineer-service-visit-history article:last-child {
+  border-bottom: 0;
+}
+
+.service-work-order-history article > span,
+.engineer-service-visit-history article > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.service-work-order-history strong,
+.engineer-service-visit-history strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-work-order-history p,
+.engineer-service-visit-history p {
+  margin: 0;
+  padding: 13px 12px;
+}
+
+.service-work-order-empty,
+.engineer-service-visit-empty {
+  display: grid;
+  min-height: 300px;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 30px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.service-work-order-empty strong,
+.engineer-service-visit-empty h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.service-work-order-empty > svg,
+.engineer-service-visit-empty > svg {
+  color: var(--clay-dark);
+}
+
+.engineer-service-visit-workspace {
+  display: grid;
+  width: min(100%, 860px);
+  margin: 0 auto;
+  gap: 16px;
+  padding: 26px 24px 48px;
+}
+
+.engineer-service-visit-current > header {
+  padding: 18px;
+  background: var(--surface-2);
+}
+
+.engineer-service-visit-current > header > .inline-flex {
+  flex: 0 0 auto;
+}
+
+.engineer-service-visit-current > header h2 {
+  margin-top: 8px;
+}
+
+.engineer-service-visit-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 16px 18px 18px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.engineer-service-visit-facts article {
+  display: flex;
+  min-width: 0;
+  min-height: 96px;
+  align-items: flex-start;
+  gap: 10px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 13px;
+}
+
+.engineer-service-visit-facts article:nth-child(even) {
+  border-right: 0;
+}
+
+.engineer-service-visit-facts article:nth-child(n + 3) {
+  border-bottom: 0;
+}
+
+.engineer-service-visit-facts article > svg {
+  flex: 0 0 auto;
+  color: var(--clay-dark);
+}
+
+.engineer-service-visit-facts article > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.engineer-service-visit-facts strong {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.48;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.engineer-service-visit-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.engineer-service-visit-actions > button:first-child:last-child {
+  grid-column: 1 / -1;
+}
+
+.engineer-service-visit-transfer > header,
+.engineer-service-visit-history > header {
+  padding: 15px 17px;
+  border-bottom: 1px solid var(--line);
+}
+
+.engineer-service-visit-transfer > p {
+  margin: 14px 17px 0;
+}
+
+.engineer-service-visit-transfer > label {
+  margin: 13px 17px 17px;
+}
+
+.engineer-service-visit-history > header > small {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1279px) {
+  .service-work-order-workspace {
+    padding-inline: 22px;
+  }
+
+  .service-work-order-layout {
+    grid-template-columns: minmax(260px, 0.82fr) minmax(0, 1.55fr);
+  }
+
+  .service-work-order-row {
+    grid-template-columns:
+      minmax(0, 1fr) minmax(0, 0.82fr) minmax(0, 0.9fr)
+      auto;
+  }
+
+  .service-work-order-row > span:nth-child(3) {
+    display: none;
+  }
+}
+
+@media (max-width: 979px) {
+  .service-work-order-workspace {
+    padding: 20px 18px 40px;
+  }
+
+  .service-work-order-header,
+  .engineer-service-visit-header {
+    display: grid;
+  }
+
+  .service-work-order-header > button,
+  .engineer-service-visit-header > button {
+    width: fit-content;
+  }
+
+  .service-work-order-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .service-work-order-list {
+    max-height: 300px;
+    overflow: auto;
+  }
+
+  .service-work-order-row {
+    grid-template-columns:
+      minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr)
+      auto;
+  }
+
+  .service-work-order-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .service-work-order-facts article:nth-child(2) {
+    border-right: 0;
+  }
+
+  .service-work-order-facts article:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-work-order-history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .service-work-order-workspace,
+  .engineer-service-visit-workspace {
+    padding: 18px 14px 116px;
+  }
+
+  .service-work-order-header h1,
+  .engineer-service-visit-header h1 {
+    font-size: 30px;
+  }
+
+  .service-work-order-list {
+    max-height: none;
+  }
+
+  .service-work-order-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 10px;
+  }
+
+  .service-work-order-row > span:nth-child(2),
+  .service-work-order-row > span:nth-child(4) {
+    grid-column: 1;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+
+  .service-work-order-row > span:nth-child(2) small,
+  .service-work-order-row > span:nth-child(4) small {
+    width: 58px;
+  }
+
+  .service-work-order-row > svg {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+
+  .service-work-order-detail > header,
+  .engineer-service-visit-current > header,
+  .service-visit-schedule-form > header,
+  .service-work-order-transfer-form > header,
+  .engineer-service-visit-history > header {
+    display: grid;
+  }
+
+  .service-work-order-detail__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  .service-work-order-detail__actions button {
+    width: 100%;
+  }
+
+  .service-work-order-facts,
+  .engineer-service-visit-facts,
+  .service-visit-schedule-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .service-work-order-facts article,
+  .service-work-order-facts article:nth-child(2),
+  .engineer-service-visit-facts article,
+  .engineer-service-visit-facts article:nth-child(even),
+  .engineer-service-visit-facts article:nth-child(3) {
+    min-height: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .service-work-order-facts article:last-child,
+  .engineer-service-visit-facts article:last-child {
+    border-bottom: 0;
+  }
+
+  .service-work-order-safety,
+  .engineer-service-visit-safety {
+    margin-inline: 14px;
+  }
+
+  .service-work-order-facts,
+  .service-visit-schedule-form,
+  .service-work-order-transfer-form,
+  .service-work-order-history,
+  .engineer-service-visit-facts {
+    margin-inline: 14px;
+  }
+
+  .engineer-service-visit-actions {
+    position: sticky;
+    z-index: 4;
+    bottom: 58px;
+    margin: 0 -14px;
+    border-top: 1px solid var(--line);
+    padding: 10px 14px;
+    background: color-mix(in srgb, var(--canvas) 94%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .engineer-service-visit-actions > button {
+    min-height: 48px;
+  }
+}
+
 @media print {
   .sidebar,
   .topbar,

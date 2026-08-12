@@ -6,6 +6,7 @@ type SandboxPageProps = {
     screen?: string | string[];
     customer?: string | string[];
     request?: string | string[];
+    workOrder?: string | string[];
   }>;
 };
 
@@ -18,12 +19,14 @@ export default async function SandboxPage({
   const screen = query.screen;
   const customer = query.customer;
   const request = query.request;
+  const workOrder = query.workOrder;
   return (
     <SandboxShell
       expectedSandboxId={sandboxId}
       initialScreen={typeof screen === "string" ? screen : undefined}
       initialCustomerKey={typeof customer === "string" ? customer : undefined}
       initialRequestId={typeof request === "string" ? request : undefined}
+      initialWorkOrderId={typeof workOrder === "string" ? workOrder : undefined}
     />
   );
 }

@@ -119,12 +119,26 @@ const lazyStore: SandboxStore = {
     databaseStore().listDispatchTriageQueue(input),
   getDispatchWorkOrderCandidates: (input) =>
     databaseStore().getDispatchWorkOrderCandidates(input),
+  listDispatchWorkOrders: (input) =>
+    databaseStore().listDispatchWorkOrders(input),
+  getDispatchWorkOrderDetail: (input) =>
+    databaseStore().getDispatchWorkOrderDetail(input),
   createDispatchInvitation: (input) =>
     databaseStore().createDispatchInvitation(input),
   withdrawDispatchInvitation: (input) =>
     databaseStore().withdrawDispatchInvitation(input),
   getEngineerDispatchInvitationWorkspace: (input) =>
     databaseStore().getEngineerDispatchInvitationWorkspace(input),
+  getEngineerCurrentServiceVisitWorkspace: (input) =>
+    databaseStore().getEngineerCurrentServiceVisitWorkspace(input),
+  scheduleServiceVisit: (input) => databaseStore().scheduleServiceVisit(input),
+  recordServiceVisitArrival: (input) =>
+    databaseStore().recordServiceVisitArrival(input),
+  recordServiceVisitDeparture: (input) =>
+    databaseStore().recordServiceVisitDeparture(input),
+  requestWorkOrderTransfer: (input) =>
+    databaseStore().requestWorkOrderTransfer(input),
+  transferWorkOrder: (input) => databaseStore().transferWorkOrder(input),
   acceptDispatchInvitation: (input) =>
     databaseStore().acceptDispatchInvitation(input),
   rejectDispatchInvitation: (input) =>

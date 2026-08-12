@@ -82,6 +82,13 @@ import {
   ServiceRequestSafetyDowngradeForbiddenError,
   ServiceRequestTriageStateInvalidError,
   ServiceRequestVersionMismatchError,
+  ServiceVisitAccessForbiddenError,
+  ServiceVisitIdempotencyMismatchError,
+  ServiceVisitInputInvalidError,
+  ServiceVisitNotFoundError,
+  ServiceVisitScheduleInvalidError,
+  ServiceVisitStateInvalidError,
+  ServiceVisitVersionMismatchError,
   RetiredDeviceServiceRequestError,
   SandboxNotFoundError,
   SlaPauseInputInvalidError,
@@ -105,8 +112,11 @@ import type {
   DispatchInvitationCommandResult,
   DispatchWorkOrderCandidates,
   DispatchWorkOrderContext,
+  DispatchWorkOrderDetail,
+  DispatchWorkOrderList,
   DispatchTriageQueue,
   EngineerDispatchInvitationWorkspace,
+  EngineerCurrentServiceVisitWorkspace,
   EngineerRemoteServiceCommandResult,
   EngineerRemoteServiceRequestDetail,
   EngineerRemoteServiceWorkspace,
@@ -125,6 +135,12 @@ import type {
   ServiceRequestWorkspace,
   ServiceRequestDetail,
   ServiceRequestCommandResult,
+  ServiceVisit,
+  ServiceVisitCommandResult,
+  WorkOrderTransfer,
+  WorkOrderTransferCommandResult,
+  WorkOrderTransferRequest,
+  WorkOrderTransferRequestCommandResult,
   ServiceSlaPause,
   SlaPauseCommandResult,
   SlaSupervision,
@@ -392,6 +408,35 @@ export function getDispatchWorkOrderCandidatesStatement(
   `;
 }
 
+export function listDispatchWorkOrdersStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["listDispatchWorkOrders"]
+  >[0],
+) {
+  return sql`
+    select app.list_dispatch_service_work_orders(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function getDispatchWorkOrderDetailStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["getDispatchWorkOrderDetail"]
+  >[0],
+) {
+  return sql`
+    select app.get_dispatch_service_work_order_detail(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.workOrderId}::uuid,
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
 export function createDispatchInvitationStatement(
   input: Parameters<
     import("@/src/server/sandbox/types").SandboxStore["createDispatchInvitation"]
@@ -442,6 +487,125 @@ export function getEngineerDispatchInvitationWorkspaceStatement(
       ${input.sessionTokenHash},
       ${input.asOf}::timestamptz
     ) as payload
+  `;
+}
+
+export function getEngineerCurrentServiceVisitWorkspaceStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["getEngineerCurrentServiceVisitWorkspace"]
+  >[0],
+) {
+  return sql`
+    select app.get_engineer_current_service_visit_workspace(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.asOf}::timestamptz
+    ) as payload
+  `;
+}
+
+export function scheduleServiceVisitStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["scheduleServiceVisit"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.schedule_service_visit(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.workOrderId}::uuid,
+      ${input.expectedVersion},
+      ${input.startsAt}::timestamptz,
+      ${input.endsAt}::timestamptz,
+      ${input.customerWindowStartsAt}::timestamptz,
+      ${input.customerWindowEndsAt}::timestamptz,
+      ${input.purpose},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+function serviceVisitPresenceStatement(
+  functionName:
+    "record_service_visit_arrival" | "record_service_visit_departure",
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["recordServiceVisitArrival"]
+  >[0],
+) {
+  const functionReference =
+    functionName === "record_service_visit_arrival"
+      ? sql`app.record_service_visit_arrival`
+      : sql`app.record_service_visit_departure`;
+  return sql`
+    select *
+    from ${functionReference}(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.visitId}::uuid,
+      ${input.expectedVersion},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function recordServiceVisitArrivalStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["recordServiceVisitArrival"]
+  >[0],
+) {
+  return serviceVisitPresenceStatement("record_service_visit_arrival", input);
+}
+
+export function recordServiceVisitDepartureStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["recordServiceVisitDeparture"]
+  >[0],
+) {
+  return serviceVisitPresenceStatement("record_service_visit_departure", input);
+}
+
+export function requestWorkOrderTransferStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["requestWorkOrderTransfer"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.request_service_work_order_transfer(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.workOrderId}::uuid,
+      ${input.expectedVersion},
+      ${input.reason},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function transferWorkOrderStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["transferWorkOrder"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.transfer_service_work_order(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.workOrderId}::uuid,
+      ${input.expectedVersion},
+      ${input.reason},
+      ${input.now}::timestamptz
+    )
   `;
 }
 
@@ -2481,6 +2645,35 @@ function throwDispatchInvitationError(errorCode: string | null) {
   throw new Error(`未知的派工邀请错误：${errorCode}`);
 }
 
+function throwServiceVisitError(errorCode: string | null) {
+  if (!errorCode) return;
+  if (errorCode === "WEILU_SANDBOX_SESSION_INVALID") {
+    throw new SandboxNotFoundError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_ACCESS_FORBIDDEN") {
+    throw new ServiceVisitAccessForbiddenError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_NOT_FOUND") {
+    throw new ServiceVisitNotFoundError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_SCHEDULE_INVALID") {
+    throw new ServiceVisitScheduleInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_STATE_INVALID") {
+    throw new ServiceVisitStateInvalidError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_VERSION_MISMATCH") {
+    throw new ServiceVisitVersionMismatchError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_IDEMPOTENCY_MISMATCH") {
+    throw new ServiceVisitIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_SERVICE_VISIT_INPUT_INVALID") {
+    throw new ServiceVisitInputInvalidError();
+  }
+  throw new Error(`未知的服务访问错误：${errorCode}`);
+}
+
 function normalizeDispatchWorkOrderContext(
   workOrder: DispatchWorkOrderContext,
 ): DispatchWorkOrderContext {
@@ -2491,12 +2684,57 @@ function normalizeDispatchWorkOrderContext(
       startsAt: iso(workOrder.plannedVisit.startsAt),
       endsAt: iso(workOrder.plannedVisit.endsAt),
     },
+    nextVisit: workOrder.nextVisit
+      ? {
+          ...workOrder.nextVisit,
+          startsAt: iso(workOrder.nextVisit.startsAt),
+          endsAt: iso(workOrder.nextVisit.endsAt),
+        }
+      : null,
     currentResponsibility: workOrder.currentResponsibility
       ? {
           ...workOrder.currentResponsibility,
           acceptedAt: iso(workOrder.currentResponsibility.acceptedAt),
         }
       : null,
+  };
+}
+
+function normalizeServiceVisit(visit: ServiceVisit): ServiceVisit {
+  return {
+    ...visit,
+    scheduledWindow: {
+      ...visit.scheduledWindow,
+      startsAt: iso(visit.scheduledWindow.startsAt),
+      endsAt: iso(visit.scheduledWindow.endsAt),
+    },
+    customerWindow: {
+      ...visit.customerWindow,
+      startsAt: iso(visit.customerWindow.startsAt),
+      endsAt: iso(visit.customerWindow.endsAt),
+    },
+    arrivedAt: isoOrNull(visit.arrivedAt),
+    departedAt: isoOrNull(visit.departedAt),
+    reassignedAt: isoOrNull(visit.reassignedAt),
+  };
+}
+
+function normalizeWorkOrderTransferRequest(
+  transferRequest: WorkOrderTransferRequest,
+): WorkOrderTransferRequest {
+  return {
+    ...transferRequest,
+    requestedAt: iso(transferRequest.requestedAt),
+    resolvedAt: isoOrNull(transferRequest.resolvedAt),
+  };
+}
+
+function normalizeWorkOrderTransfer(
+  transfer: WorkOrderTransfer,
+): WorkOrderTransfer {
+  return {
+    ...transfer,
+    transferredAt: iso(transfer.transferredAt),
   };
 }
 
@@ -2535,6 +2773,45 @@ export function dispatchWorkOrderCandidatesFromResult(
         ...candidate.safetyQualification,
         validUntil: iso(candidate.safetyQualification.validUntil),
       },
+    })),
+  };
+}
+
+export function dispatchWorkOrderListFromResult(
+  result: unknown,
+): DispatchWorkOrderList {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new DispatchInvitationNotFoundError();
+  const workspace = jsonValue<DispatchWorkOrderList>(
+    row.payload as string | DispatchWorkOrderList,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    workOrders: workspace.workOrders.map(normalizeDispatchWorkOrderContext),
+  };
+}
+
+export function dispatchWorkOrderDetailFromResult(
+  result: unknown,
+): DispatchWorkOrderDetail {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new DispatchInvitationNotFoundError();
+  const detail = jsonValue<DispatchWorkOrderDetail>(
+    row.payload as string | DispatchWorkOrderDetail,
+  );
+  return {
+    ...detail,
+    asOf: iso(detail.asOf),
+    workOrder: normalizeDispatchWorkOrderContext(detail.workOrder),
+    visits: detail.visits.map(normalizeServiceVisit),
+    invitationHistory: detail.invitationHistory.map(
+      normalizeDispatchInvitation,
+    ),
+    transferHistory: detail.transferHistory.map(normalizeWorkOrderTransfer),
+    timeline: detail.timeline.map((event) => ({
+      ...event,
+      occurredAt: iso(event.occurredAt),
     })),
   };
 }
@@ -2594,6 +2871,110 @@ export function dispatchInvitationCommandFromResult(
           acceptedAt: iso(snapshot.currentResponsibility.acceptedAt),
         }
       : undefined,
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function engineerCurrentServiceVisitWorkspaceFromResult(
+  result: unknown,
+): EngineerCurrentServiceVisitWorkspace {
+  const row = (result as { rows?: Array<{ payload: unknown }> }).rows?.[0];
+  if (!row || row.payload === null) throw new ServiceVisitNotFoundError();
+  const workspace = jsonValue<EngineerCurrentServiceVisitWorkspace>(
+    row.payload as string | EngineerCurrentServiceVisitWorkspace,
+  );
+  return {
+    ...workspace,
+    asOf: iso(workspace.asOf),
+    currentVisit: workspace.currentVisit
+      ? normalizeServiceVisit(workspace.currentVisit)
+      : null,
+    existingVisits: workspace.existingVisits.map(normalizeServiceVisit),
+  };
+}
+
+export function serviceVisitCommandFromResult(
+  result: unknown,
+): ServiceVisitCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: ServiceVisitCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceVisitNotFoundError();
+  throwServiceVisitError(row.error_code);
+  if (row.result_snapshot === null) throw new ServiceVisitNotFoundError();
+  const snapshot = jsonValue<ServiceVisitCommandResult>(
+    row.result_snapshot as string | ServiceVisitCommandResult,
+  );
+  return {
+    ...snapshot,
+    visit: normalizeServiceVisit(snapshot.visit),
+    workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function workOrderTransferRequestCommandFromResult(
+  result: unknown,
+): WorkOrderTransferRequestCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: WorkOrderTransferRequestCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceVisitNotFoundError();
+  throwServiceVisitError(row.error_code);
+  if (row.result_snapshot === null) throw new ServiceVisitNotFoundError();
+  const snapshot = jsonValue<WorkOrderTransferRequestCommandResult>(
+    row.result_snapshot as string | WorkOrderTransferRequestCommandResult,
+  );
+  return {
+    ...snapshot,
+    transferRequest: normalizeWorkOrderTransferRequest(
+      snapshot.transferRequest,
+    ),
+    workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+export function workOrderTransferCommandFromResult(
+  result: unknown,
+): WorkOrderTransferCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot: WorkOrderTransferCommandResult | string | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceVisitNotFoundError();
+  throwServiceVisitError(row.error_code);
+  if (row.result_snapshot === null) throw new ServiceVisitNotFoundError();
+  const snapshot = jsonValue<WorkOrderTransferCommandResult>(
+    row.result_snapshot as string | WorkOrderTransferCommandResult,
+  );
+  return {
+    ...snapshot,
+    transfer: normalizeWorkOrderTransfer(snapshot.transfer),
+    workOrder: normalizeDispatchWorkOrderContext(snapshot.workOrder),
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
   };

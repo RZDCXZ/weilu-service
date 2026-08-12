@@ -32,9 +32,11 @@ import { CustomerRemoteResolutionWorkspace } from "@/components/customer/remote-
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
 import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
 import { DispatchInvitationWorkspace } from "@/components/dispatch/dispatch-invitation-workspace";
+import { DispatchServiceVisitsWorkspace } from "@/components/dispatch/service-visits-workspace";
 import { DispatchTriageWorkspace } from "@/components/dispatch/dispatch-triage-workspace";
 import { EngineerDispatchInvitationWorkspace } from "@/components/engineer/dispatch-invitation-workspace";
 import { EngineerRemoteServiceWorkspace } from "@/components/engineer/remote-service-workspace";
+import { EngineerServiceVisitWorkspace } from "@/components/engineer/service-visit-workspace";
 import { InstallationContractWorkspace } from "@/components/contracts/installation-contract-workspace";
 import { ServiceContractWorkspace } from "@/components/contracts/service-contract-workspace";
 import { InstallationProjectWorkspace } from "@/components/installations/installation-project-workspace";
@@ -136,8 +138,8 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["服务请求队列", Siren, "WL-DSP03"],
     ["协助报修", ClipboardText, "WL-DSP10"],
     ["候选与邀请", Wrench, "WL-DSP07"],
-    ["排期", FileText, "WL-DSP02"],
-    ["勘察与安装", ShieldCheck, "WL-DSP08"],
+    ["工单", FileText, "WL-DSP05"],
+    ["服务访问", ShieldCheck, "WL-DSP08"],
   ],
   engineer: [
     ["今日", House, "WL-ENG01"],
@@ -158,6 +160,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
   supervisor: [
     ["主管工作台", Gauge, "WL-SUP01"],
     ["服务监督", Siren, "WL-SUP02"],
+    ["工单例外", Wrench, "WL-SUP06"],
     ["审批", ClipboardText, "WL-SUP03"],
     ["运营指标", FileText, "WL-SUP10"],
     ["设备与权益", ShieldCheck, "WL-SUP08"],
@@ -777,11 +780,13 @@ export function SandboxShell({
   initialScreen,
   initialCustomerKey,
   initialRequestId,
+  initialWorkOrderId,
 }: {
   expectedSandboxId: string;
   initialScreen?: string;
   initialCustomerKey?: string;
   initialRequestId?: string;
+  initialWorkOrderId?: string;
 }) {
   const [state, setState] = useState<ShellState>({ status: "loading" });
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -793,6 +798,8 @@ export function SandboxShell({
     initialCustomerKey ?? "qingcheng-yunqili",
   );
   const [selectedRequestId, setSelectedRequestId] = useState(initialRequestId);
+  const [selectedWorkOrderId, setSelectedWorkOrderId] =
+    useState(initialWorkOrderId);
   const [switcherOpen, setSwitcherOpen] = useState(initialScreen === "WL-G05");
   const [switchError, setSwitchError] = useState<ApiError>();
   const [switchingIdentity, setSwitchingIdentity] = useState<string>();
@@ -1053,7 +1060,11 @@ export function SandboxShell({
 
   const navigateScreen = (
     screen: string,
-    routeState?: { customerKey?: string; requestId?: string },
+    routeState?: {
+      customerKey?: string;
+      requestId?: string;
+      workOrderId?: string;
+    },
   ) => {
     setSelectedScreen(screen);
     if (routeState?.customerKey) {
@@ -1062,9 +1073,13 @@ export function SandboxShell({
     if (routeState?.requestId) {
       setSelectedRequestId(routeState.requestId);
     }
+    if (routeState?.workOrderId) {
+      setSelectedWorkOrderId(routeState.workOrderId);
+    }
     const query = new URLSearchParams({ screen });
     if (routeState?.customerKey) query.set("customer", routeState.customerKey);
     if (routeState?.requestId) query.set("request", routeState.requestId);
+    if (routeState?.workOrderId) query.set("workOrder", routeState.workOrderId);
     window.history.pushState(
       {},
       "",
@@ -1575,6 +1590,26 @@ export function SandboxShell({
               screenId="WL-DSP02"
               onNavigate={navigateScreen}
             />
+          ) : ["WL-DSP05", "WL-DSP06", "WL-DSP08", "WL-DSP09"].includes(
+              activeScreen,
+            ) && identity.identityKey === "dispatch" ? (
+            <DispatchServiceVisitsWorkspace
+              sandbox={sandbox}
+              screenId={
+                activeScreen as
+                  "WL-DSP05" | "WL-DSP06" | "WL-DSP08" | "WL-DSP09"
+              }
+              initialWorkOrderId={selectedWorkOrderId}
+              onNavigate={navigateScreen}
+            />
+          ) : activeScreen === "WL-SUP06" &&
+            identity.identityKey === "supervisor" ? (
+            <DispatchServiceVisitsWorkspace
+              sandbox={sandbox}
+              screenId="WL-SUP06"
+              initialWorkOrderId={selectedWorkOrderId}
+              onNavigate={navigateScreen}
+            />
           ) : activeScreen === "WL-DSP07" &&
             identity.identityKey === "dispatch" ? (
             <DispatchInvitationWorkspace
@@ -1606,6 +1641,9 @@ export function SandboxShell({
           ) : activeScreen === "WL-ENG13" &&
             identity.identityKey === "engineer" ? (
             <EngineerRemoteServiceWorkspace sandbox={sandbox} />
+          ) : activeScreen === "WL-ENG07" &&
+            identity.identityKey === "engineer" ? (
+            <EngineerServiceVisitWorkspace sandbox={sandbox} />
           ) : activeScreen === "WL-SAL11" &&
             identity.identityKey === "sales" ? (
             <MembershipWorkspace

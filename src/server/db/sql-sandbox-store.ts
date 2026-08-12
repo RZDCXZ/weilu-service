@@ -24,10 +24,23 @@ import {
   acceptDispatchInvitationStatement,
   rejectDispatchInvitationStatement,
   getDispatchWorkOrderCandidatesStatement,
+  getDispatchWorkOrderDetailStatement,
   getEngineerDispatchInvitationWorkspaceStatement,
+  getEngineerCurrentServiceVisitWorkspaceStatement,
+  scheduleServiceVisitStatement,
+  recordServiceVisitArrivalStatement,
+  recordServiceVisitDepartureStatement,
+  requestWorkOrderTransferStatement,
+  transferWorkOrderStatement,
   dispatchInvitationCommandFromResult,
   dispatchWorkOrderCandidatesFromResult,
+  dispatchWorkOrderDetailFromResult,
+  dispatchWorkOrderListFromResult,
   engineerDispatchInvitationWorkspaceFromResult,
+  engineerCurrentServiceVisitWorkspaceFromResult,
+  serviceVisitCommandFromResult,
+  workOrderTransferRequestCommandFromResult,
+  workOrderTransferCommandFromResult,
   dispatchServiceRequestCommandFromResult,
   dispatchServiceRequestDetailFromResult,
   dispatchTriageQueueFromResult,
@@ -69,6 +82,7 @@ import {
   moveRemoteServiceRequestOnsiteStatement,
   proposeServiceSlaPauseStatement,
   listDispatchTriageQueueStatement,
+  listDispatchWorkOrdersStatement,
   listServiceContractsStatement,
   listServiceRequestsStatement,
   listAssistedServiceRequestOptionsStatement,
@@ -783,6 +797,26 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       }
     },
 
+    async listDispatchWorkOrders(input) {
+      try {
+        return dispatchWorkOrderListFromResult(
+          await execute(listDispatchWorkOrdersStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getDispatchWorkOrderDetail(input) {
+      try {
+        return dispatchWorkOrderDetailFromResult(
+          await execute(getDispatchWorkOrderDetailStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
     async createDispatchInvitation(input) {
       try {
         return dispatchInvitationCommandFromResult(
@@ -889,6 +923,68 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return engineerDispatchInvitationWorkspaceFromResult(
           await execute(getEngineerDispatchInvitationWorkspaceStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async getEngineerCurrentServiceVisitWorkspace(input) {
+      try {
+        return engineerCurrentServiceVisitWorkspaceFromResult(
+          await execute(
+            getEngineerCurrentServiceVisitWorkspaceStatement(input),
+          ),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async scheduleServiceVisit(input) {
+      try {
+        return serviceVisitCommandFromResult(
+          await execute(scheduleServiceVisitStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async recordServiceVisitArrival(input) {
+      try {
+        return serviceVisitCommandFromResult(
+          await execute(recordServiceVisitArrivalStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async recordServiceVisitDeparture(input) {
+      try {
+        return serviceVisitCommandFromResult(
+          await execute(recordServiceVisitDepartureStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async requestWorkOrderTransfer(input) {
+      try {
+        return workOrderTransferRequestCommandFromResult(
+          await execute(requestWorkOrderTransferStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async transferWorkOrder(input) {
+      try {
+        return workOrderTransferCommandFromResult(
+          await execute(transferWorkOrderStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

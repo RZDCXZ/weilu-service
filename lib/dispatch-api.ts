@@ -6,9 +6,15 @@ import type {
   DispatchServiceRequestDetail,
   DispatchTriageQueue,
   DispatchWorkOrderCandidates,
+  DispatchWorkOrderDetail,
+  DispatchWorkOrderList,
   EngineerDispatchInvitationWorkspace,
+  EngineerCurrentServiceVisitWorkspace,
+  ServiceVisitCommandResult,
   ServiceRequestDetail,
   ServiceRequestSymptom,
+  WorkOrderTransferCommandResult,
+  WorkOrderTransferRequestCommandResult,
 } from "@/src/server/sandbox/types";
 
 export function dispatchRemoteOnsiteTransitionRequired(detail: {
@@ -106,6 +112,91 @@ export function readDispatchWorkOrderCandidates(
   );
 }
 
+export function readDispatchWorkOrders(signal?: AbortSignal) {
+  return fetch("/api/dispatch/work-orders", {
+    cache: "no-store",
+    signal,
+  }).then((response) =>
+    readApiResponse<DispatchWorkOrderList>(
+      response,
+      "dispatch_work_order_list_failed",
+      "暂时无法读取服务工单列表",
+    ),
+  );
+}
+
+export function readDispatchWorkOrderDetail(
+  workOrderId: string,
+  signal?: AbortSignal,
+) {
+  return fetch(`/api/dispatch/work-orders/${workOrderId}`, {
+    cache: "no-store",
+    signal,
+  }).then((response) =>
+    readApiResponse<DispatchWorkOrderDetail>(
+      response,
+      "dispatch_work_order_detail_failed",
+      "暂时无法读取服务工单详情",
+    ),
+  );
+}
+
+export function scheduleServiceVisit(
+  sandbox: SandboxResponse,
+  workOrderId: string,
+  input: {
+    idempotencyKey: string;
+    expectedVersion: number;
+    startsAt: string;
+    endsAt: string;
+    customerWindowStartsAt: string;
+    customerWindowEndsAt: string;
+    purpose: string;
+  },
+) {
+  return fetch(`/api/dispatch/work-orders/${workOrderId}/visits`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<ServiceVisitCommandResult>(
+      response,
+      "service_visit_schedule_failed",
+      "服务访问暂时无法安排，请安全重试",
+    ),
+  );
+}
+
+export function transferWorkOrder(
+  sandbox: SandboxResponse,
+  workOrderId: string,
+  input: { idempotencyKey: string; expectedVersion: number; reason: string },
+) {
+  return fetch(`/api/dispatch/work-orders/${workOrderId}/transfer`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<WorkOrderTransferCommandResult>(
+      response,
+      "service_work_order_transfer_failed",
+      "服务转派暂时无法提交，请安全重试",
+    ),
+  );
+}
+
 export function createDispatchInvitation(
   sandbox: SandboxResponse,
   workOrderId: string,
@@ -167,6 +258,86 @@ export function readEngineerDispatchInvitationWorkspace(signal?: AbortSignal) {
       response,
       "engineer_dispatch_invitation_list_failed",
       "暂时无法读取待接受派工",
+    ),
+  );
+}
+
+export function readEngineerCurrentServiceVisitWorkspace(signal?: AbortSignal) {
+  return fetch("/api/engineer/service-visits/current", {
+    cache: "no-store",
+    signal,
+  }).then((response) =>
+    readApiResponse<EngineerCurrentServiceVisitWorkspace>(
+      response,
+      "engineer_current_service_visit_failed",
+      "暂时无法读取当前服务访问",
+    ),
+  );
+}
+
+function serviceVisitPresenceCommand(
+  sandbox: SandboxResponse,
+  visitId: string,
+  action: "arrive" | "depart",
+  input: { idempotencyKey: string; expectedVersion: number },
+) {
+  return fetch(`/api/engineer/service-visits/${visitId}/${action}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<ServiceVisitCommandResult>(
+      response,
+      `service_visit_${action}_failed`,
+      action === "arrive"
+        ? "到场记录暂时无法提交，请安全重试"
+        : "离场记录暂时无法提交，请安全重试",
+    ),
+  );
+}
+
+export function recordServiceVisitArrival(
+  sandbox: SandboxResponse,
+  visitId: string,
+  input: { idempotencyKey: string; expectedVersion: number },
+) {
+  return serviceVisitPresenceCommand(sandbox, visitId, "arrive", input);
+}
+
+export function recordServiceVisitDeparture(
+  sandbox: SandboxResponse,
+  visitId: string,
+  input: { idempotencyKey: string; expectedVersion: number },
+) {
+  return serviceVisitPresenceCommand(sandbox, visitId, "depart", input);
+}
+
+export function requestWorkOrderTransfer(
+  sandbox: SandboxResponse,
+  workOrderId: string,
+  input: { idempotencyKey: string; expectedVersion: number; reason: string },
+) {
+  return fetch(`/api/engineer/work-orders/${workOrderId}/transfer-requests`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-weilu-csrf-token": sandbox.csrfToken,
+    },
+    body: JSON.stringify({
+      identityRevision: sandbox.identityRevision,
+      ...input,
+    }),
+  }).then((response) =>
+    readApiResponse<WorkOrderTransferRequestCommandResult>(
+      response,
+      "service_transfer_request_failed",
+      "转派申请暂时无法提交，请安全重试",
     ),
   );
 }

@@ -1271,6 +1271,14 @@ export type DispatchWorkOrderContext = {
     endsAt: string;
     timezone: "Asia/Shanghai";
   };
+  nextVisit: {
+    id: string;
+    status: ServiceVisitStatus;
+    startsAt: string;
+    endsAt: string;
+    engineer: { displayName: string };
+  } | null;
+  visitCount: number;
   risk: {
     severity: ServiceRequestDetail["request"]["severity"];
     priority: ServiceRequestDetail["request"]["priority"];
@@ -1316,7 +1324,7 @@ export type DispatchEngineerCandidate = {
 export type DispatchWorkOrderCandidates = {
   asOf: string;
   identity: {
-    identityKey: "dispatch";
+    identityKey: "dispatch" | "supervisor";
     displayName: string;
     role: string;
   };
@@ -1375,6 +1383,132 @@ export type DispatchInvitationCommandResult = {
   };
   replayed: boolean;
   completedAt: string;
+};
+
+export type ServiceVisitStatus =
+  "scheduled" | "in_service" | "completed" | "reassigned";
+
+export type ServiceVisit = {
+  id: string;
+  stateVersion: number;
+  status: ServiceVisitStatus;
+  workOrder: {
+    id: string;
+    reference: string;
+    stateVersion: number;
+    status: string;
+    risk: DispatchWorkOrderContext["risk"];
+    device: DispatchWorkOrderContext["device"];
+    site: DispatchWorkOrderContext["site"];
+    accessIntent: string;
+  };
+  engineer: { id: string; displayName: string };
+  scheduledWindow: {
+    startsAt: string;
+    endsAt: string;
+    timezone: "Asia/Shanghai";
+  };
+  customerWindow: {
+    startsAt: string;
+    endsAt: string;
+    timezone: "Asia/Shanghai";
+  };
+  purpose: string;
+  customerSymptoms: ServiceRequestSymptom[];
+  safetyBoundary: string | null;
+  arrivedAt: string | null;
+  departedAt: string | null;
+  actualServiceMinutes: number | null;
+  reassignedAt: string | null;
+  canCurrentEngineerOperate: boolean;
+};
+
+export type ServiceVisitCommandResult = {
+  visit: ServiceVisit;
+  workOrder: DispatchWorkOrderContext;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type EngineerCurrentServiceVisitWorkspace = {
+  asOf: string;
+  identity: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  currentVisit: ServiceVisit | null;
+  existingVisits: ServiceVisit[];
+};
+
+export type WorkOrderTransferRequest = {
+  id: string;
+  stateVersion: number;
+  status: "pending" | "fulfilled";
+  workOrderId: string;
+  responsibilityId: string;
+  reason: string;
+  requestedBy: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  requestedAt: string;
+  resolvedAt: string | null;
+};
+
+export type WorkOrderTransferRequestCommandResult = {
+  transferRequest: WorkOrderTransferRequest;
+  workOrder: DispatchWorkOrderContext;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type WorkOrderTransfer = {
+  id: string;
+  workOrderId: string;
+  responsibilityId: string;
+  authority: "dispatch" | "supervisor";
+  previousEngineer: { id: string; displayName: string };
+  reason: string;
+  startedAtTransfer: boolean;
+  safetyScenario: boolean;
+  transferredAt: string;
+};
+
+export type WorkOrderTransferCommandResult = {
+  transfer: WorkOrderTransfer;
+  workOrder: DispatchWorkOrderContext;
+  replayed: boolean;
+  completedAt: string;
+};
+
+export type DispatchWorkOrderList = {
+  asOf: string;
+  identity: {
+    identityKey: "dispatch" | "supervisor";
+    displayName: string;
+    role: string;
+  };
+  workOrders: DispatchWorkOrderContext[];
+};
+
+export type DispatchWorkOrderDetail = {
+  asOf: string;
+  identity: {
+    identityKey: "dispatch" | "supervisor";
+    displayName: string;
+    role: string;
+  };
+  workOrder: DispatchWorkOrderContext;
+  visits: ServiceVisit[];
+  invitationHistory: DispatchInvitation[];
+  transferHistory: WorkOrderTransfer[];
+  fulfillment: {
+    result: ServiceRequestDetail["fulfillmentResult"];
+    customerConfirmation: ServiceRequestDetail["customerConfirmation"];
+  };
+  timeline: ServiceRequestDetail["timeline"];
 };
 
 export type RemoteServiceGuidanceStep = {
@@ -2041,6 +2175,17 @@ export interface SandboxStore {
     workOrderId: string;
     asOf: string;
   }): Promise<DispatchWorkOrderCandidates>;
+  listDispatchWorkOrders(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<DispatchWorkOrderList>;
+  getDispatchWorkOrderDetail(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    workOrderId: string;
+    asOf: string;
+  }): Promise<DispatchWorkOrderDetail>;
   createDispatchInvitation(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2084,6 +2229,63 @@ export interface SandboxStore {
     reason: string;
     now: string;
   }): Promise<DispatchInvitationCommandResult>;
+  getEngineerCurrentServiceVisitWorkspace(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    asOf: string;
+  }): Promise<EngineerCurrentServiceVisitWorkspace>;
+  scheduleServiceVisit(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    workOrderId: string;
+    expectedVersion: number;
+    startsAt: string;
+    endsAt: string;
+    customerWindowStartsAt: string;
+    customerWindowEndsAt: string;
+    purpose: string;
+    now: string;
+  }): Promise<ServiceVisitCommandResult>;
+  recordServiceVisitArrival(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    visitId: string;
+    expectedVersion: number;
+    now: string;
+  }): Promise<ServiceVisitCommandResult>;
+  recordServiceVisitDeparture(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    visitId: string;
+    expectedVersion: number;
+    now: string;
+  }): Promise<ServiceVisitCommandResult>;
+  requestWorkOrderTransfer(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    workOrderId: string;
+    expectedVersion: number;
+    reason: string;
+    now: string;
+  }): Promise<WorkOrderTransferRequestCommandResult>;
+  transferWorkOrder(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    workOrderId: string;
+    expectedVersion: number;
+    reason: string;
+    now: string;
+  }): Promise<WorkOrderTransferCommandResult>;
   recordDispatchServiceRequestFirstResponse(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2810,6 +3012,55 @@ export class DispatchInvitationInputInvalidError extends Error {
   constructor() {
     super("派工邀请的版本、候选人或拒绝原因无效");
     this.name = "DispatchInvitationInputInvalidError";
+  }
+}
+
+export class ServiceVisitAccessForbiddenError extends Error {
+  constructor() {
+    super("当前身份不能查看或操作该服务访问");
+    this.name = "ServiceVisitAccessForbiddenError";
+  }
+}
+
+export class ServiceVisitNotFoundError extends Error {
+  constructor() {
+    super("服务访问或工单不存在或不在当前范围内");
+    this.name = "ServiceVisitNotFoundError";
+  }
+}
+
+export class ServiceVisitScheduleInvalidError extends Error {
+  constructor() {
+    super("当前负责工程师不满足工作时段、资格或访问冲突等排期约束");
+    this.name = "ServiceVisitScheduleInvalidError";
+  }
+}
+
+export class ServiceVisitStateInvalidError extends Error {
+  constructor() {
+    super("当前工单或服务访问状态不允许执行该动作");
+    this.name = "ServiceVisitStateInvalidError";
+  }
+}
+
+export class ServiceVisitVersionMismatchError extends Error {
+  constructor() {
+    super("工单或服务访问已变化，请刷新后继续");
+    this.name = "ServiceVisitVersionMismatchError";
+  }
+}
+
+export class ServiceVisitIdempotencyMismatchError extends Error {
+  constructor() {
+    super("相同幂等键不能用于不同的服务访问命令或载荷");
+    this.name = "ServiceVisitIdempotencyMismatchError";
+  }
+}
+
+export class ServiceVisitInputInvalidError extends Error {
+  constructor() {
+    super("服务访问的时间窗口、目的或版本无效");
+    this.name = "ServiceVisitInputInvalidError";
   }
 }
 

@@ -108,6 +108,13 @@ import {
   ServiceRequestSafetyDowngradeForbiddenError,
   ServiceRequestTriageStateInvalidError,
   ServiceRequestVersionMismatchError,
+  ServiceVisitAccessForbiddenError,
+  ServiceVisitIdempotencyMismatchError,
+  ServiceVisitInputInvalidError,
+  ServiceVisitNotFoundError,
+  ServiceVisitScheduleInvalidError,
+  ServiceVisitStateInvalidError,
+  ServiceVisitVersionMismatchError,
   SlaPauseInputInvalidError,
   SlaPauseNotFoundError,
   SlaPauseStateInvalidError,
@@ -660,6 +667,31 @@ const dispatchInvitationCommandBody = z
   .strict();
 
 const dispatchInvitationRejectBody = dispatchInvitationCommandBody.extend({
+  reason: z.string().trim().min(5).max(600),
+});
+
+const serviceVisitScheduleBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    startsAt: z.iso.datetime({ offset: true }),
+    endsAt: z.iso.datetime({ offset: true }),
+    customerWindowStartsAt: z.iso.datetime({ offset: true }),
+    customerWindowEndsAt: z.iso.datetime({ offset: true }),
+    purpose: z.string().trim().min(5).max(600),
+  })
+  .strict();
+
+const serviceVisitCommandBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+  })
+  .strict();
+
+const serviceVisitTransferRequestBody = serviceVisitCommandBody.extend({
   reason: z.string().trim().min(5).max(600),
 });
 
@@ -1514,6 +1546,37 @@ function dispatchInvitationDomainError(error: unknown) {
   }
   if (error instanceof DispatchInvitationStateInvalidError) {
     return jsonError(409, "dispatch_invitation_unavailable", error.message);
+  }
+  if (error instanceof SandboxNotFoundError) {
+    return jsonError(404, "sandbox_not_found", error.message);
+  }
+  return undefined;
+}
+
+function serviceVisitDomainError(error: unknown) {
+  if (error instanceof IdentityRevisionMismatchError) {
+    return jsonError(409, "identity_changed", error.message);
+  }
+  if (error instanceof ServiceVisitIdempotencyMismatchError) {
+    return jsonError(409, "idempotency_payload_mismatch", error.message);
+  }
+  if (error instanceof ServiceVisitAccessForbiddenError) {
+    return jsonError(403, "action_forbidden", error.message);
+  }
+  if (error instanceof ServiceVisitNotFoundError) {
+    return jsonError(404, "service_visit_not_found", error.message);
+  }
+  if (error instanceof ServiceVisitScheduleInvalidError) {
+    return jsonError(422, "engineer_ineligible", error.message);
+  }
+  if (error instanceof ServiceVisitInputInvalidError) {
+    return jsonError(422, "invalid_service_visit", error.message);
+  }
+  if (error instanceof ServiceVisitVersionMismatchError) {
+    return jsonError(409, "service_visit_changed", error.message);
+  }
+  if (error instanceof ServiceVisitStateInvalidError) {
+    return jsonError(409, "service_visit_unavailable", error.message);
   }
   if (error instanceof SandboxNotFoundError) {
     return jsonError(404, "sandbox_not_found", error.message);
@@ -2503,6 +2566,90 @@ export function createSandboxApi(options: SandboxApiOptions) {
     }
   });
 
+  app.get("/dispatch/work-orders", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "工单不存在" },
+        404,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.listDispatchWorkOrders({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_work_order_list_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_work_order_list_failed",
+          message: "暂时无法读取服务工单列表",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.get("/dispatch/work-orders/:workOrderId", async (c) => {
+    const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!workOrderId.success || !sessionToken || !sandboxId) {
+      return c.json(
+        { error: "dispatch_invitation_not_found", message: "工单不存在" },
+        404,
+      );
+    }
+    try {
+      const result = await options.sandboxStore.getDispatchWorkOrderDetail({
+        sandboxId,
+        sessionTokenHash: hashSessionToken(sessionToken),
+        workOrderId: workOrderId.data,
+        asOf: (options.now?.() ?? new Date()).toISOString(),
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = dispatchInvitationDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("dispatch_work_order_detail_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "dispatch_work_order_detail_failed",
+          message: "暂时无法读取服务工单详情",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
   app.get("/dispatch/work-orders/:workOrderId/candidates", async (c) => {
     const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
     const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
@@ -2827,6 +2974,333 @@ export function createSandboxApi(options: SandboxApiOptions) {
         {
           error: "dispatch_invitation_reject_failed",
           message: "派工拒绝暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post(
+    "/engineer/work-orders/:workOrderId/transfer-requests",
+    async (c) => {
+      const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
+      if (!workOrderId.success) {
+        return c.json(
+          { error: "service_visit_not_found", message: "工单不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源工程师转派申请",
+          csrf: "工程师转派申请校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = serviceVisitTransferRequestBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          { error: "invalid_service_visit", message: "转派申请版本或原因无效" },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.requestWorkOrderTransfer({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          workOrderId: workOrderId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceVisitDomainError(error);
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("service_transfer_request_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "service_transfer_request_failed",
+            message: "转派申请暂时无法提交，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.get("/engineer/service-visits/current", async (c) => {
+    const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
+    const sandboxId = sessionToken
+      ? readSessionToken(
+          sessionToken,
+          resolveSessionSecret(options.sessionSecret),
+        )
+      : null;
+    if (!sessionToken || !sandboxId) {
+      return c.json(
+        { error: "sandbox_not_found", message: "演示沙箱不存在或已失效" },
+        404,
+      );
+    }
+    try {
+      const workspace =
+        await options.sandboxStore.getEngineerCurrentServiceVisitWorkspace({
+          sandboxId,
+          sessionTokenHash: hashSessionToken(sessionToken),
+          asOf: (options.now?.() ?? new Date()).toISOString(),
+        });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(workspace);
+    } catch (error) {
+      const domainResponse = serviceVisitDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("engineer_current_service_visit_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "engineer_current_service_visit_failed",
+          message: "暂时无法读取当前服务访问",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/dispatch/work-orders/:workOrderId/visits", async (c) => {
+    const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
+    if (!workOrderId.success) {
+      return c.json(
+        { error: "service_visit_not_found", message: "工单不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      {
+        crossOrigin: "只接受同源服务访问排期",
+        csrf: "服务访问排期校验失败",
+      },
+    );
+    if (context instanceof Response) return context;
+    const parsed = serviceVisitScheduleBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_service_visit", message: "服务访问排期字段无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.scheduleServiceVisit({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        workOrderId: workOrderId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result, result.replayed ? 200 : 201);
+    } catch (error) {
+      const domainResponse = serviceVisitDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_visit_schedule_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_visit_schedule_failed",
+          message: "服务访问暂时无法安排，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/dispatch/work-orders/:workOrderId/transfer", async (c) => {
+    const workOrderId = z.uuid().safeParse(c.req.param("workOrderId"));
+    if (!workOrderId.success) {
+      return c.json(
+        { error: "service_visit_not_found", message: "工单不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      { crossOrigin: "只接受同源服务转派", csrf: "服务转派校验失败" },
+    );
+    if (context instanceof Response) return context;
+    const parsed = serviceVisitTransferRequestBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_service_visit", message: "服务转派版本或原因无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.transferWorkOrder({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        workOrderId: workOrderId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceVisitDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_work_order_transfer_failed", {
+        correlationId,
+        error,
+      });
+      return c.json(
+        {
+          error: "service_work_order_transfer_failed",
+          message: "服务转派暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/engineer/service-visits/:visitId/arrive", async (c) => {
+    const visitId = z.uuid().safeParse(c.req.param("visitId"));
+    if (!visitId.success) {
+      return c.json(
+        { error: "service_visit_not_found", message: "服务访问不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      { crossOrigin: "只接受同源服务访问到场", csrf: "服务访问到场校验失败" },
+    );
+    if (context instanceof Response) return context;
+    const parsed = serviceVisitCommandBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_service_visit", message: "服务访问版本无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.recordServiceVisitArrival({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        visitId: visitId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceVisitDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_visit_arrival_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_visit_arrival_failed",
+          message: "到场记录暂时无法提交，请安全重试",
+          correlationId,
+        },
+        503,
+      );
+    }
+  });
+
+  app.post("/engineer/service-visits/:visitId/depart", async (c) => {
+    const visitId = z.uuid().safeParse(c.req.param("visitId"));
+    if (!visitId.success) {
+      return c.json(
+        { error: "service_visit_not_found", message: "服务访问不存在" },
+        404,
+      );
+    }
+    const context = await prepareLeadJsonWrite(
+      c.req.raw,
+      getCookie(c, DEMO_SESSION_COOKIE),
+      resolveSessionSecret(options.sessionSecret),
+      { crossOrigin: "只接受同源服务访问离场", csrf: "服务访问离场校验失败" },
+    );
+    if (context instanceof Response) return context;
+    const parsed = serviceVisitCommandBody.safeParse(context.json);
+    if (!parsed.success) {
+      return c.json(
+        { error: "invalid_service_visit", message: "服务访问版本无效" },
+        422,
+      );
+    }
+    try {
+      const limited = await applyLeadWriteRateLimit(
+        options.sandboxStore,
+        context,
+        writeRateLimit,
+      );
+      if (limited) return limited;
+      const result = await options.sandboxStore.recordServiceVisitDeparture({
+        sandboxId: context.sandboxId,
+        sessionTokenHash: context.sessionTokenHash,
+        visitId: visitId.data,
+        now: (options.now?.() ?? new Date()).toISOString(),
+        ...parsed.data,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      const domainResponse = serviceVisitDomainError(error);
+      if (domainResponse) return domainResponse;
+      const correlationId = randomUUID();
+      console.error("service_visit_departure_failed", { correlationId, error });
+      return c.json(
+        {
+          error: "service_visit_departure_failed",
+          message: "离场记录暂时无法提交，请安全重试",
           correlationId,
         },
         503,
