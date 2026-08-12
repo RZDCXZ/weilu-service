@@ -23,6 +23,7 @@
   --success-soft: #e9f1e7;
   --focus: #1f5f8b;
   --sidebar: 232px;
+  --mobile-bottom-nav-height: 66px;
 }
 
 * {
@@ -2085,6 +2086,10 @@ small {
 }
 
 @media (max-width: 760px) {
+  :root {
+    --mobile-bottom-nav-height: calc(66px + env(safe-area-inset-bottom));
+  }
+
   .portfolio-banner {
     padding-inline: 14px;
   }
@@ -2282,7 +2287,7 @@ small {
     bottom: 0;
     left: 0;
     display: grid;
-    min-height: 66px;
+    min-height: var(--mobile-bottom-nav-height);
     grid-template-columns: repeat(5, 1fr);
     border-top: 1px solid var(--line);
     background: var(--surface);
@@ -14008,8 +14013,8 @@ small {
 
 .service-work-order-layout.is-list-only .service-work-order-row {
   grid-template-columns:
-    minmax(0, 1.35fr) minmax(0, 0.82fr) minmax(0, 1fr)
-    minmax(0, 1.05fr) auto;
+    minmax(0, 1.3fr) minmax(0, 0.78fr) minmax(0, 0.94fr)
+    minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.9fr) auto;
 }
 
 .service-work-order-list,
@@ -14110,6 +14115,10 @@ small {
 
 .service-work-order-row__identity > .inline-flex {
   margin-bottom: 2px;
+}
+
+.service-work-order-layout:not(.is-list-only) .service-work-order-row__outcome {
+  display: none;
 }
 
 .service-work-order-detail > header {
@@ -14348,6 +14357,21 @@ small {
   padding: 13px 12px;
 }
 
+.service-work-order-timeline {
+  margin: 0 18px 18px;
+}
+
+.service-work-order-timeline > header > small,
+.service-work-order-timeline__empty {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.service-work-order-timeline__empty {
+  margin: 0;
+  padding: 14px 17px 18px;
+}
+
 .service-work-order-empty,
 .engineer-service-visit-empty {
   display: grid;
@@ -14490,6 +14514,19 @@ small {
   .service-work-order-row > span:nth-child(3) {
     display: none;
   }
+
+  .service-work-order-layout.is-list-only .service-work-order-row {
+    grid-template-columns:
+      minmax(0, 1.16fr) minmax(0, 0.7fr) minmax(0, 0.78fr)
+      minmax(0, 0.9fr) minmax(0, 0.82fr) minmax(0, 0.82fr) auto;
+    gap: 8px;
+  }
+
+  .service-work-order-layout.is-list-only
+    .service-work-order-row
+    > span:nth-child(3) {
+    display: grid;
+  }
 }
 
 @media (max-width: 979px) {
@@ -14537,6 +14574,10 @@ small {
   .service-work-order-history {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .service-work-order-timeline {
+    margin-inline: 18px;
+  }
 }
 
 @media (max-width: 700px) {
@@ -14559,22 +14600,20 @@ small {
     gap: 7px 10px;
   }
 
-  .service-work-order-row > span:nth-child(2),
-  .service-work-order-row > span:nth-child(4) {
+  .service-work-order-row > span:not(:first-child) {
     grid-column: 1;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: 8px;
   }
 
-  .service-work-order-row > span:nth-child(2) small,
-  .service-work-order-row > span:nth-child(4) small {
+  .service-work-order-row > span:not(:first-child) small {
     width: 58px;
   }
 
   .service-work-order-row > svg {
     grid-column: 2;
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 6;
   }
 
   .service-work-order-detail > header,
@@ -14625,6 +14664,7 @@ small {
   .service-visit-schedule-form,
   .service-work-order-transfer-form,
   .service-work-order-history,
+  .service-work-order-timeline,
   .engineer-service-visit-facts {
     margin-inline: 14px;
   }
@@ -14632,16 +14672,31 @@ small {
   .engineer-service-visit-actions {
     position: sticky;
     z-index: 4;
-    bottom: 58px;
+    bottom: var(--mobile-bottom-nav-height);
     margin: 0 -14px;
     border-top: 1px solid var(--line);
     padding: 10px 14px;
-    background: color-mix(in srgb, var(--canvas) 94%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--canvas);
   }
 
   .engineer-service-visit-actions > button {
     min-height: 48px;
+  }
+}
+
+@media (min-width: 701px) and (max-width: 760px) {
+  .engineer-service-visit-workspace {
+    padding-bottom: calc(var(--mobile-bottom-nav-height) + 48px);
+  }
+
+  .engineer-service-visit-actions {
+    position: sticky;
+    z-index: 4;
+    bottom: var(--mobile-bottom-nav-height);
+    margin-inline: -24px;
+    border-top: 1px solid var(--line);
+    padding: 10px 24px;
+    background: var(--canvas);
   }
 }
 

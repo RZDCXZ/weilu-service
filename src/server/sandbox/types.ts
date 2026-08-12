@@ -1279,6 +1279,10 @@ export type DispatchWorkOrderContext = {
     engineer: { displayName: string };
   } | null;
   visitCount: number;
+  fulfillment: {
+    result: ServiceRequestDetail["fulfillmentResult"];
+    customerConfirmation: ServiceRequestDetail["customerConfirmation"];
+  };
   risk: {
     severity: ServiceRequestDetail["request"]["severity"];
     priority: ServiceRequestDetail["request"]["priority"];
@@ -1508,6 +1512,7 @@ export type DispatchWorkOrderDetail = {
     result: ServiceRequestDetail["fulfillmentResult"];
     customerConfirmation: ServiceRequestDetail["customerConfirmation"];
   };
+  sla: ServiceRequestDetail["sla"];
   timeline: ServiceRequestDetail["timeline"];
 };
 

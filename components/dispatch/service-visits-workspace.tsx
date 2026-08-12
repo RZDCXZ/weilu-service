@@ -15,6 +15,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { SlaCommandConfirmation } from "@/components/sla/sla-command-confirmation";
+import { SlaClockPair } from "@/components/sla/sla-clock-pair";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -57,6 +58,39 @@ function statusTone(status: string) {
 
 function fromShanghaiInput(value: string) {
   return `${value}:00+08:00`;
+}
+
+function fulfillmentResultLabel(
+  result: DispatchWorkOrderContext["fulfillment"]["result"],
+) {
+  if (!result) return "尚未形成";
+  if (result.type === "customer_cancelled") return "客户取消";
+  if (result.type === "provider_rejected") return "服务商拒绝";
+  return "远程解决";
+}
+
+function fulfillmentResultMeta(
+  result: DispatchWorkOrderContext["fulfillment"]["result"],
+) {
+  return result
+    ? `记录于 ${formatShanghaiDateTime(result.recordedAt)}`
+    : "不等同于工单状态";
+}
+
+function customerConfirmationLabel(
+  confirmation: DispatchWorkOrderContext["fulfillment"]["customerConfirmation"],
+) {
+  if (!confirmation) return "尚未确认";
+  return confirmation.result === "accepted" ? "已验收" : "不适用";
+}
+
+function customerConfirmationMeta(
+  confirmation: DispatchWorkOrderContext["fulfillment"]["customerConfirmation"],
+) {
+  if (!confirmation) return "客户确认独立保留";
+  return confirmation.result === "accepted"
+    ? `${confirmation.confirmedBy.displayName} · ${formatShanghaiDateTime(confirmation.confirmedAt)}`
+    : "当前履约结果无需客户确认";
 }
 
 function WorkOrderRow({
@@ -102,6 +136,22 @@ function WorkOrderRow({
             ? formatShanghaiDateTime(workOrder.nextVisit.startsAt)
             : "尚未排期"}
         </strong>
+      </span>
+      <span className="service-work-order-row__outcome">
+        <small>履约结果</small>
+        <strong>{fulfillmentResultLabel(workOrder.fulfillment.result)}</strong>
+        <small>{fulfillmentResultMeta(workOrder.fulfillment.result)}</small>
+      </span>
+      <span className="service-work-order-row__outcome">
+        <small>客户确认</small>
+        <strong>
+          {customerConfirmationLabel(
+            workOrder.fulfillment.customerConfirmation,
+          )}
+        </strong>
+        <small>
+          {customerConfirmationMeta(workOrder.fulfillment.customerConfirmation)}
+        </small>
       </span>
       <CaretRight size={18} aria-hidden="true" />
     </button>
@@ -181,6 +231,38 @@ function HistoryGroup({ detail }: { detail: DispatchWorkOrderDetail }) {
         ) : null}
       </section>
     </div>
+  );
+}
+
+function WorkOrderTimeline({ detail }: { detail: DispatchWorkOrderDetail }) {
+  return (
+    <section className="dispatch-timeline-section service-work-order-timeline">
+      <header>
+        <div>
+          <span className="eyebrow">独立业务事实</span>
+          <h2>服务请求时间线</h2>
+        </div>
+        <small>{detail.timeline.length} 条</small>
+      </header>
+      {detail.timeline.length ? (
+        <ol>
+          {[...detail.timeline].reverse().map((event) => (
+            <li key={event.id}>
+              <span aria-hidden="true" />
+              <div>
+                <strong>{event.summary}</strong>
+                <small>
+                  {formatShanghaiDateTime(event.occurredAt)} ·{" "}
+                  {event.actorKey ?? "系统"}
+                </small>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="service-work-order-timeline__empty">暂无业务时间线。</p>
+      )}
+    </section>
   );
 }
 
@@ -591,22 +673,32 @@ export function DispatchServiceVisitsWorkspace({
                   <article>
                     <span>履约结果</span>
                     <strong>
-                      {detail.fulfillment.result
-                        ? "已形成履约结果"
-                        : "尚未形成"}
+                      {fulfillmentResultLabel(detail.fulfillment.result)}
                     </strong>
-                    <small>不等同于工单状态</small>
+                    <small>
+                      {fulfillmentResultMeta(detail.fulfillment.result)}
+                    </small>
                   </article>
                   <article>
                     <span>客户确认</span>
                     <strong>
-                      {detail.fulfillment.customerConfirmation
-                        ? "已记录"
-                        : "尚未确认"}
+                      {customerConfirmationLabel(
+                        detail.fulfillment.customerConfirmation,
+                      )}
                     </strong>
-                    <small>客户确认独立保留</small>
+                    <small>
+                      {customerConfirmationMeta(
+                        detail.fulfillment.customerConfirmation,
+                      )}
+                    </small>
                   </article>
                 </div>
+
+                <SlaClockPair
+                  sla={detail.sla}
+                  title="响应与恢复 SLA"
+                  eyebrow="独立时钟 · 转派不会暂停或重置"
+                />
 
                 {scheduleOpen ? (
                   <section className="service-visit-schedule-form">
@@ -741,6 +833,7 @@ export function DispatchServiceVisitsWorkspace({
                 ) : null}
 
                 <HistoryGroup detail={detail} />
+                <WorkOrderTimeline detail={detail} />
               </>
             ) : (
               <div className="service-work-order-empty">

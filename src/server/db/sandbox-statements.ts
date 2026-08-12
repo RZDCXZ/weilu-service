@@ -2691,12 +2691,33 @@ function normalizeDispatchWorkOrderContext(
           endsAt: iso(workOrder.nextVisit.endsAt),
         }
       : null,
+    fulfillment: normalizeWorkOrderFulfillment(workOrder.fulfillment),
     currentResponsibility: workOrder.currentResponsibility
       ? {
           ...workOrder.currentResponsibility,
           acceptedAt: iso(workOrder.currentResponsibility.acceptedAt),
         }
       : null,
+  };
+}
+
+function normalizeWorkOrderFulfillment(
+  fulfillment: DispatchWorkOrderContext["fulfillment"],
+): DispatchWorkOrderContext["fulfillment"] {
+  return {
+    result: fulfillment.result
+      ? {
+          ...fulfillment.result,
+          recordedAt: iso(fulfillment.result.recordedAt),
+        }
+      : null,
+    customerConfirmation:
+      fulfillment.customerConfirmation?.result === "accepted"
+        ? {
+            ...fulfillment.customerConfirmation,
+            confirmedAt: iso(fulfillment.customerConfirmation.confirmedAt),
+          }
+        : fulfillment.customerConfirmation,
   };
 }
 
@@ -2809,6 +2830,8 @@ export function dispatchWorkOrderDetailFromResult(
       normalizeDispatchInvitation,
     ),
     transferHistory: detail.transferHistory.map(normalizeWorkOrderTransfer),
+    fulfillment: normalizeWorkOrderFulfillment(detail.fulfillment),
+    sla: normalizeServiceSla(detail.sla),
     timeline: detail.timeline.map((event) => ({
       ...event,
       occurredAt: iso(event.occurredAt),

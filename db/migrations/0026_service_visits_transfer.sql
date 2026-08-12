@@ -234,6 +234,10 @@ as $$
       where visit.sandbox_id = work_order.sandbox_id
         and visit.work_order_id = work_order.id
     ),
+    'fulfillment', jsonb_build_object(
+      'result', request_detail.payload -> 'fulfillmentResult',
+      'customerConfirmation', request_detail.payload -> 'customerConfirmation'
+    ),
     'risk', jsonb_build_object(
       'severity', request.severity,
       'priority', request.priority,
@@ -277,6 +281,11 @@ as $$
   join app.crm_customer_sites site
     on site.sandbox_id = request.sandbox_id
    and site.id = request.site_id
+  cross join lateral (
+    select app.service_request_detail_json(
+      work_order.sandbox_id, work_order.request_id
+    ) as payload
+  ) request_detail
   left join app.current_work_order_responsibilities responsibility
     on responsibility.sandbox_id = work_order.sandbox_id
    and responsibility.work_order_id = work_order.id
@@ -432,6 +441,10 @@ begin
     or p_customer_window_ends_at <= p_customer_window_starts_at
     or p_starts_at < p_customer_window_starts_at
     or p_ends_at > p_customer_window_ends_at
+    or (p_starts_at at time zone 'Asia/Shanghai')::date
+      <> (p_ends_at at time zone 'Asia/Shanghai')::date
+    or (p_customer_window_starts_at at time zone 'Asia/Shanghai')::date
+      <> (p_customer_window_ends_at at time zone 'Asia/Shanghai')::date
     or length(btrim(p_purpose)) < 5
     or length(btrim(p_purpose)) > 600 then
     return query select null::jsonb, false, p_now,
@@ -525,6 +538,7 @@ begin
     or not (v_candidate.product_skills @> array[v_product_model])
     or v_candidate.safety_qualification_expires_at < p_ends_at
     or extract(isodow from p_starts_at at time zone 'Asia/Shanghai') not between 1 and 5
+    or extract(isodow from p_ends_at at time zone 'Asia/Shanghai') not between 1 and 5
     or (p_starts_at at time zone 'Asia/Shanghai')::time < v_candidate.workday_start
     or (p_ends_at at time zone 'Asia/Shanghai')::time > v_candidate.workday_end
     or exists (
@@ -1568,6 +1582,7 @@ begin
       'result', v_request_detail -> 'fulfillmentResult',
       'customerConfirmation', v_request_detail -> 'customerConfirmation'
     ),
+    'sla', v_request_detail -> 'sla',
     'timeline', coalesce(v_request_detail -> 'timeline', '[]'::jsonb)
   );
 end

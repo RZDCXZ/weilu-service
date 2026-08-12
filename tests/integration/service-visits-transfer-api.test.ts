@@ -317,6 +317,117 @@ describe("服务访问排期与转派 HTTP 接口", () => {
     });
   });
 
+  it("拒绝跨越上海自然日的服务访问，不能绕过工程师工作时段", async () => {
+    const session = await createSession();
+    const accepted = await createAcceptedStandardWorkOrder(session);
+
+    await switchIdentity(session, "dispatch");
+    const response = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/visits`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.workOrder.stateVersion,
+        startsAt: "2026-08-14T11:00:00.000Z",
+        endsAt: "2026-08-17T02:00:00.000Z",
+        customerWindowStartsAt: "2026-08-14T10:00:00.000Z",
+        customerWindowEndsAt: "2026-08-17T03:00:00.000Z",
+        purpose: "跨自然日的服务访问必须被工作时段边界拒绝",
+      },
+    );
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "invalid_service_visit",
+    });
+  });
+
+  it("拒绝工作时段外、不可用例外和外部冲突中的服务访问", async () => {
+    const session = await createSession();
+    const accepted = await createAcceptedStandardWorkOrder(session);
+
+    await switchIdentity(session, "dispatch");
+    const outsideWorkday = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/visits`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.workOrder.stateVersion,
+        startsAt: "2026-08-11T23:00:00.000Z",
+        endsAt: "2026-08-12T01:00:00.000Z",
+        customerWindowStartsAt: "2026-08-11T22:00:00.000Z",
+        customerWindowEndsAt: "2026-08-12T02:00:00.000Z",
+        purpose: "工作时段开始前的服务访问必须被拒绝",
+      },
+    );
+    expect(outsideWorkday.status).toBe(422);
+
+    const responsibility = await fixture.adminPool.query<{
+      candidate_id: string;
+    }>(
+      `select candidate_id
+       from app.current_work_order_responsibilities
+       where sandbox_id = $1 and work_order_id = $2 and ended_at is null`,
+      [session.sandboxId, accepted.workOrder.id],
+    );
+    const candidateId = responsibility.rows[0]?.candidate_id;
+    expect(candidateId).toBeDefined();
+
+    await fixture.adminPool.query(
+      `insert into app.dispatch_engineer_unavailability_exceptions (
+         sandbox_id, candidate_id, starts_at, ends_at, reason
+       ) values ($1, $2, $3, $4, $5)`,
+      [
+        session.sandboxId,
+        candidateId,
+        "2026-08-12T02:00:00.000Z",
+        "2026-08-12T04:00:00.000Z",
+        "已登记的不可用例外应阻止服务访问。",
+      ],
+    );
+    const unavailable = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/visits`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.workOrder.stateVersion,
+        startsAt: "2026-08-12T02:00:00.000Z",
+        endsAt: "2026-08-12T04:00:00.000Z",
+        customerWindowStartsAt: "2026-08-12T01:00:00.000Z",
+        customerWindowEndsAt: "2026-08-12T05:00:00.000Z",
+        purpose: "不可用例外重叠时必须拒绝服务访问",
+      },
+    );
+    expect(unavailable.status).toBe(422);
+
+    await fixture.adminPool.query(
+      `insert into app.dispatch_engineer_visit_conflicts (
+         sandbox_id, candidate_id, starts_at, ends_at, purpose
+       ) values ($1, $2, $3, $4, $5)`,
+      [
+        session.sandboxId,
+        candidateId,
+        "2026-08-12T05:00:00.000Z",
+        "2026-08-12T07:00:00.000Z",
+        "外部现场访问冲突",
+      ],
+    );
+    const conflict = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/visits`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.workOrder.stateVersion,
+        startsAt: "2026-08-12T05:00:00.000Z",
+        endsAt: "2026-08-12T07:00:00.000Z",
+        customerWindowStartsAt: "2026-08-12T04:00:00.000Z",
+        customerWindowEndsAt: "2026-08-12T08:00:00.000Z",
+        purpose: "外部现场冲突时必须拒绝服务访问",
+      },
+    );
+    expect(conflict.status).toBe(422);
+  });
+
   it("调度工作台分别返回工单摘要与事实详情，保留访问、派工和转派历史", async () => {
     const session = await createSession();
     const accepted = await createAcceptedSafetyWorkOrder(session);
@@ -358,6 +469,10 @@ describe("服务访问排期与转派 HTTP 接口", () => {
             id: scheduled.visit.id,
             status: "scheduled",
           }),
+          fulfillment: {
+            result: null,
+            customerConfirmation: null,
+          },
         }),
       ]),
     );
@@ -384,6 +499,10 @@ describe("服务访问排期与转派 HTTP 接口", () => {
         result: null,
         customerConfirmation: null,
       }),
+      sla: expect.objectContaining({ responseDueAt: expect.any(String) }),
+      timeline: expect.arrayContaining([
+        expect.objectContaining({ eventKey: "service-visit-scheduled" }),
+      ]),
     });
   });
 
@@ -557,7 +676,8 @@ describe("服务访问排期与转派 HTTP 接口", () => {
       },
     );
     expect(supervisorTransfer.status).toBe(200);
-    await expect(supervisorTransfer.json()).resolves.toMatchObject({
+    const transferred = await supervisorTransfer.json();
+    expect(transferred).toMatchObject({
       transfer: {
         authority: "supervisor",
         previousEngineer: { displayName: "陈川" },
@@ -568,6 +688,29 @@ describe("服务访问排期与转派 HTTP 接口", () => {
         currentResponsibility: null,
       },
     });
+
+    const reassignedVisit = await fixture.adminPool.query<{
+      state_version: number;
+    }>(
+      `select state_version from app.service_visits
+       where sandbox_id = $1 and id = $2`,
+      [session.sandboxId, scheduled.visit.id],
+    );
+    const reassignedVisitVersion = reassignedVisit.rows[0]?.state_version;
+    if (reassignedVisitVersion === undefined) {
+      throw new Error("转派后未找到原服务访问的版本");
+    }
+
+    await switchIdentity(session, "engineer");
+    const oldEngineerArrival = await jsonCommand(
+      session,
+      `/api/engineer/service-visits/${scheduled.visit.id}/arrive`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: reassignedVisitVersion,
+      },
+    );
+    expect(oldEngineerArrival.status).toBe(403);
 
     const transferFacts = await fixture.adminPool.query<{
       ended_responsibilities: string;
@@ -686,6 +829,75 @@ describe("服务访问排期与转派 HTTP 接口", () => {
       [session.sandboxId, accepted.requestId],
     );
     expect(after.rows).toEqual(before.rows);
+  });
+
+  it("非安全现场开始后，调度不能转派而主管可以受控结束旧责任", async () => {
+    const session = await createSession();
+    const accepted = await createAcceptedStandardWorkOrder(session);
+
+    await switchIdentity(session, "dispatch");
+    const scheduledResponse = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/visits`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: accepted.workOrder.stateVersion,
+        startsAt: "2026-08-12T02:00:00.000Z",
+        endsAt: "2026-08-12T04:00:00.000Z",
+        customerWindowStartsAt: "2026-08-12T01:00:00.000Z",
+        customerWindowEndsAt: "2026-08-12T05:00:00.000Z",
+        purpose: "现场诊断、连接器检查与充电功能复测",
+      },
+    );
+    expect(scheduledResponse.status).toBe(201);
+    const scheduled = await scheduledResponse.json();
+
+    await switchIdentity(session, "engineer");
+    const arrivalResponse = await jsonCommand(
+      session,
+      `/api/engineer/service-visits/${scheduled.visit.id}/arrive`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: scheduled.visit.stateVersion,
+      },
+    );
+    expect(arrivalResponse.status).toBe(200);
+    const arrived = await arrivalResponse.json();
+
+    await switchIdentity(session, "dispatch");
+    const dispatchTransfer = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/transfer`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: arrived.workOrder.stateVersion,
+        reason: "工程师已经到场，必须由主管处理后续现场责任。",
+      },
+    );
+    expect(dispatchTransfer.status).toBe(403);
+
+    await switchIdentity(session, "supervisor");
+    const supervisorTransfer = await jsonCommand(
+      session,
+      `/api/dispatch/work-orders/${accepted.workOrder.id}/transfer`,
+      {
+        idempotencyKey: randomUUID(),
+        expectedVersion: arrived.workOrder.stateVersion,
+        reason: "工程师已经到场，主管受控结束旧责任并重新派工。",
+      },
+    );
+    expect(supervisorTransfer.status).toBe(200);
+    await expect(supervisorTransfer.json()).resolves.toMatchObject({
+      transfer: {
+        authority: "supervisor",
+        startedAtTransfer: true,
+        safetyScenario: false,
+      },
+      workOrder: {
+        status: "pending_dispatch",
+        currentResponsibility: null,
+      },
+    });
   });
 
   it("拒绝重叠访问和陈旧版本，并在并发命令后保留一张工单的多次访问历史", async () => {
