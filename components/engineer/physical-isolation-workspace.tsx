@@ -20,6 +20,7 @@ import { SlaCommandConfirmation } from "@/components/sla/sla-command-confirmatio
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  proposeTemporaryRestoration,
   readEngineerCurrentServiceVisitWorkspace,
   submitServiceVisitPhysicalIsolation,
 } from "@/lib/dispatch-api";
@@ -34,6 +35,8 @@ import { serviceRequestCommandIdempotencyKey } from "@/lib/service-request-api";
 import type {
   EngineerCurrentServiceVisitWorkspace,
   PhysicalIsolationRecord,
+  ServiceVisit,
+  TemporaryRestorationProposal,
 } from "@/src/server/sandbox/types";
 
 const isolationSteps = [
@@ -159,6 +162,8 @@ export function EngineerPhysicalIsolationWorkspace({
     useState<PhysicalIsolationRecord>();
   const [correctingRecord, setCorrectingRecord] =
     useState<PhysicalIsolationRecord>();
+  const [submittedProposal, setSubmittedProposal] =
+    useState<TemporaryRestorationProposal>();
   const [correctionReason, setCorrectionReason] = useState("");
   const idempotencyKeyRef = useRef<string | undefined>(undefined);
   const idempotencyFingerprintRef = useRef<string | undefined>(undefined);
@@ -217,6 +222,8 @@ export function EngineerPhysicalIsolationWorkspace({
     visit?.physicalIsolation ??
     previousVisitIsolation ??
     undefined;
+  const temporaryProposal =
+    submittedProposal ?? visit?.temporaryRestoration?.proposal ?? null;
   const isCorrecting = Boolean(correctingRecord);
 
   useEffect(() => {
@@ -323,6 +330,7 @@ export function EngineerPhysicalIsolationWorkspace({
           next[followingStep.key] = false;
         }
       }
+
       return next;
     });
     setNotice(undefined);
@@ -614,79 +622,93 @@ export function EngineerPhysicalIsolationWorkspace({
               ) : null}
             </section>
           ) : isolation && !isCorrecting ? (
-            <section
-              className="physical-isolation-record"
-              aria-labelledby="physical-isolation-record-title"
-            >
-              <header>
-                <div>
-                  <span className="eyebrow">不可变现场事实</span>
-                  <h2 id="physical-isolation-record-title">
-                    {recordLabel(isolation)}
-                  </h2>
-                </div>
-                <Badge tone="success">已提交</Badge>
-              </header>
-              <dl>
-                <div>
-                  <dt>隔离人</dt>
-                  <dd>{isolation.confirmedBy.displayName}</dd>
-                </div>
-                <div>
-                  <dt>确认时间</dt>
-                  <dd>{formatShanghaiDateTime(isolation.confirmedAt)}</dd>
-                </div>
-                <div>
-                  <dt>隔离方式</dt>
-                  <dd>
-                    {isolation.method === "upstream_breaker_loto"
-                      ? "上游断路器断开并上锁挂牌"
-                      : "现场隔离开关断开并上锁挂牌"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>附件</dt>
-                  <dd>{isolation.attachments.length} 份已锁定</dd>
-                </div>
-              </dl>
-              <p>{isolation.methodDetail}</p>
-              {isolation.correctionReason ? (
-                <p className="physical-isolation-record__correction">
-                  更正原因：{isolation.correctionReason}
-                </p>
-              ) : null}
-              <div className="physical-isolation-record__evidence">
-                {isolation.attachments.map((attachment) => (
-                  <article key={attachment.id}>
-                    <LockKey size={18} aria-hidden="true" />
-                    <span>
-                      <strong>{attachment.fileName}</strong>
-                      <small>
-                        {attachment.metadataRemoved
-                          ? "已重新编码并移除元数据"
-                          : "已随记录锁定"}
-                      </small>
-                    </span>
-                  </article>
-                ))}
-              </div>
-              <div className="physical-isolation-record__actions">
-                {canCorrect ? (
-                  <Button variant="secondary" onClick={startCorrection}>
-                    <ArrowClockwise size={17} aria-hidden="true" />
-                    创建更正版本
-                  </Button>
+            <>
+              <section
+                className="physical-isolation-record"
+                aria-labelledby="physical-isolation-record-title"
+              >
+                <header>
+                  <div>
+                    <span className="eyebrow">不可变现场事实</span>
+                    <h2 id="physical-isolation-record-title">
+                      {recordLabel(isolation)}
+                    </h2>
+                  </div>
+                  <Badge tone="success">已提交</Badge>
+                </header>
+                <dl>
+                  <div>
+                    <dt>隔离人</dt>
+                    <dd>{isolation.confirmedBy.displayName}</dd>
+                  </div>
+                  <div>
+                    <dt>确认时间</dt>
+                    <dd>{formatShanghaiDateTime(isolation.confirmedAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>隔离方式</dt>
+                    <dd>
+                      {isolation.method === "upstream_breaker_loto"
+                        ? "上游断路器断开并上锁挂牌"
+                        : "现场隔离开关断开并上锁挂牌"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>附件</dt>
+                    <dd>{isolation.attachments.length} 份已锁定</dd>
+                  </div>
+                </dl>
+                <p>{isolation.methodDetail}</p>
+                {isolation.correctionReason ? (
+                  <p className="physical-isolation-record__correction">
+                    更正原因：{isolation.correctionReason}
+                  </p>
                 ) : null}
-                {onNavigate ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => onNavigate("WL-ENG07")}
-                  >
-                    返回当前服务访问
-                  </Button>
-                ) : null}
-              </div>
-            </section>
+                <div className="physical-isolation-record__evidence">
+                  {isolation.attachments.map((attachment) => (
+                    <article key={attachment.id}>
+                      <LockKey size={18} aria-hidden="true" />
+                      <span>
+                        <strong>{attachment.fileName}</strong>
+                        <small>
+                          {attachment.metadataRemoved
+                            ? "已重新编码并移除元数据"
+                            : "已随记录锁定"}
+                        </small>
+                      </span>
+                    </article>
+                  ))}
+                </div>
+                <div className="physical-isolation-record__actions">
+                  {canCorrect ? (
+                    <Button variant="secondary" onClick={startCorrection}>
+                      <ArrowClockwise size={17} aria-hidden="true" />
+                      创建更正版本
+                    </Button>
+                  ) : null}
+                  {onNavigate ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => onNavigate("WL-ENG07")}
+                    >
+                      返回当前服务访问
+                    </Button>
+                  ) : null}
+                </div>
+              </section>
+              <TemporaryRestorationProposalPanel
+                sandbox={sandbox}
+                visit={visit}
+                proposal={temporaryProposal}
+                canOperate={formAvailable}
+                onSubmitted={(nextProposal) => {
+                  setSubmittedProposal(nextProposal);
+                  setNotice(
+                    "临时恢复方案已提出；客户决定前，恢复 SLA 继续计时，设备仍停用待检。",
+                  );
+                }}
+              />
+            </>
           ) : (
             <>
               {isCorrecting ? (
@@ -932,6 +954,220 @@ export function EngineerPhysicalIsolationWorkspace({
           onConfirm={() => void submitIsolation()}
         />
       ) : null}
+    </section>
+  );
+}
+
+function TemporaryRestorationProposalPanel({
+  sandbox,
+  visit,
+  proposal,
+  canOperate,
+  onSubmitted,
+}: {
+  sandbox: SandboxResponse;
+  visit: ServiceVisit;
+  proposal: TemporaryRestorationProposal | null;
+  canOperate: boolean;
+  onSubmitted(nextProposal: TemporaryRestorationProposal): void;
+}) {
+  const availableDeviceIds = visit.temporaryRestorationAvailableDeviceIds;
+  const [safetyBoundary, setSafetyBoundary] = useState(
+    "仅允许第 1、2、4 台已完成现场边界确认的设备继续服务；第 3 台设备保持停用待检。",
+  );
+  const [effectiveScope, setEffectiveScope] = useState(
+    "仅适用于当前站点其他三台设备的临时运行安排，不改变故障设备和永久恢复状态。",
+  );
+  const [evidence, setEvidence] = useState(
+    "物理隔离记录 V1、两份锁定现场照片、隔离人陈川及确认时间。",
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const idempotencyKeyRef = useRef<string | undefined>(undefined);
+  const idempotencyFingerprintRef = useRef<string | undefined>(undefined);
+
+  if (!canOperate && proposal?.status !== "accepted") {
+    return (
+      <section
+        className="temporary-restoration-proposal-panel is-blocked"
+        role="status"
+      >
+        <header>
+          <div>
+            <span className="eyebrow">临时恢复方案</span>
+            <h2>当前工程师不能提出方案</h2>
+          </div>
+          <Badge tone="neutral">责任已变化</Badge>
+        </header>
+        <p>
+          只有当前负责且已到场的合格工程师可以基于物理隔离事实提出方案；客户决定不会由其他服务商人员代办。
+        </p>
+      </section>
+    );
+  }
+
+  const canPropose =
+    availableDeviceIds.length === 3 &&
+    safetyBoundary.trim().length >= 8 &&
+    effectiveScope.trim().length >= 8 &&
+    evidence.trim().length >= 8;
+
+  async function submitProposal() {
+    if (!canPropose || submitting || proposal?.status === "accepted") return;
+    const payload = {
+      visitId: visit.id,
+      expectedVersion: visit.stateVersion,
+      availableDeviceIds,
+      excludedDeviceId: visit.workOrder.device.id,
+      safetyBoundary: safetyBoundary.trim(),
+      effectiveScope: effectiveScope.trim(),
+      evidence: evidence.trim(),
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (idempotencyFingerprintRef.current !== fingerprint) {
+      idempotencyFingerprintRef.current = fingerprint;
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
+    setSubmitting(true);
+    setError(undefined);
+    try {
+      const result = await proposeTemporaryRestoration(sandbox, visit.id, {
+        idempotencyKey: idempotencyKeyRef.current!,
+        expectedVersion: visit.stateVersion,
+        availableDeviceIds,
+        excludedDeviceId: visit.workOrder.device.id,
+        safetyBoundary: safetyBoundary.trim(),
+        effectiveScope: effectiveScope.trim(),
+        evidence: evidence.trim(),
+      });
+      onSubmitted(result.proposal);
+      idempotencyKeyRef.current = undefined;
+      idempotencyFingerprintRef.current = undefined;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "临时方案暂时无法提出");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (proposal?.status === "accepted") {
+    return (
+      <section
+        className="temporary-restoration-proposal-panel is-closed"
+        role="status"
+      >
+        <header>
+          <div>
+            <span className="eyebrow">临时恢复方案 · V{proposal.version}</span>
+            <h2>客户已接受临时方案</h2>
+          </div>
+          <Badge tone="success">已记录</Badge>
+        </header>
+        <p>
+          恢复 SLA 已停止，工单保持开放；第 3
+          台设备继续停用待检，后续仍需诊断与永久恢复测试。
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      className="temporary-restoration-proposal-panel"
+      aria-labelledby="temporary-proposal-title"
+    >
+      <header>
+        <div>
+          <span className="eyebrow">
+            {proposal
+              ? `临时恢复方案 · V${proposal.version} 已拒绝`
+              : "临时恢复方案"}
+          </span>
+          <h2 id="temporary-proposal-title">
+            {proposal ? "提出新的边界版本" : "基于物理隔离提出临时方案"}
+          </h2>
+        </div>
+        <Badge tone={proposal ? "danger" : "accent"}>
+          {proposal ? "恢复 SLA 继续" : "客户待决定"}
+        </Badge>
+      </header>
+      {proposal?.decision?.rejectionReason ? (
+        <p className="temporary-restoration-proposal-panel__previous">
+          上一版本拒绝原因：{proposal.decision.rejectionReason}
+        </p>
+      ) : null}
+      <div className="temporary-restoration-proposal-panel__facts">
+        <div>
+          <small>排除设备</small>
+          <strong>第 3 台 · {visit.workOrder.device.serialNumber}</strong>
+        </div>
+        <div>
+          <small>可继续服务</small>
+          <strong>{availableDeviceIds.length} 台同站点设备</strong>
+        </div>
+        <div>
+          <small>提交边界</small>
+          <strong>不代表远程断电或永久恢复</strong>
+        </div>
+      </div>
+      {availableDeviceIds.length !== 3 ? (
+        <div
+          className="temporary-restoration-proposal-panel__blocked"
+          role="alert"
+        >
+          当前项目事实还没有三台可继续服务的同站点在用设备，不能提出临时方案。
+        </div>
+      ) : (
+        <>
+          <label>
+            安全边界
+            <textarea
+              value={safetyBoundary}
+              rows={3}
+              onChange={(event) => setSafetyBoundary(event.target.value)}
+            />
+          </label>
+          <label>
+            有效范围
+            <textarea
+              value={effectiveScope}
+              rows={3}
+              onChange={(event) => setEffectiveScope(event.target.value)}
+            />
+          </label>
+          <label>
+            客户可见证据
+            <textarea
+              value={evidence}
+              rows={3}
+              onChange={(event) => setEvidence(event.target.value)}
+            />
+          </label>
+          {error ? (
+            <p
+              className="temporary-restoration-proposal-panel__error"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
+          <Button
+            disabled={!canPropose || submitting}
+            onClick={() => void submitProposal()}
+          >
+            {submitting ? (
+              <SpinnerGap className="animate-spin" aria-hidden="true" />
+            ) : (
+              <ShieldWarning aria-hidden="true" />
+            )}
+            {submitting
+              ? "正在提交方案"
+              : proposal
+                ? "提交新的方案版本"
+                : "提交临时方案"}
+          </Button>
+        </>
+      )}
     </section>
   );
 }

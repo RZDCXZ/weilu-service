@@ -675,10 +675,11 @@ export function ResetSandboxModal({ flow, onClose, onContinue, onConfirm, onRetr
 }
 
 export function CommandModal({ command, onClose, onConfirm }) {
+  const { dialogRef, onKeyDown } = useDialogFocus(Boolean(command), onClose);
   if (!command) return null;
   return (
     <div className="overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="modal command-modal" role="dialog" aria-modal="true" aria-labelledby="command-title">
+      <section ref={dialogRef} onKeyDown={onKeyDown} className="modal command-modal" role="dialog" aria-modal="true" aria-labelledby="command-title">
         <div className="modal__header">
           <div><span className="eyebrow">业务命令 · 预期版本 V{command.version ?? 7}</span><h2 id="command-title">{command.title}</h2></div>
           <IconButton label="关闭命令面板" onClick={onClose}><X size={20} /></IconButton>

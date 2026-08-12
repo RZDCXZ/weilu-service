@@ -1392,6 +1392,57 @@ export function ServiceRequestWorkspace({
               </div>
             </section>
           ) : null}
+          {detail.temporaryRestoration.proposal ? (
+            <section
+              className={`service-request-temporary-restoration service-request-temporary-restoration--${detail.temporaryRestoration.proposal.status}`}
+              role="status"
+            >
+              <div>
+                <span className="eyebrow">
+                  临时恢复方案 · V{detail.temporaryRestoration.proposal.version}
+                </span>
+                <h2>
+                  {detail.temporaryRestoration.proposal.status === "pending"
+                    ? "等待客户决定"
+                    : detail.temporaryRestoration.proposal.status === "accepted"
+                      ? "客户已接受临时方案"
+                      : "客户已拒绝临时方案"}
+                </h2>
+                <p>
+                  {detail.temporaryRestoration.proposal.status === "pending"
+                    ? "工程师已完成物理隔离并提出边界明确的替代方案；提出方案不会停止恢复 SLA。"
+                    : detail.temporaryRestoration.proposal.status === "accepted"
+                      ? "恢复 SLA 已停止，工单保持开放，第 3 台设备继续停用待检。"
+                      : `恢复 SLA 继续计时。拒绝原因：${detail.temporaryRestoration.proposal.decision?.rejectionReason ?? "已记录"}`}
+                </p>
+              </div>
+              <div className="service-request-temporary-restoration__facts">
+                <Badge
+                  tone={
+                    detail.temporaryRestoration.proposal.status === "accepted"
+                      ? "success"
+                      : detail.temporaryRestoration.proposal.status ===
+                          "rejected"
+                        ? "danger"
+                        : "accent"
+                  }
+                >
+                  {detail.temporaryRestoration.proposal.status === "pending"
+                    ? "客户待确认"
+                    : detail.temporaryRestoration.proposal.status === "accepted"
+                      ? "临时履约 · 非最终"
+                      : "方案已拒绝"}
+                </Badge>
+                <small>
+                  {
+                    detail.temporaryRestoration.proposal.availableDeviceIds
+                      .length
+                  }{" "}
+                  台设备可继续服务 · 第 3 台设备停用待检
+                </small>
+              </div>
+            </section>
+          ) : null}
           <section className="service-request-report-ledger">
             <header>
               <div>
@@ -1520,27 +1571,37 @@ export function ServiceRequestWorkspace({
                     ? `服务商拒绝 · ${providerRejectionReasonLabel(
                         detail.fulfillmentResult.reasonCode,
                       )}`
-                    : detail.fulfillmentResult
-                      ? "已记录"
-                      : "待工程师记录"}
+                    : detail.fulfillmentResult?.type === "temporary_restoration"
+                      ? "临时恢复 · 非最终"
+                      : detail.fulfillmentResult
+                        ? "已记录"
+                        : "待工程师记录"}
               </strong>
               <p>
                 {detail.fulfillmentResult?.type === "provider_rejected"
                   ? detail.fulfillmentResult.reasonDetail
-                  : "与工单状态独立"}
+                  : detail.fulfillmentResult?.type === "temporary_restoration"
+                    ? "恢复 SLA 已停止；与工单状态、永久恢复和客户最终验收独立"
+                    : "与工单状态独立"}
               </p>
             </article>
             <article>
               <span>05</span>
               <small>客户确认</small>
               <strong>
-                {detail.customerConfirmation?.result === "not_applicable"
-                  ? detail.fulfillmentResult?.type === "provider_rejected"
-                    ? "服务拒绝后不适用"
-                    : "取消后不适用"
-                  : detail.customerConfirmation
-                    ? "已确认"
-                    : "尚未确认"}
+                {detail.customerConfirmation &&
+                "kind" in detail.customerConfirmation &&
+                detail.customerConfirmation.kind === "temporary_restoration"
+                  ? detail.customerConfirmation.result === "accepted"
+                    ? "临时方案已接受"
+                    : "临时方案已拒绝"
+                  : detail.customerConfirmation?.result === "not_applicable"
+                    ? detail.fulfillmentResult?.type === "provider_rejected"
+                      ? "服务拒绝后不适用"
+                      : "取消后不适用"
+                    : detail.customerConfirmation
+                      ? "已确认"
+                      : "尚未确认"}
               </strong>
               <p>不会由履约结果自动代替</p>
             </article>

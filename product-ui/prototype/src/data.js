@@ -217,8 +217,8 @@ export const roleNavigation = {
   warehouse: ["WL-WHS01", "WL-WHS02", "WL-WHS07", "WL-WHS04", "WL-WHS08"],
   supervisor: ["WL-SUP01", "WL-SUP02", "WL-SUP03", "WL-SUP10", "WL-SUP08", "WL-SUP09", "WL-SUP12"],
   reviewer: ["WL-SUP05", "WL-SUP12"],
-  customerAdmin: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS11", "WL-CUS13", "WL-CUS14"],
-  customerOperator: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS11", "WL-CUS13"],
+  customerAdmin: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS07", "WL-CUS11", "WL-CUS13", "WL-CUS14"],
+  customerOperator: ["WL-CUS01", "WL-CUS02", "WL-CUS05", "WL-CUS07", "WL-CUS11", "WL-CUS13"],
 };
 
 const prototypeRoleByIdentity = {

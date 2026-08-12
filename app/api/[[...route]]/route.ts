@@ -138,6 +138,8 @@ const lazyStore: SandboxStore = {
     databaseStore().recordServiceVisitDeparture(input),
   submitServiceVisitPhysicalIsolation: (input) =>
     databaseStore().submitServiceVisitPhysicalIsolation(input),
+  proposeTemporaryRestoration: (input) =>
+    databaseStore().proposeTemporaryRestoration(input),
   getServiceVisitPhysicalIsolationAttachment: (input) =>
     databaseStore().getServiceVisitPhysicalIsolationAttachment(input),
   requestWorkOrderTransfer: (input) =>
@@ -163,6 +165,8 @@ const lazyStore: SandboxStore = {
     databaseStore().listEngineerRemoteServiceRequests(input),
   confirmCustomerRemoteResolution: (input) =>
     databaseStore().confirmCustomerRemoteResolution(input),
+  decideTemporaryRestoration: (input) =>
+    databaseStore().decideTemporaryRestoration(input),
   moveRemoteServiceRequestOnsite: (input) =>
     databaseStore().moveRemoteServiceRequestOnsite(input),
   executeServiceContractCommand: (input) =>

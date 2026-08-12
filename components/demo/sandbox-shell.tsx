@@ -30,6 +30,7 @@ import { InstallationAcceptanceWorkspace } from "@/components/customer/installat
 import { MembershipWorkspace } from "@/components/customer/membership-workspace";
 import { CustomerRemoteResolutionWorkspace } from "@/components/customer/remote-resolution-workspace";
 import { ServiceRequestWorkspace } from "@/components/customer/service-request-workspace";
+import { CustomerTemporaryRestorationWorkspace } from "@/components/customer/temporary-restoration-workspace";
 import { AssistedServiceRequestWorkspace } from "@/components/dispatch/assisted-service-request-workspace";
 import { DispatchInvitationWorkspace } from "@/components/dispatch/dispatch-invitation-workspace";
 import { DispatchServiceVisitsWorkspace } from "@/components/dispatch/service-visits-workspace";
@@ -123,7 +124,7 @@ const customerAdminNavigation = [
   ["站点与设备", Gauge, "WL-CUS02"],
   ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ["服务请求详情", Wrench, "WL-CUS05"],
-  ["恢复确认", Headset, "WL-CUS08"],
+  ["临时方案确认", Headset, "WL-CUS07"],
   ["安装合同确认", FileText, "WL-CUS11"],
   ["安装变更", ArrowsClockwise, "WL-CUS16"],
   ["安装验收", CheckCircle, "WL-CUS12"],
@@ -173,7 +174,7 @@ const navigationByIdentity: Record<string, readonly NavigationItem[]> = {
     ["客户概览", House, "WL-CUS01"],
     ["站点与设备", Gauge, "WL-CUS02"],
     ["服务请求详情", Wrench, "WL-CUS05"],
-    ["恢复确认", Headset, "WL-CUS08"],
+    ["临时方案确认", Headset, "WL-CUS07"],
     ["安装合同确认", FileText, "WL-CUS11"],
     ["服务合同与权益", ShieldCheck, "WL-CUS13"],
   ],
@@ -996,6 +997,7 @@ export function SandboxShell({
         "WL-CUS04",
         "WL-CUS05",
         "WL-CUS06",
+        "WL-CUS07",
         "WL-CUS08",
         "WL-CUS11",
         "WL-CUS12",
@@ -1750,6 +1752,13 @@ export function SandboxShell({
               identity.identityKey,
             ) && activeScreen === "WL-CUS08" ? (
             <CustomerRemoteResolutionWorkspace sandbox={sandbox} />
+          ) : ["customer_admin", "customer_operator"].includes(
+              identity.identityKey,
+            ) && activeScreen === "WL-CUS07" ? (
+            <CustomerTemporaryRestorationWorkspace
+              sandbox={sandbox}
+              onNavigate={navigateScreen}
+            />
           ) : identity.identityKey === "sales" &&
             [
               "WL-SAL01",

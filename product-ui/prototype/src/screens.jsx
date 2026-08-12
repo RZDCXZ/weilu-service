@@ -704,6 +704,138 @@ function ConfirmationScreen({ screen, role, actions }) {
   );
 }
 
+function TemporaryRestorationConfirmationScreen({ screen, actions }) {
+  const [decision, setDecision] = useState("pending");
+  const [rejecting, setRejecting] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [reason, setReason] = useState(
+    "现场运营需要先确认四台设备的共同运行安排。",
+  );
+
+  const isAccepted = decision === "accepted";
+  const isRejected = decision === "rejected";
+  const submitDecision = (nextDecision) => {
+    const rejectionReason = reason.trim();
+    if (nextDecision === "rejected" && rejectionReason.length < 5) return;
+    actions.openCommand({
+      title: nextDecision === "accepted" ? "接受临时方案" : "拒绝临时方案",
+      confirmLabel: nextDecision === "accepted" ? "确认接受临时方案" : "确认拒绝方案",
+      object: "SR-20260809-003 · 临时方案 V3",
+      effects:
+        nextDecision === "accepted"
+          ? [
+              "其他三台设备继续服务",
+              "当前恢复 SLA 停止，工单保持开放",
+              "第 3 台设备继续停用待检，不形成永久恢复",
+            ]
+          : [
+              `拒绝原因写入客户时间线：${rejectionReason}`,
+              "恢复 SLA 继续计时",
+              "工程师需要提出新的方案版本，旧决定不会被改写",
+            ],
+      onConfirmed: () => {
+        setDecision(nextDecision);
+        setRejecting(false);
+        setAcknowledged(false);
+        actions.showToast(
+          nextDecision === "accepted"
+            ? "临时方案已接受；恢复 SLA 停止，工单仍保持开放。"
+            : "临时方案已拒绝；拒绝原因已记录，恢复 SLA 继续计时。",
+        );
+      },
+    });
+  };
+
+  return (
+    <div className="screen-content mobile-focus temporary-prototype-screen">
+      <PageHeader
+        screen={screen}
+        eyebrow="WL-CUS07 · 客户可见决定 · 非电子签名"
+        status={{
+          label: isAccepted ? "已接受临时方案" : isRejected ? "已拒绝" : "等待客户决定",
+          tone: isAccepted ? "success" : isRejected ? "danger" : "warning",
+        }}
+      />
+      <SafetyBanner>
+        第 3 台设备仍须停用待检；本方案不代表远程断电、永久恢复或客户最终验收。
+      </SafetyBanner>
+
+      <section className="surface temporary-prototype-summary">
+        <span className="eyebrow">当前方案 V3 · 物理隔离已完成</span>
+        <h2>{isAccepted ? "临时方案已接受" : isRejected ? "临时方案已拒绝" : "请决定其他三台设备是否继续服务"}</h2>
+        <p>SR-20260809-003 · 第 3 台设备 · MC-AC7 · 青城云栖里民宿</p>
+      </section>
+
+      <section className="surface temporary-prototype-card">
+        <span className="eyebrow">1 · 确认对象</span>
+        <h2>这次决定适用于哪台设备？</h2>
+        <dl className="detail-list">
+          <div><dt>影响对象</dt><dd>第 3 台设备 · 充电区 C</dd></div>
+          <div><dt>提出人</dt><dd>陈川 · 当前负责工程师</dd></div>
+          <div><dt>提出时间</dt><dd>2026-08-09 10:12 · Asia/Shanghai</dd></div>
+        </dl>
+      </section>
+
+      <section className="surface temporary-prototype-card">
+        <span className="eyebrow">2 · 当前事实</span>
+        <h2>已完成物理隔离，方案边界如下</h2>
+        <div className="temporary-prototype-fact is-safe"><strong>可继续服务</strong><span>第 1、2、4 台设备</span></div>
+        <div className="temporary-prototype-fact is-danger"><strong>禁止使用</strong><span>第 3 台设备 · 停用待检</span></div>
+        <dl className="detail-list">
+          <div><dt>安全边界</dt><dd>仅允许已完成隔离确认的其他三台设备继续服务。</dd></div>
+          <div><dt>有效范围</dt><dd>本次临时运行安排，不改变故障设备或永久恢复状态。</dd></div>
+          <div><dt>客户可见证据</dt><dd>物理隔离记录 V1、两份锁定现场照片、提出人和时间。</dd></div>
+        </dl>
+      </section>
+
+      <section className="surface consequence-list temporary-prototype-card">
+        <SectionHeading eyebrow="3 · 业务后果" title="你的决定会改变什么？" />
+        <ul>
+          <li><CheckCircle size={20} weight="duotone" /><span><strong>接受</strong>其他三台设备继续服务，恢复 SLA 停止。</span></li>
+          <li><CheckCircle size={20} weight="duotone" /><span><strong>拒绝</strong>恢复 SLA 继续计时，拒绝原因被保留。</span></li>
+          <li><ShieldWarning size={20} weight="duotone" /><span><strong>两者都不会</strong>解除第 3 台设备停用待检、关闭工单或形成永久恢复。</span></li>
+        </ul>
+      </section>
+
+      <section className="surface temporary-prototype-card">
+        <span className="eyebrow">4 · 不可替代事项</span>
+        <h2>临时方案不是最终服务结果</h2>
+        <p>后续仍需完成诊断、维修或永久恢复测试；客户最终验收会在独立步骤中记录。</p>
+      </section>
+
+      {decision === "pending" ? (
+        <section className="surface temporary-prototype-decision">
+          <span className="eyebrow">5 · 记录决定</span>
+          <h2>请明确选择</h2>
+          {!rejecting ? (
+            <>
+              <label className="acknowledge">
+                <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+                <span>我已阅读当前版本、确认范围与业务后果</span>
+              </label>
+              <div className="mobile-sticky-action">
+                <Button variant="secondary" disabled={!acknowledged} onClick={() => setRejecting(true)}>拒绝并说明原因</Button>
+                <Button disabled={!acknowledged} icon={ArrowRight} onClick={() => submitDecision("accepted")}>接受临时方案</Button>
+              </div>
+            </>
+          ) : (
+            <form onSubmit={(event) => { event.preventDefault(); submitDecision("rejected"); }}>
+              <label className="field"><span>拒绝原因（会写入客户时间线）</span><textarea rows={4} minLength={5} maxLength={600} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+              <div className="mobile-sticky-action"><Button type="button" variant="secondary" onClick={() => setRejecting(false)}>返回选择</Button><Button type="submit" disabled={reason.trim().length < 5} icon={ArrowRight}>确认拒绝方案</Button></div>
+            </form>
+          )}
+        </section>
+      ) : (
+        <section className="surface temporary-prototype-decision is-closed" role="status">
+          <span className="eyebrow">5 · 已记录决定</span>
+          <h2>{isAccepted ? "客户已接受临时方案" : "客户已拒绝临时方案"}</h2>
+          <p>{isAccepted ? "恢复 SLA 已停止；工单保持开放，第 3 台设备仍停用待检。" : `拒绝原因：${reason}`}</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function LeadScreen({ screen, actions }) {
   return (
     <div className="screen-content lead-screen"><PageHeader screen={screen} eyebrow="LEAD-20260210-007 · 林夏 / 销售" status={{ label: "已转化", tone: "success" }} actions={<Button onClick={() => actions.openCommand({ title: "记录本次跟进", object: "LEAD-20260210-007" })}>记录本次跟进</Button>} /><div className="detail-grid"><section className="surface"><SectionHeading eyebrow="不可删除的来源记录" title="青城云栖里民宿" /><dl className="detail-list"><div><dt>来源</dt><dd>合作伙伴转介</dd></div><div><dt>首次联系</dt><dd>约 210 天前</dd></div><div><dt>负责人</dt><dd>林夏</dd></div><div><dt>下一步</dt><dd>已完成转化</dd></div><div><dt>关联客户</dt><dd>青城云栖里民宿</dd></div><div><dt>首个站点</dt><dd>都江堰市青城山镇 · 合成地址</dd></div></dl><div className="duplicate-note"><Info size={18} /><span><strong>相似项已核对</strong><small>“青城云栖民宿”名称相似，但站点与联系人不一致。</small></span></div></section><section className="surface"><SectionHeading eyebrow="阶段历史" title="跟进与转化" /><Timeline items={[{ time: "约 210 天前", title: "创建线索", detail: "合作伙伴转介，计划安装 4 台设备。", actor: "林夏" }, { time: "约 204 天前", title: "完成现场需求沟通", detail: "确认经营客户、首个站点与必要联系人。", actor: "林夏" }, { time: "约 198 天前", title: "原子转化", detail: "创建客户、联系人和站点；原线索保留。", actor: "林夏", tone: "accent" }]} /></section></div><FactChain active="线索" /></div>
@@ -853,7 +985,8 @@ export function ScreenRenderer({ screenId, role, actions }) {
   if (["WL-WHS03", "WL-WHS04", "WL-WHS05", "WL-WHS06"].includes(screen.id)) return <InventoryScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP10") return <MetricsScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP12") return <AuditScreen screen={screen} actions={actions} />;
-  if (["WL-CUS07", "WL-CUS08", "WL-CUS09", "WL-CUS10", "WL-CUS12"].includes(screen.id)) return <ConfirmationScreen screen={screen} role={role} actions={actions} />;
+  if (screen.id === "WL-CUS07") return <TemporaryRestorationConfirmationScreen screen={screen} actions={actions} />;
+  if (["WL-CUS08", "WL-CUS09", "WL-CUS10", "WL-CUS12"].includes(screen.id)) return <ConfirmationScreen screen={screen} role={role} actions={actions} />;
   if (screen.id === "WL-SAL03") return <LeadScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-SUP02") return <SupervisionScreen screen={screen} actions={actions} />;
   if (screen.id === "WL-G09") return <StatesScreen screen={screen} actions={actions} />;

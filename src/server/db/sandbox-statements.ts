@@ -135,6 +135,10 @@ import type {
   ServiceRequestWorkspace,
   ServiceRequestDetail,
   ServiceRequestCommandResult,
+  TemporaryRestorationCommandResult,
+  TemporaryRestorationProposal,
+  TemporaryRestorationDecision,
+  TemporaryRestorationState,
   ServiceVisit,
   ServiceVisitCommandResult,
   PhysicalIsolationCommandResult,
@@ -596,6 +600,30 @@ export function submitServiceVisitPhysicalIsolationStatement(
   `;
 }
 
+export function proposeTemporaryRestorationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["proposeTemporaryRestoration"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.propose_service_temporary_restoration(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.visitId}::uuid,
+      ${input.expectedVersion},
+      ${JSON.stringify(input.availableDeviceIds)}::jsonb,
+      ${input.excludedDeviceId}::uuid,
+      ${input.safetyBoundary},
+      ${input.effectiveScope},
+      ${input.evidence},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
 export function getServiceVisitPhysicalIsolationAttachmentStatement(input: {
   sandboxId: string;
   sessionTokenHash: string;
@@ -794,6 +822,28 @@ export function confirmCustomerRemoteResolutionStatement(
       ${input.expectedVersion},
       ${input.remoteRecordId}::uuid,
       ${input.expectedRecordVersion},
+      ${input.now}::timestamptz
+    )
+  `;
+}
+
+export function decideTemporaryRestorationStatement(
+  input: Parameters<
+    import("@/src/server/sandbox/types").SandboxStore["decideTemporaryRestoration"]
+  >[0],
+) {
+  return sql`
+    select *
+    from app.decide_service_temporary_restoration(
+      ${input.sandboxId}::uuid,
+      ${input.sessionTokenHash},
+      ${input.identityRevision},
+      ${input.idempotencyKey}::uuid,
+      ${input.requestId}::uuid,
+      ${input.proposalId}::uuid,
+      ${input.expectedVersion},
+      ${input.decision},
+      ${input.rejectionReason},
       ${input.now}::timestamptz
     )
   `;
@@ -2423,6 +2473,21 @@ function throwServiceRequestError(errorCode: string | null) {
   if (errorCode === "WEILU_SERVICE_REQUEST_INPUT_INVALID") {
     throw new ServiceRequestInputInvalidError();
   }
+  if (errorCode === "WEILU_TEMPORARY_RESTORATION_INPUT_INVALID") {
+    throw new ServiceRequestInputInvalidError();
+  }
+  if (errorCode === "WEILU_TEMPORARY_RESTORATION_IDEMPOTENCY_MISMATCH") {
+    throw new ServiceRequestIdempotencyMismatchError();
+  }
+  if (errorCode === "WEILU_TEMPORARY_RESTORATION_NOT_FOUND") {
+    throw new ServiceRequestNotFoundError();
+  }
+  if (errorCode === "WEILU_TEMPORARY_RESTORATION_STATE_INVALID") {
+    throw new ServiceRequestFulfillmentPathInvalidError();
+  }
+  if (errorCode === "WEILU_TEMPORARY_RESTORATION_VERSION_MISMATCH") {
+    throw new ServiceRequestVersionMismatchError();
+  }
   if (errorCode === "WEILU_SERVICE_REQUEST_VERSION_MISMATCH") {
     throw new ServiceRequestVersionMismatchError();
   }
@@ -2513,6 +2578,80 @@ export function serviceRequestCommandFromResult(
         row.result_snapshot as ServiceRequestDetail | string,
       ),
     ),
+    replayed: row.replayed ?? false,
+    completedAt: iso(row.completed_at),
+  };
+}
+
+function normalizeTemporaryRestorationDecision(
+  decision: TemporaryRestorationDecision | null,
+): TemporaryRestorationDecision | null {
+  if (!decision) return null;
+  return {
+    ...decision,
+    decidedAt: iso(decision.decidedAt),
+  };
+}
+
+function normalizeTemporaryRestorationProposal(
+  proposal: TemporaryRestorationProposal,
+): TemporaryRestorationProposal {
+  return {
+    ...proposal,
+    proposedAt: iso(proposal.proposedAt),
+    decision: normalizeTemporaryRestorationDecision(proposal.decision),
+  };
+}
+
+function normalizeTemporaryRestorationState(
+  state: TemporaryRestorationState | null | undefined,
+): TemporaryRestorationState {
+  return {
+    proposal: state?.proposal
+      ? normalizeTemporaryRestorationProposal(state.proposal)
+      : null,
+    proposals: (state?.proposals ?? []).map(
+      normalizeTemporaryRestorationProposal,
+    ),
+    decision: normalizeTemporaryRestorationDecision(state?.decision ?? null),
+    lastDecision: normalizeTemporaryRestorationDecision(
+      state?.lastDecision ?? null,
+    ),
+  };
+}
+
+export function temporaryRestorationCommandFromResult(
+  result: unknown,
+): TemporaryRestorationCommandResult {
+  const row = (
+    result as {
+      rows?: Array<{
+        result_snapshot:
+          | (ServiceRequestDetail & {
+              proposal: TemporaryRestorationProposal;
+            })
+          | string
+          | null;
+        replayed: boolean;
+        completed_at: Date | string;
+        error_code: string | null;
+      }>;
+    }
+  ).rows?.[0];
+  if (!row) throw new ServiceRequestNotFoundError();
+  throwServiceRequestError(row.error_code);
+  const snapshot = jsonValue<
+    ServiceRequestDetail & { proposal: TemporaryRestorationProposal }
+  >(
+    row.result_snapshot as
+      | string
+      | (ServiceRequestDetail & {
+          proposal: TemporaryRestorationProposal;
+        }),
+  );
+  return {
+    ...normalizeServiceRequestDetail(snapshot),
+    proposal: normalizeTemporaryRestorationProposal(snapshot.proposal),
     replayed: row.replayed ?? false,
     completedAt: iso(row.completed_at),
   };
@@ -2807,6 +2946,11 @@ function normalizeServiceVisit(visit: ServiceVisit): ServiceVisit {
             ),
           }
         : null,
+    temporaryRestorationAvailableDeviceIds:
+      visit.temporaryRestorationAvailableDeviceIds ?? [],
+    temporaryRestoration: normalizeTemporaryRestorationState(
+      visit.temporaryRestoration,
+    ),
   };
 }
 
@@ -3322,6 +3466,9 @@ function normalizeServiceRequestDetail(
           transitionedAt: iso(detail.remoteOnsiteFallback.transitionedAt),
         }
       : null,
+    temporaryRestoration: normalizeTemporaryRestorationState(
+      detail.temporaryRestoration,
+    ),
     fulfillmentResult: detail.fulfillmentResult
       ? {
           ...detail.fulfillmentResult,

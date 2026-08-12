@@ -940,6 +940,47 @@ export type ServiceSlaClock = {
   activePause: ServiceSlaPause | null;
 };
 
+export type TemporaryRestorationDecision = {
+  decision: "accepted" | "rejected";
+  rejectionReason: string | null;
+  decidedBy: {
+    identityKey: "customer_admin" | "customer_operator";
+    displayName: string;
+    role: string;
+  };
+  decidedAt: string;
+};
+
+export type TemporaryRestorationProposal = {
+  id: string;
+  requestId: string;
+  workOrderId: string;
+  serviceVisitId: string;
+  version: number;
+  stateVersion: number;
+  status: "pending" | "accepted" | "rejected";
+  availableDeviceIds: string[];
+  excludedDeviceId: string;
+  safetyBoundary: string;
+  effectiveScope: string;
+  evidence: string;
+  proposedBy: {
+    identityKey: "engineer";
+    displayName: string;
+    role: string;
+  };
+  proposedAt: string;
+  decision: TemporaryRestorationDecision | null;
+  immutable: true;
+};
+
+export type TemporaryRestorationState = {
+  proposal: TemporaryRestorationProposal | null;
+  proposals: TemporaryRestorationProposal[];
+  decision: TemporaryRestorationDecision | null;
+  lastDecision: TemporaryRestorationDecision | null;
+};
+
 export type ServiceRequestDetail = {
   request: {
     id: string;
@@ -1136,6 +1177,7 @@ export type ServiceRequestDetail = {
     transitionedAt: string;
     immutable: true;
   } | null;
+  temporaryRestoration: TemporaryRestorationState;
   fulfillmentResult:
     | {
         type: "customer_cancelled";
@@ -1158,6 +1200,15 @@ export type ServiceRequestDetail = {
         remoteRecordId: string;
         recordedAt: string;
       }
+    | {
+        type: "temporary_restoration";
+        final: false;
+        proposalId: string;
+        proposalVersion: number;
+        availableDeviceIds: string[];
+        excludedDeviceId: string;
+        recordedAt: string;
+      }
     | null;
   customerConfirmation:
     | { result: "not_applicable" }
@@ -1165,6 +1216,19 @@ export type ServiceRequestDetail = {
         result: "accepted";
         remoteRecordId: string;
         remoteRecordVersion: number;
+        confirmedBy: {
+          identityKey: "customer_admin" | "customer_operator";
+          displayName: string;
+          role: string;
+        };
+        confirmedAt: string;
+      }
+    | {
+        result: "accepted" | "rejected";
+        kind: "temporary_restoration";
+        proposalId: string;
+        proposalVersion: number;
+        rejectionReason: string | null;
         confirmedBy: {
           identityKey: "customer_admin" | "customer_operator";
           displayName: string;
@@ -1198,6 +1262,10 @@ export type SubmitServiceRequestResult = ServiceRequestDetail & {
 export type ServiceRequestCommandResult = ServiceRequestDetail & {
   replayed: boolean;
   completedAt: string;
+};
+
+export type TemporaryRestorationCommandResult = ServiceRequestCommandResult & {
+  proposal: TemporaryRestorationProposal;
 };
 
 export type DispatchServiceRequestDetail = ServiceRequestDetail & {
@@ -1479,6 +1547,8 @@ export type ServiceVisit = {
     immutable: true;
   } | null;
   physicalIsolationRequired: boolean;
+  temporaryRestorationAvailableDeviceIds: string[];
+  temporaryRestoration: TemporaryRestorationState;
 };
 
 export type ServiceVisitCommandResult = {
@@ -2352,6 +2422,20 @@ export interface SandboxStore {
     correctionReason: string | null;
     now: string;
   }): Promise<PhysicalIsolationCommandResult>;
+  proposeTemporaryRestoration(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    visitId: string;
+    expectedVersion: number;
+    availableDeviceIds: string[];
+    excludedDeviceId: string;
+    safetyBoundary: string;
+    effectiveScope: string;
+    evidence: string;
+    now: string;
+  }): Promise<TemporaryRestorationCommandResult>;
   getServiceVisitPhysicalIsolationAttachment(input: {
     sandboxId: string;
     sessionTokenHash: string;
@@ -2479,6 +2563,18 @@ export interface SandboxStore {
     expectedRecordVersion: number;
     now: string;
   }): Promise<ServiceRequestCommandResult>;
+  decideTemporaryRestoration(input: {
+    sandboxId: string;
+    sessionTokenHash: string;
+    identityRevision: number;
+    idempotencyKey: string;
+    requestId: string;
+    proposalId: string | null;
+    expectedVersion: number;
+    decision: "accept" | "reject";
+    rejectionReason: string | null;
+    now: string;
+  }): Promise<TemporaryRestorationCommandResult>;
   moveRemoteServiceRequestOnsite(input: {
     sandboxId: string;
     sessionTokenHash: string;

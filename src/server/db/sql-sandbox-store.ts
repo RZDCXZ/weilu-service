@@ -6,6 +6,7 @@ import {
   acceptPortalInvitationStatement,
   commandResultFromResult,
   confirmCustomerRemoteResolutionStatement,
+  decideTemporaryRestorationStatement,
   consumePortalInvitationPermitStatement,
   consumeWritePermitStatement,
   convertLeadStatement,
@@ -31,6 +32,7 @@ import {
   recordServiceVisitArrivalStatement,
   recordServiceVisitDepartureStatement,
   submitServiceVisitPhysicalIsolationStatement,
+  proposeTemporaryRestorationStatement,
   getServiceVisitPhysicalIsolationAttachmentStatement,
   requestWorkOrderTransferStatement,
   transferWorkOrderStatement,
@@ -42,6 +44,7 @@ import {
   engineerCurrentServiceVisitWorkspaceFromResult,
   serviceVisitCommandFromResult,
   physicalIsolationCommandFromResult,
+  temporaryRestorationCommandFromResult,
   serviceVisitPhysicalIsolationAttachmentFromResult,
   workOrderTransferRequestCommandFromResult,
   workOrderTransferCommandFromResult,
@@ -989,6 +992,16 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       }
     },
 
+    async proposeTemporaryRestoration(input) {
+      try {
+        return temporaryRestorationCommandFromResult(
+          await execute(proposeTemporaryRestorationStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
     async getServiceVisitPhysicalIsolationAttachment(input) {
       try {
         return serviceVisitPhysicalIsolationAttachmentFromResult(
@@ -1045,6 +1058,16 @@ export function createSqlSandboxStore(execute: ExecuteStatement): SandboxStore {
       try {
         return serviceRequestCommandFromResult(
           await execute(confirmCustomerRemoteResolutionStatement(input)),
+        );
+      } catch (error) {
+        translateDatabaseError(error);
+      }
+    },
+
+    async decideTemporaryRestoration(input) {
+      try {
+        return temporaryRestorationCommandFromResult(
+          await execute(decideTemporaryRestorationStatement(input)),
         );
       } catch (error) {
         translateDatabaseError(error);

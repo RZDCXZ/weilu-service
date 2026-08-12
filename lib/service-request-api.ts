@@ -222,6 +222,39 @@ export function cancelServiceRequest(
   );
 }
 
+export function decideTemporaryRestoration(
+  sandbox: SandboxResponse,
+  requestId: string,
+  input: {
+    idempotencyKey: string;
+    expectedVersion: number;
+    proposalId?: string | null;
+    decision: "accept" | "reject";
+    rejectionReason?: string | null;
+  },
+) {
+  return fetch(
+    `/api/service-requests/${requestId}/temporary-restoration-decision`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-weilu-csrf-token": sandbox.csrfToken,
+      },
+      body: JSON.stringify({
+        identityRevision: sandbox.identityRevision,
+        ...input,
+      }),
+    },
+  ).then((response) =>
+    readApiResponse<ServiceRequestCommandResult>(
+      response,
+      "temporary_restoration_decision_failed",
+      "临时恢复方案决定暂时无法提交，请安全重试",
+    ),
+  );
+}
+
 export function readAssistedServiceRequestOptions() {
   return fetch("/api/service-requests/assisted-options", {
     cache: "no-store",

@@ -14,6 +14,7 @@ import type {
   PhysicalIsolationChecklist,
   PhysicalIsolationRecord,
   ServiceVisitCommandResult,
+  TemporaryRestorationCommandResult,
   ServiceRequestDetail,
   ServiceRequestSymptom,
   WorkOrderTransferCommandResult,
@@ -355,6 +356,41 @@ export function submitServiceVisitPhysicalIsolation(
       response,
       "physical_isolation_submit_failed",
       "物理隔离暂时无法正式记录，请安全重试",
+    ),
+  );
+}
+
+export function proposeTemporaryRestoration(
+  sandbox: SandboxResponse,
+  visitId: string,
+  input: {
+    idempotencyKey: string;
+    expectedVersion: number;
+    availableDeviceIds: string[];
+    excludedDeviceId: string;
+    safetyBoundary: string;
+    effectiveScope: string;
+    evidence: string;
+  },
+) {
+  return fetch(
+    `/api/engineer/service-visits/${visitId}/temporary-restoration-proposals`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-weilu-csrf-token": sandbox.csrfToken,
+      },
+      body: JSON.stringify({
+        identityRevision: sandbox.identityRevision,
+        ...input,
+      }),
+    },
+  ).then((response) =>
+    readApiResponse<TemporaryRestorationCommandResult>(
+      response,
+      "temporary_restoration_proposal_failed",
+      "临时恢复方案暂时无法提出，请安全重试",
     ),
   );
 }

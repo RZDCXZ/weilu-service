@@ -3298,6 +3298,122 @@ small {
   font-size: 11px;
 }
 
+.temporary-prototype-screen {
+  padding-bottom: 118px;
+}
+
+.temporary-prototype-summary,
+.temporary-prototype-card,
+.temporary-prototype-decision {
+  display: grid;
+  gap: 11px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  background: var(--surface);
+}
+
+.temporary-prototype-summary {
+  border-top: 4px solid var(--clay);
+}
+
+.temporary-prototype-summary h2,
+.temporary-prototype-card h2,
+.temporary-prototype-decision h2 {
+  margin: 0;
+  font-size: 21px;
+}
+
+.temporary-prototype-summary p,
+.temporary-prototype-card p,
+.temporary-prototype-decision p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.temporary-prototype-card .detail-list {
+  margin: 0;
+}
+
+.temporary-prototype-fact {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--line);
+  padding: 11px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.temporary-prototype-fact.is-safe {
+  border-color: #a9c3a9;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.temporary-prototype-fact.is-danger {
+  border-color: rgba(165, 58, 45, 0.34);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.temporary-prototype-fact span {
+  color: var(--ink-2);
+}
+
+.temporary-prototype-card.consequence-list {
+  padding: 16px;
+}
+
+.temporary-prototype-card.consequence-list li {
+  align-items: flex-start;
+}
+
+.temporary-prototype-card.consequence-list li > span {
+  display: grid;
+  gap: 3px;
+}
+
+.temporary-prototype-card.consequence-list strong {
+  color: var(--clay-dark);
+}
+
+.temporary-prototype-decision {
+  border-top: 4px solid var(--clay);
+}
+
+.temporary-prototype-decision.is-closed {
+  border-top-color: var(--success);
+}
+
+.temporary-prototype-decision form {
+  display: grid;
+  gap: 12px;
+}
+
+.temporary-prototype-decision .mobile-sticky-action {
+  margin-bottom: -12px;
+}
+
+@media (max-width: 760px) {
+  .temporary-prototype-screen {
+    padding-bottom: 156px;
+  }
+
+  .temporary-prototype-summary,
+  .temporary-prototype-card,
+  .temporary-prototype-decision {
+    padding: 15px;
+  }
+
+  .temporary-prototype-summary h2,
+  .temporary-prototype-card h2,
+  .temporary-prototype-decision h2 {
+    font-size: 20px;
+  }
+}
+
 .contract-summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

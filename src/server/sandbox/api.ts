@@ -729,6 +729,27 @@ const physicalIsolationBody = serviceVisitCommandBody
   })
   .strict();
 
+const temporaryRestorationProposalBody = serviceVisitCommandBody
+  .extend({
+    availableDeviceIds: z.array(z.uuid()).length(3),
+    excludedDeviceId: z.uuid(),
+    safetyBoundary: z.string().trim().min(8).max(600),
+    effectiveScope: z.string().trim().min(8).max(600),
+    evidence: z.string().trim().min(8).max(1200),
+  })
+  .strict();
+
+const temporaryRestorationDecisionBody = z
+  .object({
+    identityRevision: z.int().positive(),
+    idempotencyKey: z.uuid(),
+    expectedVersion: z.int().positive(),
+    proposalId: z.uuid().nullable().optional(),
+    decision: z.enum(["accept", "reject"]),
+    rejectionReason: z.string().trim().min(5).max(600).nullable().optional(),
+  })
+  .strict();
+
 const serviceVisitTransferRequestBody = serviceVisitCommandBody.extend({
   reason: z.string().trim().min(5).max(600),
 });
@@ -3516,6 +3537,75 @@ export function createSandboxApi(options: SandboxApiOptions) {
     },
   );
 
+  app.post(
+    "/engineer/service-visits/:visitId/temporary-restoration-proposals",
+    async (c) => {
+      const visitId = z.uuid().safeParse(c.req.param("visitId"));
+      if (!visitId.success) {
+        return c.json(
+          { error: "service_visit_not_found", message: "服务访问不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源临时恢复方案提议",
+          csrf: "临时恢复方案提议校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = temporaryRestorationProposalBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: "invalid_temporary_restoration",
+            message: "临时恢复方案的设备范围、安全边界、有效范围或证据无效",
+          },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.proposeTemporaryRestoration({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          visitId: visitId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result, result.replayed ? 200 : 201);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("temporary_restoration_proposal_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "temporary_restoration_proposal_failed",
+            message: "临时恢复方案暂时无法提交，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
   app.get("/physical-isolation-attachments/:attachmentId", async (c) => {
     const sessionToken = getCookie(c, DEMO_SESSION_COOKIE);
     const sandboxId = sessionToken
@@ -3909,6 +3999,77 @@ export function createSandboxApi(options: SandboxApiOptions) {
           {
             error: "remote_service_onsite_fallback_failed",
             message: "远程服务暂时无法转入现场路径，请安全重试",
+            correlationId,
+          },
+          503,
+        );
+      }
+    },
+  );
+
+  app.post(
+    "/service-requests/:requestId/temporary-restoration-decision",
+    async (c) => {
+      const requestId = z.uuid().safeParse(c.req.param("requestId"));
+      if (!requestId.success) {
+        return c.json(
+          { error: "service_request_not_found", message: "服务请求不存在" },
+          404,
+        );
+      }
+      const context = await prepareLeadJsonWrite(
+        c.req.raw,
+        getCookie(c, DEMO_SESSION_COOKIE),
+        resolveSessionSecret(options.sessionSecret),
+        {
+          crossOrigin: "只接受同源临时恢复方案决定",
+          csrf: "临时恢复方案决定校验失败",
+        },
+      );
+      if (context instanceof Response) return context;
+      const parsed = temporaryRestorationDecisionBody.safeParse(context.json);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: "invalid_temporary_restoration",
+            message: "临时恢复方案决定、版本或拒绝原因无效",
+          },
+          422,
+        );
+      }
+      try {
+        const limited = await applyLeadWriteRateLimit(
+          options.sandboxStore,
+          context,
+          writeRateLimit,
+        );
+        if (limited) return limited;
+        const result = await options.sandboxStore.decideTemporaryRestoration({
+          sandboxId: context.sandboxId,
+          sessionTokenHash: context.sessionTokenHash,
+          requestId: requestId.data,
+          now: (options.now?.() ?? new Date()).toISOString(),
+          ...parsed.data,
+          proposalId: parsed.data.proposalId ?? null,
+          rejectionReason: parsed.data.rejectionReason ?? null,
+        });
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        const domainResponse = serviceRequestDomainError(
+          error,
+          "service_request_not_found",
+        );
+        if (domainResponse) return domainResponse;
+        const correlationId = randomUUID();
+        console.error("temporary_restoration_decision_failed", {
+          correlationId,
+          error,
+        });
+        return c.json(
+          {
+            error: "temporary_restoration_decision_failed",
+            message: "临时恢复方案决定暂时无法提交，请安全重试",
             correlationId,
           },
           503,
